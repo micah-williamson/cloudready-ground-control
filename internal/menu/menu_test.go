@@ -120,7 +120,7 @@ Permissions
     Off
   Agent’s internet: Allow
     * Allow
-    (Only these websites (not in this version yet))
+    Only these websites
     Never
   Browser, localhost: Its own ports
     Never

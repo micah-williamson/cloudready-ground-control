@@ -34,6 +34,8 @@ type Job struct {
 	Folders []string
 	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
 	Settings settings.Settings
+	// Logins that the person opened for deploying, as full paths. They only count with the sandbox: with Ask, only for a command that was allowed.
+	Logins []string
 	// Sandbox is SandboxNone on a system that has none, whatever the settings say.
 	Sandbox protocol.Sandbox
 }

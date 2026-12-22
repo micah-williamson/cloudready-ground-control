@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
 	"github.com/micah-williamson/cloudready-ground-control/internal/app"
 	"github.com/micah-williamson/cloudready-ground-control/internal/background"
+	"github.com/micah-williamson/cloudready-ground-control/internal/claude"
 	"github.com/micah-williamson/cloudready-ground-control/internal/desktop"
+	"github.com/micah-williamson/cloudready-ground-control/internal/hold"
 	"github.com/micah-williamson/cloudready-ground-control/internal/link"
 	"github.com/micah-williamson/cloudready-ground-control/internal/private"
+	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
 	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
 )
 
@@ -19,6 +21,9 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
+	// These two have to be first: this program is also what runs in the sandbox, and what holds an agent.
+	sandbox.Hook()
+	hold.Hook()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ground-control:", err)
 		os.Exit(1)
@@ -40,6 +45,6 @@ func run() error {
 	}
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
-		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: agents.None{}, Service: background.AtLogin{}, Times: link.Usual,
+		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: &claude.Runner{Store: store}, Service: background.AtLogin{}, Times: link.Usual,
 	}.Do(context.Background(), os.Args[1:])
 }

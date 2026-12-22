@@ -414,7 +414,10 @@ var (
 func takePorts(n int) ([]int, error) {
 	portsMu.Lock()
 	defer portsMu.Unlock()
-	for first := 41000; first+n <= 49000; first += max(n, 10) {
+	step := max(n, 10)
+	slots := 8000 / step
+	for i := range slots { // each program begins somewhere else, so that two of them rarely want the same ones at the same time
+		first := 41000 + (os.Getpid()+i)%slots*step
 		ports := []int{}
 		for p := first; p < first+n && !portsUsed[p]; p++ {
 			l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p))

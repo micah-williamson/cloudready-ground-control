@@ -163,11 +163,7 @@ func permissions(s control.State) []Item {
 		now := c.Get(s.Settings)
 		item := Item{Text: c.Menu + ": " + c.Word(now)}
 		for _, value := range c.Values {
-			one := Item{Text: c.Word(value), Choice: true, Chosen: value == now, Press: Press{Do: Set, Flag: c.Flag, Value: string(value)}}
-			if c.Flag == "internet" && value == protocol.Listed { // no agent starts with it: see suits in internal/control
-				one.Text, one.Gray = one.Text+" (not in this version yet)", true
-			}
-			item.Items = append(item.Items, one)
+			item.Items = append(item.Items, Item{Text: c.Word(value), Choice: true, Chosen: value == now, Press: Press{Do: Set, Flag: c.Flag, Value: string(value)}})
 		}
 		if c.InSandbox() {
 			item.Gray = s.Sandbox != protocol.SandboxOn

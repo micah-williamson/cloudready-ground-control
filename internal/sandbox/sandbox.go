@@ -46,6 +46,9 @@ type Config struct {
 	Folders []string // The folders of the product. The first is where the agent starts
 	Internet
 	Ports int // On Linux, with Allow: how many ports of the agent open on 127.0.0.1 of this computer. See Box.Ports
+	// Local is a port of this computer that the agent and its commands reach, with Allow on Linux. Only for a CloudReady of the person's own. Nothing else
+	// on this computer is open to them.
+	Local int
 
 	// With Listed, both are needed. HTTPS_PROXY and so on lead to them, and what ignores those has no network. Own can be used with Never too
 	Way Way `json:"-"` // For commands

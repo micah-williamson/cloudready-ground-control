@@ -1,0 +1,558 @@
+package claude
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/remote"
+	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+)
+
+// session is Claude Code while it runs. It writes a line of JSON for each thing that happens, and gets lines back.
+type session struct {
+	runner  *Runner
+	job     agents.Job
+	host    agents.Host
+	remotes *remote.Remotes
+	program string
+	resume  string
+	id      string           // of the session, to go on with it after a crash
+	box     sandbox.Box      // nil without a sandbox
+	direct  bool             // CloudReady is on this computer, and its port open in the box
+	filters []*filter.Filter // the ways out of the box, when it isn't open
+	// Where files for the agent go, and how that folder is called for the agent.
+	shared, seen string
+
+	inR, outW *os.File
+	in        *os.File
+	writing   sync.Mutex
+
+	mu      sync.Mutex
+	number  int
+	files   int
+	waiting map[string]chan response      // for an answer of Claude Code
+	open    map[string]context.CancelFunc // requests of Claude Code that aren't answered yet
+	granted []string                      // what the next call of a tool may do
+	handed  []string
+	tools   map[string]*use
+	told    []string // files that appeared
+}
+
+// use is a tool that runs now.
+type use struct {
+	name   string
+	begun  time.Time
+	before int // how many commands went into the box before this one. -1 when it doesn't matter
+}
+
+// message is a line of Claude Code. It has much more in it that doesn't matter here.
+type message struct {
+	Type    string         `json:"type"`
+	Subtype string         `json:"subtype"`
+	Session string         `json:"session_id"`
+	Parent  string         `json:"parent_tool_use_id"` // of a subagent
+	Error   jsontext.Value `json:"error"`
+	IsError bool           `json:"is_error"`
+	Result  jsontext.Value `json:"result"`
+	Servers []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	} `json:"mcp_servers"`
+	RequestID string   `json:"request_id"`
+	Request   request  `json:"request"`
+	Response  response `json:"response"`
+	Message   struct {
+		Content jsontext.Value `json:"content"`
+	} `json:"message"`
+}
+
+type request struct {
+	Subtype string         `json:"subtype"`
+	Tool    string         `json:"tool_name"`
+	Use     string         `json:"tool_use_id"`
+	Input   jsontext.Value `json:"input"`
+	Server  string         `json:"server_name"`
+	Message jsontext.Value `json:"message"`
+}
+
+type response struct {
+	Subtype   string         `json:"subtype"`
+	RequestID string         `json:"request_id"`
+	Error     jsontext.Value `json:"error"`
+	Response  jsontext.Value `json:"response"`
+}
+
+type block struct {
+	Type    string         `json:"type"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Use     string         `json:"tool_use_id"`
+	IsError bool           `json:"is_error"`
+	Content jsontext.Value `json:"content"`
+}
+
+// Longest line of Claude Code, such as one with a picture in it.
+const longest = 64 << 20
+
+const (
+	listen = "mcp__cloudready__listen"
+	// It has begun when it says so, and that never took long.
+	begins = 2 * time.Minute
+	// A listen that lasted this long was a real one.
+	real = 20 * time.Second
+	// How long a command can take to show up in the box.
+	shows = 5 * time.Second
+)
+
+// The pauses before it is told to listen again, when it stops again and again.
+var pauses = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
+
+// run is one life of Claude Code. It only returns when nothing of it is left. Without a Failure, it ended by itself.
+func (s *session) run(ctx context.Context, work string) error {
+	ctx, over := context.WithCancel(ctx)
+	var err error
+	if s.inR, s.in, err = os.Pipe(); err != nil {
+		over()
+		return err
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		over()
+		s.inR.Close()
+		s.in.Close()
+		return err
+	}
+	s.outW = outW
+	said := &tail{}
+	var cmd *exec.Cmd
+	end, err := s.start(work, &cmd, said)
+	s.inR.Close()
+	s.outW.Close()
+	if err != nil {
+		over()
+		s.in.Close()
+		outR.Close()
+		return err
+	}
+	var working sync.WaitGroup
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	lines := make(chan message)
+	working.Go(func() {
+		defer close(lines)
+		s.read(ctx, outR, lines)
+	})
+	err = s.follow(ctx, lines, ended, said, &working)
+	over()
+	end()
+	s.in.Close()
+	outR.Close()
+	<-ended
+	working.Wait()
+	return err
+}
+
+// read gives each line that it understands.
+func (s *session) read(ctx context.Context, from io.Reader, to chan<- message) {
+	r := bufio.NewReaderSize(from, 1<<16)
+	for {
+		var line []byte
+		for {
+			part, err := r.ReadSlice('\n')
+			line = append(line, part...)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, bufio.ErrBufferFull) {
+				return
+			}
+			if len(line) > longest {
+				s.host.Log("Claude Code wrote a line that is too long")
+				return
+			}
+		}
+		var m message
+		if err := json.Unmarshal(line, &m); err != nil {
+			// Something else than expected. When it was a request, Claude Code waits for an answer, so it gets a no
+			var least struct {
+				Type      string `json:"type"`
+				RequestID string `json:"request_id"`
+			}
+			if json.Unmarshal(line, &least) == nil && least.Type == "control_request" {
+				s.answer(least.RequestID, nil, errors.New("not understood"))
+			}
+			continue
+		}
+		select {
+		case to <- m:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (s *session) send(what any) error {
+	data, err := json.Marshal(what)
+	if err != nil {
+		return err
+	}
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	_, err = s.in.Write(append(data, '\n'))
+	return err
+}
+
+func (s *session) say(text string) {
+	s.send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+}
+
+func (s *session) answer(id string, with any, err error) {
+	r := map[string]any{"subtype": "success", "request_id": id, "response": with}
+	if err != nil {
+		r = map[string]any{"subtype": "error", "request_id": id, "error": err.Error()}
+	}
+	s.send(map[string]any{"type": "control_response", "response": r})
+}
+
+// control asks something of Claude Code itself, and waits for the answer.
+func (s *session) control(ctx context.Context, what map[string]any) error {
+	came := make(chan response, 1)
+	s.mu.Lock()
+	s.number++
+	id := fmt.Sprintf("%s-%d", own, s.number)
+	s.waiting[id] = came
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.waiting, id)
+	}()
+	if err := s.send(map[string]any{"type": "control_request", "request_id": id, "request": what}); err != nil {
+		return err
+	}
+	ctx, done := context.WithTimeout(ctx, time.Minute)
+	defer done()
+	select {
+	case r := <-came:
+		if r.Subtype != "success" {
+			return fmt.Errorf("Claude Code refused %v: %s", what["subtype"], r.Error)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// follow does what is needed for each line, until it is over.
+func (s *session) follow(ctx context.Context, lines <-chan message, ended chan error, said *tail, working *sync.WaitGroup) error {
+	s.send(map[string]any{"type": "control_request", "request_id": own, "request": map[string]any{"subtype": "initialize", "sdkMcpServers": []string{own}}})
+	if s.resume == "" {
+		s.say(first)
+	} else {
+		s.say("You were started again, with a new connection to CloudReady. If you were in the middle of something, look at how far it got and go on. Then call listen again.")
+	}
+	begun := time.NewTimer(begins)
+	defer begun.Stop()
+	broken := make(chan error, 1)
+	back := s.host.Reconnected()
+	wait := s.runner.Pauses
+	if wait == nil {
+		wait = pauses
+	}
+	next := time.NewTimer(time.Hour)
+	next.Stop()
+	defer next.Stop()
+	idle, tries, helping := false, 0, false
+	helped := make(chan struct{})
+	var last error // why it ended, while its last lines are read
+	exit := (<-chan error)(ended)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-broken:
+			return err
+		case err := <-exit:
+			ended <- err // for the one who waits for the end
+			last, exit = why(err, said), nil
+			if lines == nil {
+				return last
+			}
+			begun.Reset(2 * time.Second)
+		case <-begun.C:
+			if last != nil {
+				return last
+			}
+			return fmt.Errorf("it didn't begin: %s", said)
+		case m, ok := <-lines:
+			if !ok && last != nil {
+				return last
+			}
+			if !ok {
+				lines = nil // its end comes next. When it only closed its output, nobody hears it any more
+				begun.Reset(10 * time.Second)
+				continue
+			}
+			switch m.Type {
+			case "control_request":
+				s.asked(ctx, m, broken, working)
+			case "control_cancel_request":
+				s.mu.Lock()
+				if stop := s.open[m.RequestID]; stop != nil {
+					stop()
+				}
+				s.mu.Unlock()
+			case "control_response":
+				s.mu.Lock()
+				if came := s.waiting[m.Response.RequestID]; came != nil {
+					came <- m.Response
+					delete(s.waiting, m.Response.RequestID)
+				}
+				s.mu.Unlock()
+			case "system":
+				if m.Subtype == "init" {
+					begun.Stop()
+					if s.id == "" && s.resume == "" {
+						s.host.Running()
+					}
+					s.id = m.Session
+					for _, server := range m.Servers { // told again with each turn
+						if server.Name == "cloudready" && server.Status == "failed" && tries == 0 {
+							s.host.Log("It couldn't reach CloudReady")
+							tries = 1 // only telling it to listen can't help
+						}
+					}
+				}
+			case "assistant", "user":
+				if string(m.Error) == `"authentication_failed"` {
+					return notLoggedIn()
+				}
+				if m.Parent == "" {
+					idle = false
+					next.Stop()
+				}
+				if s.used(ctx, m, broken, working) {
+					tries = 0
+				}
+			case "result":
+				s.busy(false)
+				s.appeared()
+				// It should be in listen all the time. When it isn't, nobody hears the chat
+				idle = true
+				if m.IsError {
+					s.host.Log("A turn ended with an error: %s", m.Result)
+				}
+				if tries < len(wait) {
+					next.Reset(wait[tries])
+					continue
+				}
+				// Each try costs the person some of what they pay for, so it doesn't go on forever
+				return &agents.Failure{Reason: protocol.Crashed, Err: errors.New("it couldn't get back into its chat")}
+			}
+		case <-back:
+			back = s.host.Reconnected()
+			tries = 0
+			if idle && !helping { // it lost its chat while CloudReady was away
+				next.Reset(0)
+			}
+		case <-next.C:
+			if !idle || helping {
+				continue
+			}
+			tries++
+			if tries == 1 {
+				s.say("Call listen again.")
+				continue
+			}
+			// Telling it wasn't enough, so its key doesn't count any more
+			helping = true
+			working.Go(func() {
+				if err := s.renew(ctx); err != nil && ctx.Err() == nil {
+					s.host.Log("It couldn't get back into its chat: %v", err)
+				}
+				select {
+				case helped <- struct{}{}:
+				case <-ctx.Done():
+				}
+			})
+		case <-helped:
+			helping = false
+			if idle {
+				s.host.Log("It lost its chat, and goes on with a new key")
+				s.say("You have a new connection to CloudReady. Call listen again.")
+			}
+		}
+	}
+}
+
+// renew gives it a new key, in the same session.
+func (s *session) renew(ctx context.Context) error {
+	address, err := s.host.NewKey(ctx)
+	if err != nil {
+		return err
+	}
+	return s.control(ctx, map[string]any{"subtype": "mcp_set_servers", "servers": servers(s.reachable(address))})
+}
+
+func why(err error, said *tail) error {
+	if err == nil {
+		return fmt.Errorf("it ended without an error: %s", said)
+	}
+	return fmt.Errorf("%w: %s", err, said)
+}
+
+// refused hears of each website that the filter refused, once. It must not wait for anything.
+func (s *session) refused(r filter.Refusal) {
+	go func() {
+		s.host.Log("Refused for the agent: %s", r)
+		if s.job.Settings.Permissions.Internet == protocol.Listed { // with Never, it knows that there is none
+			s.say(r.ForAgent() + " Tell the person in the chat, if it matters for what they want.")
+		}
+	}()
+}
+
+// busy tells the menu whether it does something, or waits in its chat.
+func (s *session) busy(is bool) {
+	s.host.Working(is)
+}
+
+// asked answers a request of Claude Code. That can take as long as the person does, so it is on the side.
+func (s *session) asked(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) {
+	ctx, stop := context.WithCancel(ctx)
+	s.mu.Lock()
+	s.open[m.RequestID] = stop
+	s.mu.Unlock()
+	working.Go(func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.open, m.RequestID)
+			s.mu.Unlock()
+			stop()
+		}()
+		r := m.Request
+		switch r.Subtype {
+		case "can_use_tool":
+			v := s.decide(ctx, r.Tool, r.Input)
+			if ctx.Err() != nil {
+				return // it was taken back
+			}
+			if !v.allow {
+				s.host.Log("Refused %s: %s", r.Tool, v.why)
+				s.answer(m.RequestID, map[string]any{"behavior": "deny", "message": v.why}, nil)
+				return
+			}
+			if v.input == nil {
+				v.input = r.Input
+			}
+			if s.box != nil && r.Tool == "Bash" {
+				s.mu.Lock()
+				u := s.tools[r.Use]
+				if u == nil {
+					u = &use{name: r.Tool, begun: time.Now()}
+					s.tools[r.Use] = u
+				}
+				u.before = s.box.Commands()
+				s.mu.Unlock()
+			}
+			s.answer(m.RequestID, map[string]any{"behavior": "allow", "updatedInput": v.input}, nil)
+		case "mcp_message":
+			if r.Server != own {
+				s.answer(m.RequestID, nil, errors.New("not known"))
+				return
+			}
+			s.answer(m.RequestID, map[string]any{"mcp_response": s.serve(ctx, r.Message)}, nil)
+		default:
+			s.answer(m.RequestID, nil, errors.New("not known"))
+		}
+	})
+}
+
+// used follows which tools run. It says true when it heard from the chat, or waited there for a while.
+func (s *session) used(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) (heard bool) {
+	var blocks []block
+	if json.Unmarshal(m.Message.Content, &blocks) != nil { // it can be only text
+		return false
+	}
+	for _, b := range blocks {
+		switch b.Type {
+		case "tool_use":
+			s.mu.Lock()
+			if s.tools[b.ID] == nil {
+				s.tools[b.ID] = &use{name: b.Name, begun: time.Now(), before: -1}
+			}
+			s.mu.Unlock()
+			if m.Parent == "" {
+				s.busy(b.Name != listen)
+			}
+		case "tool_result":
+			s.mu.Lock()
+			u := s.tools[b.Use]
+			delete(s.tools, b.Use)
+			s.mu.Unlock()
+			if u == nil {
+				continue
+			}
+			if u.name == listen && m.Parent == "" {
+				s.busy(true)
+				heard = heard || !b.IsError && (time.Since(u.begun) > real || strings.Contains(string(b.Content), "<message"))
+			}
+			if u.name == "Bash" && u.before >= 0 && !b.IsError {
+				working.Go(func() { s.inBox(ctx, u.before, broken) })
+			}
+			if u.name == "Bash" {
+				s.appeared()
+			}
+		}
+	}
+	return heard
+}
+
+// inBox checks that a command that ran was in the box for commands. If Claude Code ever starts them in another way, it has to stop.
+func (s *session) inBox(ctx context.Context, before int, broken chan<- error) {
+	for end := time.Now().Add(shows); time.Now().Before(end); {
+		if s.box.Commands() > before {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	select {
+	case broken <- noBox(errors.New("a command didn't run in the sandbox. This version of Claude Code may start them in another way")):
+	default:
+	}
+}
+
+// appeared writes down files that the agent made and that run something outside of the sandbox later.
+func (s *session) appeared() {
+	if s.box == nil {
+		return
+	}
+	for _, file := range s.box.Appeared() {
+		s.mu.Lock()
+		is := slices.Contains(s.told, file)
+		if !is {
+			s.told = append(s.told, file)
+		}
+		s.mu.Unlock()
+		if !is {
+			s.host.Log("The agent made %s. Look at it before you use Claude Code or git there yourself: it can start programs outside of the sandbox", file)
+		}
+	}
+}

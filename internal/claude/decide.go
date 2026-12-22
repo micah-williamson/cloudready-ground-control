@@ -1,0 +1,243 @@
+package claude
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/commands"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// verdict is the answer to what an agent wants to do. The zero value is a no.
+type verdict struct {
+	allow bool
+	input jsontext.Value // what runs in place of what it asked for
+	why   string         // for the agent, when it is a no
+}
+
+func no(format string, values ...any) verdict { return verdict{why: fmt.Sprintf(format, values...)} }
+
+const never = "The person doesn't allow this on their computer (%s). Don't look for another way. Say in the chat what you couldn't do."
+
+// decide says whether a tool may do that. All that isn't allowed in the settings of Claude Code comes here, and what isn't known is refused.
+func (s *session) decide(ctx context.Context, tool string, input jsontext.Value) verdict {
+	switch tool {
+	case "Bash", "PowerShell", "Monitor":
+		return s.command(ctx, input)
+	case "Read", "Glob", "Grep":
+		return s.file(ctx, input, false)
+	case "Edit", "Write", "NotebookEdit":
+		return s.file(ctx, input, true)
+	case "WebFetch", "WebSearch":
+		if internet(s.job) {
+			return verdict{allow: true}
+		}
+		return no(never, "the internet")
+	case "Task", "Agent", "TaskStop", "TaskOutput", "ToolSearch":
+		return verdict{allow: true}
+	}
+	if strings.HasPrefix(tool, "mcp__cloudready__") {
+		return verdict{allow: true}
+	}
+	if name, ok := strings.CutPrefix(tool, "mcp__"+own+"__"); ok {
+		return s.allowTool(ctx, name, input)
+	}
+	return no("Agents of Ground Control don't have the tool %s.", tool)
+}
+
+// permitted goes by one permission, and asks the person when that is Ask. The answer is for this one time.
+func (s *session) permitted(ctx context.Context, of protocol.Asked, exact string) verdict {
+	p := s.job.Settings.Permissions
+	is, name := map[protocol.Asked]protocol.Permission{
+		protocol.AskedEdit: p.Edit, protocol.AskedCommands: p.Commands, protocol.AskedCommit: p.Commit, protocol.AskedPullRequest: p.PullRequest,
+		protocol.AskedPushMain: p.PushMain, protocol.AskedDeploy: p.Deploy,
+	}[of], label(of)
+	switch is {
+	case protocol.Allow:
+		return verdict{allow: true}
+	case protocol.Ask:
+		allowed, err := s.host.Ask(ctx, of, exact, s.job.Folders[0])
+		switch {
+		case errors.Is(err, agents.ErrTooLong):
+			return no("The person has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.")
+		case err != nil:
+			return no("The person couldn't be asked.")
+		case !allowed:
+			return no("The person said no. Don't look for another way.")
+		}
+		return verdict{allow: true}
+	}
+	return no(never, name)
+}
+
+func label(of protocol.Asked) string {
+	return map[protocol.Asked]string{
+		protocol.AskedEdit: "read and edit files", protocol.AskedCommands: "run commands", protocol.AskedCommit: "create branches and commits",
+		protocol.AskedPullRequest: "push branches and create pull requests", protocol.AskedPushMain: "push to main or master, and merge", protocol.AskedDeploy: "deploy",
+	}[of]
+}
+
+func (s *session) command(ctx context.Context, input jsontext.Value) verdict {
+	var fields map[string]jsontext.Value
+	var command string
+	if err := json.Unmarshal(input, &fields); err != nil || json.Unmarshal(fields["command"], &command) != nil || strings.TrimSpace(command) == "" {
+		return no("There is no command in it.")
+	}
+	if s.wasHanded(command) {
+		return verdict{allow: true}
+	}
+	f := commands.Look(command)
+	use := "Use the tool %s of " + own + " for this. In a command it has no login."
+	switch {
+	case f.Push:
+		return no(use, "push")
+	case f.PullRequest:
+		return no(use, "pull_request")
+	case f.Merge:
+		return no(use, "merge")
+	}
+	p := s.job.Settings.Permissions
+	is := map[protocol.Asked]protocol.Permission{}
+	need := func(of protocol.Asked, now protocol.Permission) { is[of] = now }
+	if f.Other {
+		need(protocol.AskedCommands, p.Commands)
+	}
+	if f.Commit {
+		need(protocol.AskedCommit, p.Commit)
+	}
+	if f.Work && p.Commit != protocol.Allow { // is a part of making commits, and changes files otherwise
+		need(protocol.AskedCommands, p.Commands)
+	}
+	if f.Read && (s.box == nil || p.Edit != protocol.Allow) { // without the sandbox, it could read everything
+		need(protocol.AskedCommands, p.Commands)
+	}
+	if f.Deploy {
+		need(protocol.AskedDeploy, p.Deploy)
+	}
+	order := []protocol.Asked{protocol.AskedDeploy, protocol.AskedCommands, protocol.AskedCommit}
+	for _, of := range order {
+		if now, needed := is[of]; needed && now != protocol.Allow && now != protocol.Ask {
+			return no(never, label(of))
+		}
+	}
+	// One question for all of it, about what matters most: the person sees the whole command
+	if i := slices.IndexFunc(order, func(of protocol.Asked) bool { return is[of] == protocol.Ask }); i >= 0 {
+		if v := s.permitted(ctx, order[i], command); !v.allow {
+			return v
+		}
+	}
+	if f.Deploy && s.box != nil && p.Deploy == protocol.Ask && len(s.job.Logins) > 0 {
+		once, err := s.box.Once(command)
+		if err != nil {
+			s.host.Log("The login couldn't be opened for a command: %v", err)
+			return no("The login for this couldn't be opened.")
+		}
+		text, err := json.Marshal(once)
+		if err != nil {
+			return no("This command can't be passed on.")
+		}
+		fields["command"] = text
+		if input, err = json.Marshal(fields); err != nil {
+			return no("This command can't be passed on.")
+		}
+		return verdict{allow: true, input: input}
+	}
+	return verdict{allow: true}
+}
+
+// file is for the tools of the agent that open files. Those in the folders mostly don't come here: the settings allow them.
+func (s *session) file(ctx context.Context, input jsontext.Value, change bool) verdict {
+	var in struct {
+		File     string `json:"file_path"`
+		Notebook string `json:"notebook_path"`
+		Path     string `json:"path"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return no("It isn't clear which file this is about.")
+	}
+	path := in.File
+	for _, other := range []string{in.Notebook, in.Path} {
+		if path == "" {
+			path = other
+		}
+	}
+	if path == "" && !change {
+		path = s.job.Folders[0] // where a search starts
+	}
+	if path == "" {
+		return no("It isn't clear which file this is about.")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(s.job.Folders[0], path)
+	}
+	path = resolved(filepath.Clean(path))
+	if within(path, resolved(s.runner.Store.Folder)) {
+		return no("The settings of Ground Control are closed for agents.")
+	}
+	for _, folder := range s.job.Folders {
+		if !within(path, folder) {
+			continue
+		}
+		if change && protected(folder, path) {
+			return no("Agents can't change %s, because the person's own programs run what is in it. Tell them what you would change.", path)
+		}
+		of := s.job.Settings.Permissions.Edit
+		if of == protocol.Ask && !change { // only changes are asked about
+			return verdict{allow: true}
+		}
+		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path))
+	}
+	home, err := os.UserHomeDir()
+	if s.box != nil && !s.box.Limits().AgentOutside && within(path, "/tmp") && err == nil && !within(path, resolved(home)) { // which is one of its own
+		return verdict{allow: true}
+	}
+	if s.job.Sandbox == protocol.SandboxOff {
+		if !change && s.job.Settings.Permissions.Edit == protocol.Ask {
+			return verdict{allow: true}
+		}
+		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path))
+	}
+	return no("This is outside of your folders: %s.", strings.Join(s.job.Folders, ", "))
+}
+
+// protected says whether a file in a folder is one that runs something outside of the sandbox.
+func protected(folder, path string) bool {
+	rel, err := filepath.Rel(folder, path)
+	if err != nil {
+		return true
+	}
+	rel = filepath.ToSlash(rel)
+	if runtime.GOOS != "linux" { // where .GIT is .git
+		rel = strings.ToLower(rel)
+	}
+	return rel == ".git" || strings.HasPrefix(rel, ".git/") || slices.Contains(protect, rel)
+}
+
+// resolved follows the links in a path, as far as it is there.
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	if above := filepath.Dir(path); above != path {
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return string(filepath.Separator) // a link to nowhere: a file would be made there, so it counts as outside
+		}
+		return filepath.Join(resolved(above), filepath.Base(path))
+	}
+	return path
+}
+
+func within(path, folder string) bool {
+	rel, err := filepath.Rel(folder, path)
+	return err == nil && filepath.IsLocal(rel)
+}

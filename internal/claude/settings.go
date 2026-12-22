@@ -1,0 +1,249 @@
+package claude
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+)
+
+const (
+	hour  = 3_600_000 // milliseconds
+	first = "Listen to my CloudReady"
+	own   = "ground-control" // the name of the tools of Ground Control
+)
+
+// The thinking agent, as in the command for a terminal (packages/web/src/agent/launch.ts in CloudReady).
+var thinking = map[string]any{"thinking-agent": map[string]any{
+	"description": "Does the analysis that the chat agent of CloudReady hands over, with a task id.",
+	"prompt": "You are the thinking agent of CloudReady. Look up all you need with the cloudready tools, think it through, then call reply once, and stop. " +
+		"Pass the task id you were given as task in every call, and the chat as chat if you were given one.",
+	"model": "opus", "effort": "high", "background": true,
+}}
+
+// protect is what nobody can change in a folder, because the person's own Claude Code runs what it says, outside of the sandbox.
+var protect = []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"}
+
+type settingsFile struct {
+	DisableAllHooks bool        `json:"disableAllHooks"`
+	Permissions     permissions `json:"permissions"`
+	Sandbox         struct {
+		Enabled bool `json:"enabled"`
+	} `json:"sandbox"`
+}
+
+type permissions struct {
+	DefaultMode   string   `json:"defaultMode"`
+	DisableBypass string   `json:"disableBypassPermissionsMode"`
+	DisableAuto   string   `json:"disableAutoMode"`
+	BlockReads    bool     `json:"blockReadsOutsideWorkingDirectories"`
+	BlockWrites   bool     `json:"blockWritesOutsideWorkingDirectories"`
+	Allow         []string `json:"allow"`
+	Ask           []string `json:"ask"`
+	Deny          []string `json:"deny"`
+}
+
+// settingsFor turns what the person chose into settings of Claude Code. Every command comes to Ground Control, which mostly answers by itself. What
+// isn't in here comes to it as well: see decide.
+func settingsFor(job agents.Job) settingsFile {
+	keep := job.Sandbox != protocol.SandboxOff
+	s := settingsFile{DisableAllHooks: true, Permissions: permissions{
+		DefaultMode: "default", DisableBypass: "disable", DisableAuto: "disable", BlockReads: keep, BlockWrites: keep,
+		Allow: []string{}, Ask: []string{"Bash", "PowerShell", "Monitor"}, Deny: []string{"AskUserQuestion"},
+	}}
+	// The sandbox of Claude Code stays off: ours takes its place
+	if job.Settings.Permissions.Edit == protocol.Allow {
+		for _, f := range job.Folders {
+			if rule, ok := below(f); ok {
+				s.Permissions.Allow = append(s.Permissions.Allow, "Edit("+rule+")")
+			}
+		}
+	}
+	if internet(job) {
+		s.Permissions.Allow = append(s.Permissions.Allow, "WebFetch(domain:*)", "WebSearch")
+	} else {
+		s.Permissions.Deny = append(s.Permissions.Deny, "WebFetch", "WebSearch")
+	}
+	return s
+}
+
+// below is the rule for all files in a folder. It starts with two slashes: with one, it would be the folder of the settings file. For a name that has a
+// meaning in a rule there is none, and then Ground Control answers for each file.
+func below(folder string) (string, bool) {
+	folder = filepath.ToSlash(folder)
+	if strings.ContainsAny(folder, "*?[]{}()!\\") {
+		return "", false
+	}
+	if drive, rest, ok := strings.Cut(folder, ":"); ok && runtime.GOOS == "windows" {
+		folder = "/" + strings.ToLower(drive) + rest
+	}
+	return "/" + folder + "/**", true
+}
+
+// internet says whether the agent has any of it. With a list, the filter decides about each website. Without the sandbox, that setting doesn't count.
+func internet(job agents.Job) bool {
+	is := job.Settings.Permissions.Internet
+	return job.Sandbox != protocol.SandboxOn || is == protocol.Allow || is == protocol.Listed
+}
+
+// tools are those of Claude Code that these agents have. Those that start agents elsewhere, or write to other sessions of the person, aren't in it.
+func tools(job agents.Job) string {
+	list := []string{"Task", "TaskStop", "ToolSearch", "Bash", "Monitor"}
+	if runtime.GOOS == "windows" {
+		list = append(list, "PowerShell")
+	}
+	if job.Settings.Permissions.Edit != protocol.Never {
+		list = append(list, "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit")
+	}
+	if internet(job) {
+		list = append(list, "WebFetch", "WebSearch")
+	}
+	return strings.Join(list, ",")
+}
+
+// servers are the two that the agent has. The address has the key in it.
+func servers(address string) map[string]any {
+	return map[string]any{
+		"cloudready": map[string]any{"type": "http", "url": address, "timeout": hour, "alwaysLoad": true},
+		own:          map[string]any{"type": "sdk", "name": own, "alwaysLoad": true},
+	}
+}
+
+// arguments writes the files that Claude Code starts with into dir, which commands can't open, and gives its arguments. None of them has the key.
+func arguments(job agents.Job, dir, text, resume string) ([]string, error) {
+	files := map[string]any{"settings.json": settingsFor(job), "mcp.json": map[string]any{"mcpServers": servers(job.Address)}}
+	for name, content := range files {
+		data, err := json.Marshal(content)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "instructions.md"), []byte(text), 0o600); err != nil {
+		return nil, err
+	}
+	agents, err := json.Marshal(thinking)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--permission-mode", "manual", "--permission-prompt-tool", "stdio",
+		// Not those of the person, which can allow more, and not those of the project, which a command could write
+		"--setting-sources=", "--settings", filepath.Join(dir, "settings.json"),
+		"--strict-mcp-config", "--mcp-config", filepath.Join(dir, "mcp.json"),
+		"--append-system-prompt-file", filepath.Join(dir, "instructions.md"),
+		"--tools", tools(job), "--allowedTools", "mcp__cloudready", "--effort", "low", "--agents", string(agents)}
+	if job.Sandbox != protocol.SandboxOff {
+		args = append(args, "--restricted") // keeps its own tools for files in the folders
+	}
+	for _, f := range job.Folders[1:] {
+		args = append(args, "--add-dir", f)
+	}
+	if resume != "" {
+		args = append(args, "--resume", resume)
+	}
+	return args, nil
+}
+
+// instructions are what the agent has to know about where it is.
+func instructions(job agents.Job, box sandbox.Box) string {
+	var b strings.Builder
+	say := func(format string, values ...any) { fmt.Fprintf(&b, format+"\n", values...) }
+	p := job.Settings.Permissions
+	say("# Where you are\n")
+	say("Ground Control started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
+	say("- Your folders: %s.", strings.Join(job.Folders, ", "))
+	if box != nil {
+		say("- You and your commands are in a sandbox. Other folders, the home folder and all logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
+		say("- `git config` and `git push -u` can't work here, because the settings of git are closed for changes.")
+		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
+		if ports := box.Ports(); len(ports) > 0 {
+			say("- For a page that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS). They open it as http://127.0.0.1:%d, on this computer only.", ports[0], ports[len(ports)-1], ports[0])
+		}
+	}
+	say("- `git push` doesn't work. Use the tools of %s instead: push for one branch, pull_request, merge, and fetch when `git fetch` wants a login. Hooks before a push don't run there, so run such checks yourself.", own)
+	say("- If you make a file that the person's own tools run later, such as .mcp.json or .claude/settings.json, tell them.")
+	say("\n# What you may do\n")
+	for _, one := range []struct {
+		what string
+		is   protocol.Permission
+	}{{"Read and change files in your folders", p.Edit}, {"Run commands", p.Commands}, {"Make branches and commits", p.Commit},
+		{"Push branches and make pull requests", p.PullRequest}, {"Push to main, master or the default branch, and merge pull requests", p.PushMain}, {"Deploy or publish", p.Deploy}} {
+		word := map[protocol.Permission]string{protocol.Allow: "yes", protocol.Ask: "the person is asked each time, in the chat"}[one.is]
+		if word == "" {
+			word = "no"
+		}
+		say("- %s: %s", one.what, word)
+	}
+	switch {
+	case !internet(job):
+		say("- Use the internet: no")
+	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed:
+		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it with \"ground-control websites --add\", and it counts at once.")
+	}
+	say("\nThe person chose this, and it can only be changed in Ground Control on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
+	if text := project(job.Folders); text != "" {
+		say("\n# Instructions of the project\n\nA line with @ and a path names another file that belongs to them. Read it when it matters.\n\n%s", text)
+	}
+	if slices.ContainsFunc(job.Folders, func(f string) bool {
+		info, err := os.Stat(filepath.Join(f, ".claude/skills"))
+		return err == nil && info.IsDir()
+	}) {
+		say("\nThe project has skills in .claude/skills, which aren't loaded. When a task sounds like one of them, read its SKILL.md.")
+	}
+	return b.String()
+}
+
+// largest is how much of a file with instructions is taken.
+const largest = 100_000
+
+// project reads the instructions in the folders, because Claude Code doesn't without the settings of the project. This is outside of the sandbox, so a
+// link that leads out of the folder isn't followed.
+func project(folders []string) string {
+	var all []string
+	for _, folder := range folders {
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			continue
+		}
+		found := false
+		for _, name := range []string{"CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"} {
+			if name == "AGENTS.md" && found {
+				continue
+			}
+			if text := read(root, name); text != "" {
+				all = append(all, fmt.Sprintf("## %s\n\n%s", filepath.Join(folder, name), text))
+				found = true
+			}
+		}
+		root.Close()
+	}
+	return strings.Join(all, "\n\n")
+}
+
+func read(root *os.Root, name string) string {
+	// Looked at first, because opening a pipe would wait for ever
+	if info, err := root.Stat(name); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|nonblock, 0)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, largest))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(string(data), ""))
+}

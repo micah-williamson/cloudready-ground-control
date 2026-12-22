@@ -47,11 +47,15 @@ func Place() (Store, error) {
 
 func (s Store) path(name string) string { return filepath.Join(s.Folder, name) }
 
-func (s Store) File() string       { return s.path("settings.json") }
-func (s Store) Log() string        { return s.path("log") }
-func (s Store) Socket() string     { return s.path("socket") }
-func (s Store) Starts() string     { return s.path("starts.json") }
-func (s Store) Running() string    { return s.path("running.lock") }
+func (s Store) File() string    { return s.path("settings.json") }
+func (s Store) Log() string     { return s.path("log") }
+func (s Store) Socket() string  { return s.path("socket") }
+func (s Store) Starts() string  { return s.path("starts.json") }
+func (s Store) Running() string { return s.path("running.lock") }
+
+// Agents has a folder for each agent that runs now.
+func (s Store) Agents() string { return s.path("agents") }
+
 func (s Store) credential() string { return s.path("credential") }
 func (s Store) lock() string       { return s.path("settings.lock") }
 
@@ -155,7 +159,7 @@ func remove(path string) error {
 
 // Remove deletes all files of Ground Control, and its folder. It only takes away what it knows, so a file of someone else is never lost.
 func (s Store) Remove() error {
-	names := []string{s.File(), s.credential(), s.Starts(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock()}
+	names := []string{s.File(), s.credential(), s.Starts(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
 	var failed []error
 	for _, name := range append(append(names, unfinished...), s.Folder) {

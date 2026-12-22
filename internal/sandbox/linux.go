@@ -419,7 +419,11 @@ func (b *box) Agent(argv ...string) *exec.Cmd {
 		// Never "auto": that opens each port of the agent to the whole local network
 		ports = fmt.Sprintf("127.0.0.1/%d-%d", b.ports[0], b.ports[len(b.ports)-1])
 	}
-	args := []string{"--config-net", "--quiet", "--foreground", "--no-map-gw", "--dns-forward", dns, "-t", ports, "-u", "none", "-T", "none", "-U", "none", "--",
+	local := "none" // and never "auto", which opens every server on this computer
+	if b.config.Local > 0 {
+		local = strconv.Itoa(b.config.Local)
+	}
+	args := []string{"--config-net", "--quiet", "--foreground", "--no-map-gw", "--dns-forward", dns, "-t", ports, "-u", "none", "-T", local, "-U", "none", "--",
 		b.config.Helper, "sandbox-net", b.Dir}
 	cmd := exec.Command(b.pasta, append(args, argv...)...)
 	cmd.Dir = b.Dir
