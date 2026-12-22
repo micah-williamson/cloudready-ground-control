@@ -17,6 +17,13 @@ Ground Control runs on your computer and starts a coding agent for each new chat
 
 Ground Control starts [Claude Code](https://claude.com/claude-code). Support for other agents is planned.
 
+## Requirements
+
+- A CloudReady account
+- Claude Code 2.1.356 or later, installed and logged in
+- On Linux: `bubblewrap` and `passt`
+- Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
+
 ## How it works
 
 1. Ground Control opens an outgoing connection to CloudReady. It doesn't open any ports.
@@ -40,6 +47,10 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Push to main or master, and merge | Never |
 | Deploy | Never |
 
+- **Ask** shows the exact command in the chat. An answer counts once.
+- **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches.
+- **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` in the project are.
+
 ## Sandbox
 
 The sandbox is on by default.
@@ -55,7 +66,9 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 ## Security
 
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
-- A sandbox reduces risk but doesn't eliminate it.
+- A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
+- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the project folder.
+- Code written by an agent runs with your full access when you run it yourself.
 - With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
 - Protect your main branch in your Git host, in addition to the permission here.
 
