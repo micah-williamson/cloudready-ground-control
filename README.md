@@ -49,6 +49,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 
 - **Ask** shows the exact command in the chat. An answer counts once.
 - **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches.
+- **Deploying** requires a login that you open for each product with `ground-control logins --add <path>`. With Ask, only the approved command can read it. With Allow, every command of the agent can.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` in the project are.
 
 ## Sandbox
@@ -70,6 +71,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 - Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the project folder.
 - Code written by an agent runs with your full access when you run it yourself.
 - With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
+- Use a login for deploying that has no other rights.
 - Protect your main branch in your Git host, in addition to the permission here.
 
 ## Commands
@@ -81,6 +83,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 | `ground-control status` | Show the connection and running agents |
 | `ground-control permissions` | Show or change permissions |
 | `ground-control websites` | Show or change the list of allowed websites |
+| `ground-control logins` | Show or change the logins that agents can use to deploy |
 | `ground-control start`, `stop` | Start or stop Ground Control |
 | `ground-control login`, `logout` | Log in or out of CloudReady. Folders and permissions are kept |
 | `ground-control uninstall` | Disconnect, and remove settings and autostart |
