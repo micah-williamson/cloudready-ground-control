@@ -1,0 +1,412 @@
+// Package fake has a CloudReady, a desktop and agents for tests.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/micah-williamson/cloudready-ground-control/internal/link"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+)
+
+// Key is one that fits.
+const Key = "0123456789abcdef0123456789abcdef"
+
+// patience is how long a test waits for something that should happen.
+const patience = 10 * time.Second
+
+// Quick has the times of link.Usual, a hundred times shorter or more.
+var Quick = link.Times{
+	Pauses:  []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond},
+	Settled: time.Minute, Alive: 100 * time.Millisecond, Quiet: 500 * time.Millisecond, Wait: 50 * time.Millisecond, Request: time.Second,
+	Look: time.Second,
+}
+
+// Eventually waits until something is true.
+func Eventually(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(patience); !is(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("never happened: %s", what)
+		}
+	}
+}
+
+// Never makes sure that something stays false for a moment.
+func Never(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if is() {
+			t.Fatalf("happened: %s", what)
+		}
+	}
+}
+
+// Server is a CloudReady that does what PROTOCOL.md says.
+type Server struct {
+	*httptest.Server
+	t *testing.T
+
+	mu         sync.Mutex
+	credential string // of the one computer that it knows
+	products   []protocol.ProductThere
+	refuse     func(*http.Request) int
+	mute       bool
+	hellos     []protocol.Hello
+	line       chan string // what goes to the computer that is connected
+	drop       context.CancelFunc
+	number     int
+	got        []protocol.FromComputer
+	alive      int
+}
+
+// Product is the one of the setup key.
+var Product = protocol.Product{ID: "prod_shop", Name: "Shop"}
+
+func NewServer(t *testing.T) *Server {
+	s := &Server{t: t, products: []protocol.ProductThere{{ID: Product.ID, Name: Product.Name}}}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(func() {
+		s.Drop()
+		s.CloseClientConnections()
+		s.Close()
+	})
+	return s
+}
+
+// Know makes it accept this credential. An empty one is like "Disconnect".
+func (s *Server) Know(credential string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credential = credential
+}
+
+func (s *Server) Known() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.credential
+}
+
+func (s *Server) SetProducts(all ...protocol.ProductThere) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.products = all
+}
+
+// Refuse gives a status for a request, or 0 to answer it as usual. nil is as usual for all.
+func (s *Server) Refuse(how func(*http.Request) int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse = how
+}
+
+// Mute stops the signs of life.
+func (s *Server) Mute(mute bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mute = mute
+}
+
+// Drop loses the connection.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drop != nil {
+		s.drop()
+		s.drop, s.line = nil, nil
+	}
+}
+
+// Send sends a message.
+func (s *Server) Send(m protocol.FromServer) {
+	s.t.Helper()
+	data, err := protocol.Write(m)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.Raw("data: " + string(data) + "\n\n")
+}
+
+// Raw sends anything.
+func (s *Server) Raw(text string) {
+	s.t.Helper()
+	s.mu.Lock()
+	line := s.line
+	s.mu.Unlock()
+	if line == nil {
+		s.t.Fatal("the computer isn't connected")
+	}
+	line <- text
+}
+
+func (s *Server) Hellos() []protocol.Hello {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.hellos)
+}
+
+// Got is all that arrived, without the hellos and signs of life.
+func (s *Server) Got() []protocol.FromComputer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.got)
+}
+
+func (s *Server) Alive() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.alive
+}
+
+// States are what it heard about the agent of a start, such as "waiting starting running failed:crashed".
+func (s *Server) States(start string) string {
+	var all []string
+	for _, m := range s.Got() {
+		if a, ok := m.(protocol.Agent); ok && a.Start == start {
+			word := string(a.State)
+			if a.Reason != "" {
+				word += ":" + string(a.Reason)
+			}
+			all = append(all, word)
+		}
+	}
+	return strings.Join(all, " ")
+}
+
+// Connected waits for the nth connection.
+func (s *Server) Connected(n int) protocol.Hello {
+	s.t.Helper()
+	Eventually(s.t, fmt.Sprintf("connection %d", n), func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.hellos) >= n && s.line != nil
+	})
+	return s.Hellos()[n-1]
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	refuse, known, products := s.refuse, s.credential, s.products
+	s.mu.Unlock()
+	if refuse != nil {
+		if status := refuse(r); status != 0 {
+			w.WriteHeader(status)
+			if status == http.StatusConflict {
+				io.WriteString(w, `{"speaks":[2]}`)
+			}
+			return
+		}
+	}
+	path, ok := strings.CutPrefix(r.URL.Path, "/api/ground-control")
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	switch path {
+	case "/setup/look":
+		m, err := protocol.ReadPlain[protocol.Look](body)
+		reply(w, protocol.Looked{Account: "sam@example.com", Product: Product}, err, m.Key == Key)
+		return
+	case "/setup":
+		m, err := protocol.ReadPlain[protocol.Connect](body)
+		fits := m.Key == Key && (known == "" || known == m.Credential)
+		if fits && err == nil {
+			s.Know(m.Credential)
+		}
+		reply(w, protocol.ConnectedAs{Computer: "computer_1"}, err, fits)
+		return
+	}
+	if known == "" || r.Header.Get("Authorization") != "Bearer "+known {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	switch {
+	case path == "/products":
+		reply(w, protocol.Products{Products: products}, nil, true)
+	case path == "/computer" && r.Method == http.MethodDelete:
+		s.Know("")
+		w.WriteHeader(http.StatusNoContent)
+	case path == "/connection":
+		s.connect(w, r, body)
+	case strings.HasPrefix(path, "/connection/"):
+		s.message(w, strings.TrimPrefix(path, "/connection/"), body)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func reply[T protocol.Plain](w http.ResponseWriter, m T, err error, found bool) {
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	data, err := protocol.WritePlain(m)
+	if err != nil {
+		panic(err)
+	}
+	w.Write(data)
+}
+
+func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
+	m, err := protocol.ReadFromComputer(body)
+	hello, ok := m.(protocol.Hello)
+	if err != nil || !ok {
+		s.t.Errorf("a hello that doesn't fit: %v", err)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	s.Drop() // one connection for each computer
+	ctx, drop := context.WithCancel(r.Context())
+	defer drop()
+	line := make(chan string, 100)
+	s.mu.Lock()
+	s.number++
+	id := fmt.Sprintf("connection_%d", s.number)
+	s.hellos, s.line, s.drop = append(s.hellos, hello), line, drop
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/event-stream")
+	first, _ := protocol.Write(protocol.Connected{Connection: id})
+	fmt.Fprintf(w, "data: %s\n\n", first)
+	w.(http.Flusher).Flush()
+	keep := time.NewTicker(50 * time.Millisecond)
+	defer keep.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case text := <-line:
+			io.WriteString(w, text)
+		case <-keep.C:
+			s.mu.Lock()
+			mute := s.mute
+			s.mu.Unlock()
+			if mute {
+				continue
+			}
+			io.WriteString(w, ": keep-alive\n\n")
+		}
+		w.(http.Flusher).Flush()
+	}
+}
+
+func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
+	m, err := protocol.ReadFromComputer(body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.line == nil || id != fmt.Sprintf("connection_%d", s.number):
+		w.WriteHeader(http.StatusNotFound)
+	case err != nil:
+		s.t.Errorf("a message that doesn't fit: %v", err)
+		w.WriteHeader(http.StatusBadRequest)
+	default:
+		if _, alive := m.(protocol.Alive); alive {
+			s.alive++
+		} else {
+			s.got = append(s.got, m)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// Person answers questions as the test says.
+type Person struct {
+	mu      sync.Mutex
+	asked   []ask.Question
+	open    int
+	Answers chan ask.Answer
+}
+
+func NewPerson() *Person { return &Person{Answers: make(chan ask.Answer, 10)} }
+
+func (p *Person) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
+	p.count(1, q)
+	defer p.count(-1)
+	select {
+	case answer := <-p.Answers:
+		return answer, nil
+	case <-ctx.Done():
+		return ask.None, nil
+	}
+}
+
+func (p *Person) count(by int, asked ...ask.Question) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.open += by
+	p.asked = append(p.asked, asked...)
+}
+
+func (p *Person) Asked() []ask.Question {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.asked)
+}
+
+// Open is how many questions are on the screen now.
+func (p *Person) Open() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.open
+}
+
+// Runner has agents that do nothing until the test ends them.
+type Runner struct {
+	mu     sync.Mutex
+	agents []*Agent
+}
+
+// Agent is one that runs.
+type Agent struct {
+	Job  agents.Job
+	Host agents.Host
+	Ctx  context.Context
+	end  chan error
+}
+
+// End ends it, as if by itself.
+func (a *Agent) End(err error) { a.end <- err }
+
+func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) error {
+	a := &Agent{job, host, ctx, make(chan error, 1)}
+	host.Running()
+	r.mu.Lock()
+	r.agents = append(r.agents, a)
+	r.mu.Unlock()
+	select {
+	case err := <-a.end:
+		return err
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+func (r *Runner) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.agents)
+}
+
+// Agent waits for the nth.
+func (r *Runner) Agent(t *testing.T, n int) *Agent {
+	t.Helper()
+	Eventually(t, fmt.Sprintf("agent %d", n), func() bool { return r.Count() >= n })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.agents[n-1]
+}

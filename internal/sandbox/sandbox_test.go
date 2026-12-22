@@ -1,0 +1,99 @@
+package sandbox
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Nobody has run this profile on a Mac by hand. These only look at its text.
+func TestSeatbeltProfile(t *testing.T) {
+	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, protected: []string{"/Users/x/dev/.git/config"}, frozen: []string{"/Users/x/dev/.git"}}
+	never := s.String()
+	s.internet = true
+	allow := s.String()
+	s.internet, s.denied = false, 4123
+	if p := s.String(); strings.LastIndex(p, `(deny network-outbound (remote ip "localhost:4123"))`) < strings.LastIndex(p, "(allow network-outbound") {
+		t.Error("commands can use the filter of the agent")
+	}
+	for name, p := range map[string]string{"never": never, "allow": allow} {
+		if strings.Count(p, "(") != strings.Count(p, ")") {
+			t.Error(name, "has a bracket too many")
+		}
+		for _, must := range []string{
+			"(deny default)", `(subpath "/Users/x/dev/a \"b\"")`, `(subpath "/Users/x/.nvm")`,
+			"(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)",
+			`(literal "/usr/bin/open")`, `(literal "/usr/bin/osascript")`, `(literal "/bin/launchctl")`,
+		} {
+			if !strings.Contains(p, must) {
+				t.Error(name, "doesn't have", must)
+			}
+		}
+		// The last rule that fits counts, so these have to come after all that is allowed
+		denied := p[strings.LastIndex(p, "(allow"):]
+		for _, service := range []string{"com.apple.coreservices.appleevents", "com.apple.coreservices.launchservicesd", "com.apple.CoreServices.coreservicesd", "com.apple.lsd.",
+			"com.apple.SecurityServer", "com.apple.securityd.xpc", "com.apple.windowserver.active", "com.apple.pasteboard.1"} {
+			if !strings.Contains(denied, `"`+service+`"`) {
+				t.Error(name, "doesn't close", service)
+			}
+			if strings.Contains(strings.TrimSuffix(p, denied), `"`+service+`"`) {
+				t.Error(name, "opens", service)
+			}
+		}
+		if strings.Index(p, `(deny file-write*`) < strings.LastIndex(p, "(allow file-write*") {
+			t.Error(name, "opens what is protected again")
+		}
+		for _, not := range []string{"(allow network*)", "(allow network-outbound)", "(allow mach-lookup)", "(allow file-read*)", "(allow default)", "procargs2\"", "/Users\")", `(subpath "/private/tmp")`, `(subpath "/")`} {
+			if strings.Contains(p, not) {
+				t.Error(name, "has", not)
+			}
+		}
+	}
+	if out := `(allow network-outbound (remote ip "*:*"))`; strings.Contains(never, out) || !strings.Contains(allow, out) {
+		t.Error("the internet isn't as it was set")
+	}
+	if strings.Contains(never, "mDNSResponder") {
+		t.Error("names can be looked up, which is a way out")
+	}
+}
+
+func TestPrograms(t *testing.T) {
+	home, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	file := func(p string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(home, p)), 0o755)
+		os.WriteFile(filepath.Join(home, p), []byte("x"), 0o755)
+	}
+	for _, p := range []string{".nvm/versions/node/v22/bin/node", ".nvm/versions/node/v22/lib/npm", ".local/bin/tool", ".local/share/keyrings/login", ".local/share/claude/versions/2",
+		".cargo/bin/cargo", ".cargo/credentials.toml", ".local/go/bin/go", ".local/go/pkg/tool/x", "dev/other/secret"} {
+		file(p)
+	}
+	if err := os.Symlink(home+"/.local/share/claude/versions/2", home+"/.local/bin/claude"); err != nil {
+		t.Skip(err)
+	}
+	path := []string{home}
+	for _, p := range []string{".nvm/versions/node/v22/bin", ".local/bin", ".cargo/bin", ".local/go/bin", "gone/bin"} {
+		path = append(path, filepath.Join(home, p))
+	}
+	t.Setenv("PATH", strings.Join(path, string(filepath.ListSeparator)))
+	got := Programs()
+	slices.Sort(got)
+	want := []string{}
+	for _, p := range []string{".cargo/bin", ".local/bin", ".local/go", ".local/share/claude/versions/2", ".nvm/versions"} {
+		want = append(want, filepath.Join(home, p))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestVariablesForCommands(t *testing.T) {
+	in := inside{EnvOnly: []string{"PLAIN"}, EnvPass: []string{"SHOP_TOKEN"}}
+	got := in.forCommands([]string{"PATH=/bin", "PLAIN=x", "GITHUB_TOKEN=x", "SHOP_TOKEN=x", "aws_secret_access_key=x", "ANTHROPIC_API_KEY=x", "SSH_AUTH_SOCK=x", "GIT_AUTHOR_NAME=x"})
+	if want := []string{"PATH=/bin", "SHOP_TOKEN=x", "GIT_AUTHOR_NAME=x"}; !slices.Equal(got, want) {
+		t.Error(got)
+	}
+}

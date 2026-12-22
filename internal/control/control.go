@@ -1,0 +1,845 @@
+// Package control decides. It takes what CloudReady asks for, looks up folders and permissions on this computer, and keeps track of the agents.
+package control
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
+	"github.com/micah-williamson/cloudready-ground-control/internal/link"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// Config is what a Control works with.
+type Config struct {
+	Version string
+	// Computer is its name, and System what it runs.
+	Computer string
+	System   protocol.System
+	// NoSandbox says that this system has none.
+	NoSandbox bool
+	Store     settings.Store
+	Journal   *journal.Journal
+	Runner    agents.Runner
+	// Desktop asks whether a new chat may start. Where it can't, the chat waits for Decide.
+	Desktop ask.Person
+	Times   link.Times
+}
+
+// Control is Ground Control while it runs.
+type Control struct {
+	config Config
+	out    *link.Outbox
+	reload chan struct{}
+
+	mu       sync.Mutex
+	settings settings.Settings // the last ones that could be read
+	broken   error             // why they can't be read now
+	starts   *memory
+	live     []*agent // in the order in which they came
+	link     *link.Link
+	status   link.Status
+	ending   bool
+	back     chan struct{} // closes when the connection is back
+	changed  chan struct{} // closes when anything changes that people see
+	working  sync.WaitGroup
+}
+
+// soon is how long a key has to last for an agent that starts now. With less, it gets a new one.
+const soon = 30 * time.Second
+
+// goodbye is how long the last messages can take when Ground Control ends.
+const goodbye = 3 * time.Second
+
+func New(config Config) (*Control, error) {
+	c := &Control{
+		config: config, out: link.NewOutbox(), reload: make(chan struct{}, 1), back: make(chan struct{}), changed: make(chan struct{}),
+		status: link.Status{State: link.Connecting},
+	}
+	var err error
+	if c.settings, err = config.Store.Load(); err != nil {
+		return nil, err
+	}
+	if c.starts, err = recall(config.Store.Starts()); err != nil {
+		c.log("The list of starts was broken, so this one is new: %v", err)
+	}
+	return c, nil
+}
+
+// Run connects and works until ctx ends. Its agents have stopped then.
+func (c *Control) Run(ctx context.Context) {
+	c.log("Ground Control %s runs", c.config.Version)
+	online, leave := context.WithCancel(context.WithoutCancel(ctx))
+	defer leave()
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		c.stay(online)
+	}()
+	<-ctx.Done()
+	c.mu.Lock()
+	c.ending = true
+	c.tell()
+	c.mu.Unlock()
+	c.StopAll()
+	c.working.Wait()
+	if c.Look().Link.State == link.Connected {
+		last, done := context.WithTimeout(online, goodbye)
+		c.out.Empty(last)
+		done()
+	}
+	leave()
+	<-over
+	c.log("Ground Control ended")
+}
+
+// stay keeps the connection for as long as this computer is logged in, and waits for a login otherwise.
+func (c *Control) stay(ctx context.Context) {
+	for ctx.Err() == nil {
+		drained(c.reload)
+		credential, err := c.config.Store.Credential()
+		if err != nil {
+			c.log("%v", err)
+		}
+		if credential == "" {
+			c.Changed(link.Status{State: link.LoggedOut})
+		} else {
+			client := link.NewClient(c.now().Server, credential, c.config.Version)
+			line := link.New(client, c, c.out, c.config.Times)
+			c.mu.Lock()
+			c.link = line
+			c.mu.Unlock()
+			err := line.Run(ctx)
+			c.mu.Lock()
+			c.link = nil
+			c.mu.Unlock()
+			switch {
+			case errors.Is(err, link.ErrLoggedOut):
+				c.loggedOut(credential)
+				continue
+			case errors.Is(err, link.ErrTooOld):
+				c.log("Not connected: %v", err)
+				c.Changed(link.Status{State: link.TooOld, Why: err.Error()})
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-c.reload:
+		}
+	}
+}
+
+func drained(c <-chan struct{}) {
+	select {
+	case <-c:
+	default:
+	}
+}
+
+// loggedOut is what happens when CloudReady doesn't take the credential any more, such as after "Disconnect".
+func (c *Control) loggedOut(credential string) {
+	c.log("This computer isn't logged in any more. Its agents stop")
+	c.Changed(link.Status{State: link.LoggedOut})
+	// First of all, because this is what must not be forgotten. Unless someone logged in again just now.
+	if now, err := c.config.Store.Credential(); err == nil && now == credential {
+		if err := c.config.Store.LogOut(); err != nil {
+			c.log("The credential couldn't be deleted: %v", err)
+		}
+	}
+	for _, a := range c.StopAll() {
+		<-a.gone
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.saved(c.starts.told(c.starts.untold()...)) // the next account has nothing to do with them
+}
+
+func (c *Control) now() settings.Settings {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.settings
+}
+
+// Reload reads the settings and the credential again, after something in them was changed on this computer.
+func (c *Control) Reload() {
+	c.mu.Lock()
+	c.read()
+	line := c.link
+	c.tell()
+	c.mu.Unlock()
+	if line != nil {
+		line.Renew()
+		return
+	}
+	select {
+	case c.reload <- struct{}{}:
+	default:
+	}
+}
+
+// read takes the settings from the file. When it is broken, no agent starts, and the last ones stay for what is shown.
+func (c *Control) read() {
+	found, err := c.config.Store.Load()
+	c.broken = err
+	if err != nil {
+		c.log("%v", err)
+		return
+	}
+	c.settings = found
+}
+
+func (c *Control) log(format string, values ...any) { c.config.Journal.Write(format, values...) }
+
+// Log is for the connection.
+func (c *Control) Log(format string, values ...any) { c.log(format, values...) }
+
+// saved is for when a file can't be written. The program goes on: what is in memory is still right.
+func (c *Control) saved(err error) {
+	if err != nil {
+		c.log("The list of starts couldn't be saved: %v", err)
+	}
+}
+
+// ---- What people see
+
+// State is all of it, at one moment.
+type State struct {
+	Link     link.Status       `json:"link"`
+	Settings settings.Settings `json:"settings"`
+	// Broken says why the settings can't be read. No agent starts then.
+	Broken string `json:"broken"`
+	// Sandbox is SandboxNone on a system that has none.
+	Sandbox protocol.Sandbox `json:"sandbox"`
+	Agents  []Agent          `json:"agents"`
+	// Ending says that Ground Control stops its agents and then ends.
+	Ending bool `json:"ending"`
+}
+
+// Agent is one that is here, or that waits to be approved.
+type Agent struct {
+	Start   string         `json:"start"`
+	Chat    string         `json:"chat"`
+	Name    string         `json:"name"`    // of the chat. Empty while nothing was said in it
+	Product string         `json:"product"` // its name
+	Folder  string         `json:"folder"`
+	State   protocol.State `json:"state"`
+	Since   time.Time      `json:"since"`
+	// Working says that a running one does something, and doesn't only listen.
+	Working bool `json:"working"`
+	// Asks is how many requests wait for the person in the chat.
+	Asks int `json:"asks"`
+	// Permissions that it started with. They can be others than those of now.
+	Permissions protocol.Permissions `json:"permissions"`
+	// Earlier says that it started with other settings than those of now, and keeps them.
+	Earlier bool `json:"earlier"`
+}
+
+func (c *Control) Look() State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending}
+	if c.broken != nil {
+		s.Broken = c.broken.Error()
+	}
+	for _, a := range c.live {
+		s.Agents = append(s.Agents, Agent{
+			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.folders[0]), State: a.state, Since: a.since,
+			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running,
+			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings),
+		})
+	}
+	return s
+}
+
+// others says whether an agent with these settings may do something else than one that starts now.
+func others(a, b settings.Settings) bool {
+	return a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
+}
+
+// Watch gives a channel that closes when Look is different. Get it before you call Look.
+func (c *Control) Watch() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.changed
+}
+
+func (c *Control) tell() {
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+func (c *Control) sandbox(s settings.Settings) protocol.Sandbox {
+	if c.config.NoSandbox {
+		return protocol.SandboxNone
+	}
+	return s.Sandbox
+}
+
+// ---- What the person does
+
+// Decide is the answer to "Start an agent for a new chat?". It says whether that chat still waited for one.
+func (c *Control) Decide(start string, yes bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.find(start)
+	return a != nil && a.decide(yes)
+}
+
+// AskAgain puts the question about a chat that waits on the desktop once more, such as after it was closed there.
+func (c *Control) AskAgain(start string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.find(start); a != nil && a.state == protocol.Waiting {
+		select {
+		case a.again <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Change changes the settings on behalf of the person at this computer. It counts for agents that start afterwards.
+func (c *Control) Change(what string, change func(*settings.Settings) error) error {
+	if _, err := c.config.Store.Change(change); err != nil {
+		c.log("The settings couldn't be changed: %v", err)
+		return err
+	}
+	c.log("Changed the settings: %s", what)
+	c.Reload()
+	return nil
+}
+
+// StopAgent stops one.
+func (c *Control) StopAgent(start string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.find(start); a != nil {
+		c.log("Stopping %s", a.about())
+		a.stop()
+	}
+}
+
+// StopAll stops all that are here now, and gives them.
+func (c *Control) StopAll() []*agent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, a := range c.live {
+		a.stop()
+	}
+	return slices.Clone(c.live)
+}
+
+// ---- The connection
+
+// Hello says all that counts, and starts the outbox anew with the requests that are still open.
+func (c *Control) Hello() protocol.Hello {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := protocol.Hello{
+		Protocol: protocol.Version, Version: c.config.Version, Name: c.config.Computer, System: c.config.System,
+		Products: []protocol.Folders{}, Permissions: c.settings.Permissions, Sandbox: c.sandbox(c.settings), Agents: []protocol.AgentState{},
+	}
+	for _, p := range c.settings.Products {
+		folders := protocol.Folders{ID: p.ID}
+		for _, folder := range p.Folders {
+			folders.Folders = append(folders.Folders, settings.Show(folder))
+		}
+		h.Products = append(h.Products, folders)
+	}
+	var open []protocol.FromComputer
+	for _, a := range c.live {
+		h.Agents = append(h.Agents, protocol.AgentState{Start: a.start, State: a.state})
+		for _, q := range a.asks {
+			open = append(open, q.message)
+		}
+		if a.newKey != nil {
+			open = append(open, protocol.NewKey{Start: a.start})
+		}
+	}
+	untold := c.starts.untold()
+	h.Agents = append(h.Agents, untold[max(0, len(untold)-(mostAgents-len(h.Agents))):]...)
+	c.out.Restart(open...)
+	return h
+}
+
+// mostAgents is how many can be in a hello.
+const mostAgents = 100
+
+// Opened says that CloudReady knows all that was in the hello.
+func (c *Control) Opened(h protocol.Hello) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.saved(c.starts.told(h.Agents...))
+	close(c.back)
+	c.back = make(chan struct{})
+	c.log("Connected to CloudReady")
+}
+
+// Arrived says that CloudReady knows about this message.
+func (c *Control) Arrived(m protocol.FromComputer) {
+	if state, ok := m.(protocol.Agent); ok {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.saved(c.starts.told(protocol.AgentState(state)))
+	}
+}
+
+// Changed says how the connection is.
+func (c *Control) Changed(s link.Status) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.status != s {
+		c.status = s
+		c.tell()
+	}
+}
+
+// Received does what CloudReady asks for. These are all the things that it can ask.
+func (c *Control) Received(m protocol.FromServer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch m := m.(type) {
+	case protocol.Start:
+		c.begin(m)
+	case protocol.Stop:
+		c.end(m.Start)
+	case protocol.Answer:
+		c.answer(m)
+	case protocol.Key:
+		c.key(m)
+	case protocol.Name:
+		if a := c.find(m.Start); a != nil {
+			a.name = m.Name
+			c.tell()
+		}
+	}
+}
+
+// ---- Agents
+
+// agent is one that is here. Its fields are under the lock of the Control.
+type agent struct {
+	start, chat, name string
+	product           protocol.Product
+	folders           []string
+	settings          settings.Settings
+	state             protocol.State
+	since             time.Time
+	key               string
+	until             time.Time     // when the key is over, by the clock on the wall
+	newKey            chan struct{} // closes when the key comes that was asked for
+	asks              []*request
+	decided           chan bool
+	again             chan struct{} // the question should come up once more
+	working           bool
+	ctx               context.Context
+	stop              context.CancelFunc
+	gone              chan struct{}
+}
+
+// request is something that the person has to decide in the chat.
+type request struct {
+	message protocol.AskPerson
+	answer  chan bool
+}
+
+func (a *agent) about() string {
+	return fmt.Sprintf("the agent for chat %s about %s, in %s", a.chat, a.product.Name, settings.Show(a.folders[0]))
+}
+
+func (a *agent) take(key string, lasts int) {
+	a.key, a.until = key, time.Now().Round(0).Add(time.Duration(lasts)*time.Millisecond)
+}
+
+// decide only counts the first answer.
+func (a *agent) decide(yes bool) bool {
+	if a.state != protocol.Waiting {
+		return false
+	}
+	select {
+	case a.decided <- yes:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Control) find(start string) *agent {
+	i := slices.IndexFunc(c.live, func(a *agent) bool { return a.start == start })
+	if i < 0 {
+		return nil
+	}
+	return c.live[i]
+}
+
+// begin is a Start: from here on it is decided on this computer what happens.
+func (c *Control) begin(m protocol.Start) {
+	if c.ending {
+		return // CloudReady says it again when Ground Control is back
+	}
+	if a := c.find(m.Start); a != nil {
+		if a.state == protocol.Waiting {
+			a.take(m.Key, m.Lasts)
+		}
+		c.out.Put(protocol.Agent{Start: a.start, State: a.state})
+		return
+	}
+	if known := c.starts.find(m.Start); known != nil {
+		c.out.Put(protocol.Agent(known.AgentState))
+		return
+	}
+	c.log("CloudReady asked for an agent for chat %s about %s", m.Chat, m.Product.Name)
+	refuse := func(reason protocol.Reason, why string) {
+		c.log("No agent for chat %s: %s", m.Chat, why)
+		state := protocol.AgentState{Start: m.Start, State: protocol.Failed, Reason: reason}
+		c.saved(c.starts.set(state))
+		c.out.Put(protocol.Agent(state))
+	}
+	folders, failure := c.suits(m.Product.ID)
+	switch {
+	case failure != nil:
+		refuse(failure.Reason, failure.Err.Error())
+		return
+	case slices.ContainsFunc(c.live, func(a *agent) bool { return a.chat == m.Chat }):
+		refuse(protocol.Other, "it has one already")
+		return
+	case len(c.live) >= c.settings.MostAgents:
+		refuse(protocol.TooMany, fmt.Sprintf("there are %d already", len(c.live)))
+		return
+	}
+	a := &agent{
+		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folders: folders, settings: c.settings,
+		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
+	}
+	if c.settings.Permissions.NewChat != protocol.Allow {
+		a.state = protocol.Waiting
+	}
+	a.take(m.Key, m.Lasts)
+	a.ctx, a.stop = context.WithCancel(context.Background())
+	// Before anything starts: otherwise the same start could come again after a crash, and start a second agent.
+	if err := c.starts.set(protocol.AgentState{Start: a.start, State: a.state}); err != nil {
+		a.stop()
+		refuse(protocol.Other, fmt.Sprintf("it can't be remembered: %v", err))
+		return
+	}
+	c.live = append(c.live, a)
+	c.out.Put(protocol.Agent{Start: a.start, State: a.state})
+	c.tell()
+	c.working.Go(func() { c.run(a) })
+}
+
+// suits reads the settings, so that a change by hand counts too, and gives the folders of the product. Without a failure, an agent can start with them.
+func (c *Control) suits(product string) ([]string, *agents.Failure) {
+	c.read()
+	c.tell()
+	if c.broken != nil {
+		return nil, &agents.Failure{Reason: protocol.Other, Err: errors.New("the settings are broken")}
+	}
+	found, tied := c.settings.Product(product)
+	if !tied {
+		return nil, &agents.Failure{Reason: protocol.NoFolder,
+			Err: errors.New("the product has no folder on this computer. Run \"ground-control add\" in its folder")}
+	}
+	return slices.Clone(found.Folders), nil
+}
+
+// run is the life of an agent, from the approval to the end.
+func (c *Control) run(a *agent) {
+	defer close(a.gone)
+	defer a.stop()
+	state, reason := protocol.Stopped, protocol.Reason("")
+	err := c.approved(a)
+	if err == nil {
+		err = c.work(a)
+		if err == nil {
+			err = &agents.Failure{Reason: protocol.Crashed, Err: errors.New("it ended by itself")}
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var failure *agents.Failure
+	switch {
+	case a.ctx.Err() != nil:
+		c.log("Stopped %s", a.about())
+	case errors.Is(err, errDeclined):
+		state = protocol.Declined
+		c.log("Declined on this computer: %s", a.about())
+	default:
+		state, reason = protocol.Failed, protocol.Other
+		if errors.As(err, &failure) {
+			reason = failure.Reason
+		}
+		c.log("Failed: %s. %v", a.about(), err)
+	}
+	for _, q := range a.asks {
+		c.out.Put(protocol.Withdraw{Request: q.message.Request})
+	}
+	a.asks = nil
+	c.live = slices.DeleteFunc(c.live, func(one *agent) bool { return one == a })
+	last := protocol.AgentState{Start: a.start, State: state, Reason: reason}
+	c.saved(c.starts.set(last))
+	message := protocol.Agent(last)
+	if _, err := protocol.Write(message); err != nil { // a reason that a Runner made up
+		c.log("%v", err)
+		last.Reason = protocol.Other
+		c.saved(c.starts.set(last))
+		message = protocol.Agent(last)
+	}
+	c.out.Put(message)
+	c.tell()
+}
+
+var errDeclined = errors.New("the person said no")
+
+// approved waits for the person when new chats are set to Ask. Only a yes goes on.
+func (c *Control) approved(a *agent) error {
+	if err := there(a.folders); err != nil {
+		return err
+	}
+	if a.settings.Permissions.NewChat == protocol.Allow {
+		return nil
+	}
+	c.log("Waiting to be approved on this computer: %s", a.about())
+	question := ask.Question{
+		Title: "Start an agent for a new chat?",
+		Text:  fmt.Sprintf("%s, in %s", a.product.Name, settings.Show(a.folders[0])),
+		Yes:   "Start", No: "Not now",
+	}
+	asking, answered := context.WithCancel(a.ctx)
+	defer answered() // takes the question away when it was answered in another place
+	go c.question(asking, a, question)
+	select {
+	case <-a.ctx.Done():
+		return a.ctx.Err()
+	case yes := <-a.decided:
+		if !yes {
+			return errDeclined
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// The person can have changed something while the chat waited. That counts, because the agent only starts now.
+	folders, failure := c.suits(a.product.ID)
+	if failure != nil {
+		return failure
+	}
+	a.folders, a.settings = folders, c.settings
+	a.state, a.since = protocol.Starting, time.Now()
+	c.saved(c.starts.set(protocol.AgentState{Start: a.start, State: a.state}))
+	c.out.Put(protocol.Agent{Start: a.start, State: a.state})
+	c.tell()
+	return nil
+}
+
+// question shows it until it is answered, here or in another place. When it is closed, the chat goes on waiting, and AskAgain brings it back.
+func (c *Control) question(ctx context.Context, a *agent, q ask.Question) {
+	for ctx.Err() == nil {
+		drained(a.again)
+		shown, closeIt := context.WithCancel(ctx)
+		over := make(chan struct{})
+		go func() {
+			defer close(over)
+			answer, err := c.config.Desktop.Ask(shown, q)
+			if err != nil && shown.Err() == nil {
+				c.log("The question can't be shown on the desktop: %v. Run \"ground-control approve\" to answer it", err)
+			}
+			if err == nil && answer != ask.None {
+				c.Decide(a.start, answer == ask.Yes)
+			}
+		}()
+		select {
+		case <-ctx.Done():
+		case <-a.again: // also while it is there: it can be behind something
+		}
+		closeIt()
+		<-over
+	}
+}
+
+func there(folders []string) error {
+	for _, folder := range folders {
+		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+			return &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s isn't there any more", settings.Show(folder))}
+		}
+	}
+	return nil
+}
+
+// work runs the agent.
+func (c *Control) work(a *agent) error {
+	h := host{c, a}
+	c.mu.Lock()
+	address, left := c.address(a), time.Until(a.until)
+	c.mu.Unlock()
+	if left < soon { // it was approved late
+		var err error
+		if address, err = h.NewKey(a.ctx); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	job := agents.Job{
+		Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Address: address, Folders: a.folders, Settings: a.settings,
+		Sandbox: c.sandbox(a.settings),
+	}
+	c.mu.Unlock()
+	if err := there(job.Folders); err != nil {
+		return err
+	}
+	c.log("Starting %s", a.about())
+	return c.config.Runner.Run(a.ctx, job, h)
+}
+
+func (c *Control) address(a *agent) string { return a.settings.Server + "/mcp/" + a.key }
+
+// end is a Stop.
+func (c *Control) end(start string) {
+	if a := c.find(start); a != nil {
+		c.log("CloudReady asked to stop %s", a.about())
+		a.stop() // it says so when it has stopped
+		return
+	}
+	state := protocol.AgentState{Start: start, State: protocol.Stopped}
+	if known := c.starts.find(start); known != nil {
+		state = known.AgentState
+	}
+	c.out.Put(protocol.Agent(state))
+}
+
+func (c *Control) key(m protocol.Key) {
+	if a := c.find(m.Start); a != nil && a.newKey != nil {
+		a.take(m.Key, m.Lasts)
+		close(a.newKey)
+		a.newKey = nil
+	}
+}
+
+func (c *Control) answer(m protocol.Answer) {
+	for _, a := range c.live {
+		for i, q := range a.asks {
+			if q.message.Request != m.Request {
+				continue
+			}
+			a.asks = slices.Delete(a.asks, i, i+1)
+			said := "no"
+			if m.Allow {
+				said = "yes, once"
+			}
+			c.log("The answer in chat %s to %s (%s): %s", a.chat, m.Request, q.message.Permission, said)
+			q.answer <- m.Allow
+			c.tell()
+			return
+		}
+	}
+}
+
+// ---- What an agent needs
+
+type host struct {
+	c *Control
+	a *agent
+}
+
+func (h host) Log(format string, values ...any) {
+	h.c.log("Chat %s: %s", h.a.chat, fmt.Sprintf(format, values...))
+}
+
+func (h host) Running() {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if h.a.state != protocol.Starting || h.a.ctx.Err() != nil {
+		return
+	}
+	h.a.state, h.a.since = protocol.Running, time.Now()
+	h.c.saved(h.c.starts.set(protocol.AgentState{Start: h.a.start, State: h.a.state}))
+	h.c.out.Put(protocol.Agent{Start: h.a.start, State: h.a.state})
+	h.c.log("Started %s", h.a.about())
+	h.c.tell()
+}
+
+func (h host) Working(working bool) {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if h.a.working != working {
+		h.a.working = working
+		h.c.tell()
+	}
+}
+
+func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error) {
+	if len([]rune(exact)) > protocol.MaxExact {
+		return false, agents.ErrTooLong
+	}
+	q := &request{
+		message: protocol.AskPerson{
+			Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Permission: permission, Exact: exact, Folder: settings.Show(folder),
+		},
+		answer: make(chan bool, 1),
+	}
+	if _, err := protocol.Write(q.message); err != nil {
+		return false, err
+	}
+	h.c.mu.Lock()
+	if h.a.ctx.Err() != nil {
+		h.c.mu.Unlock()
+		return false, h.a.ctx.Err()
+	}
+	h.a.asks = append(h.a.asks, q)
+	h.c.out.Put(q.message)
+	h.c.log("Asked in chat %s, as %s (%s): %s", h.a.chat, q.message.Request, permission, exact)
+	h.c.tell()
+	h.c.mu.Unlock()
+
+	var err error
+	select {
+	case allow := <-q.answer:
+		return allow, nil
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-h.a.ctx.Done():
+		err = h.a.ctx.Err()
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if i := slices.Index(h.a.asks, q); i >= 0 {
+		h.a.asks = slices.Delete(h.a.asks, i, i+1)
+		h.c.out.Put(protocol.Withdraw{Request: q.message.Request})
+		h.c.tell()
+	}
+	return false, err
+}
+
+func (h host) NewKey(ctx context.Context) (string, error) {
+	h.c.mu.Lock()
+	if h.a.newKey == nil {
+		h.a.newKey = make(chan struct{})
+		h.c.out.Put(protocol.NewKey{Start: h.a.start})
+	}
+	came := h.a.newKey
+	h.c.mu.Unlock()
+	select {
+	case <-came:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-h.a.ctx.Done():
+		return "", h.a.ctx.Err()
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	return h.c.address(h.a), nil
+}
+
+func (h host) Reconnected() <-chan struct{} {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	return h.c.back
+}

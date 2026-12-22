@@ -1,0 +1,212 @@
+package protocol
+
+import (
+	"embed"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// CloudReady has the same files, in packages/shared/examples/ground-control, and reads them in its own tests.
+//
+//go:embed examples/*.json
+var files embed.FS
+
+func example(t *testing.T, name string, into any) {
+	t.Helper()
+	data, err := files.ReadFile("examples/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, into, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func same(t *testing.T, a, b []byte) {
+	t.Helper()
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil || !reflect.DeepEqual(x, y) {
+		t.Errorf("came back different:\n%s\n%s", a, b)
+	}
+}
+
+func reads[M Message](t *testing.T, file string, read func([]byte) (M, error), kinds ...string) {
+	var all []jsontext.Value
+	example(t, file, &all)
+	seen := map[string]bool{}
+	for _, one := range all {
+		m, err := read(one)
+		if err != nil {
+			t.Errorf("%v\n%s", err, one)
+			continue
+		}
+		seen[m.kind()] = true
+		data, err := Write(m)
+		if err != nil {
+			t.Error(err)
+		}
+		if slices.Contains(data, '\n') {
+			t.Errorf("more than one line: %s", data)
+		}
+		same(t, one, data)
+	}
+	for _, kind := range kinds {
+		if !seen[kind] {
+			t.Errorf("%s has no example of %q", file, kind)
+		}
+	}
+}
+
+func TestReadsTheExamples(t *testing.T) {
+	reads(t, "from-server.json", ReadFromServer, "connected", "start", "key", "name", "stop", "answer")
+	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "withdraw", "new-key", "alive")
+}
+
+func TestReadsWhatIsInThem(t *testing.T) {
+	var all []jsontext.Value
+	example(t, "from-server.json", &all)
+	m, err := ReadFromServer(all[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Start{
+		Start: "start_q4z8nw2kfy7cx5hb9mtj", Chat: "chat_m3vb7tq2xk9wd4hn8rpz", Name: "Agent interactions",
+		Product: Product{ID: "prod_w5h9kx3nq7tb2mdz8vfr", Name: "CloudReady"},
+		Key:     "3f9a1c7e5b2d4860af13c92e7b6d5048", Lasts: 600_000,
+	}
+	if m != want {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	var refused struct {
+		FromServer []struct {
+			Why     string         `json:"why"`
+			Message jsontext.Value `json:"message"`
+		} `json:"fromServer"`
+		FromComputer []struct {
+			Why     string         `json:"why"`
+			Message jsontext.Value `json:"message"`
+		} `json:"fromComputer"`
+	}
+	example(t, "refused.json", &refused)
+	if len(refused.FromServer) == 0 || len(refused.FromComputer) == 0 {
+		t.Fatal("no examples")
+	}
+	for _, r := range refused.FromServer {
+		if m, err := ReadFromServer(r.Message); err == nil {
+			t.Errorf("%s: read as %+v", r.Why, m)
+		}
+	}
+	for _, r := range refused.FromComputer {
+		if m, err := ReadFromComputer(r.Message); err == nil {
+			t.Errorf("%s: read as %+v", r.Why, m)
+		}
+	}
+}
+
+func TestRefusesWhatAFileCantHave(t *testing.T) {
+	for why, data := range map[string]string{
+		"nothing":           ``,
+		"null":              `null`,
+		"half a message":    `{"type":"stop","start":"start_a"`,
+		"two messages":      `{"type":"stop","start":"start_a"}{"type":"stop","start":"start_b"}`,
+		"a field twice":     `{"type":"stop","start":"start_a","start":"start_b"}`,
+		"half a character":  `{"type":"name","start":"start_a","name":"\ud83d"}`,
+		"more than allowed": `{"type":"stop","start":"start_a"` + strings.Repeat(" ", MaxFromServer) + `}`,
+	} {
+		if m, err := ReadFromServer([]byte(data)); err == nil {
+			t.Errorf("%s: read as %+v", why, m)
+		}
+	}
+}
+
+func TestAnErrorDoesntSayTheKey(t *testing.T) {
+	const secret = "SECRETSECRETSECRETSECRETSECRET99"
+	for _, data := range []string{
+		`{"type":"key","start":"start_a","key":"` + secret + `","lasts":1}`,
+		`{"type":"key","start":"start_a","key":["` + secret + `"],"lasts":1}`,
+		`{"type":"key","start":"start_a","` + secret + `":"","lasts":1}`,
+	} {
+		if _, err := ReadFromServer([]byte(data)); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+func TestCountsCharactersAndNotBytes(t *testing.T) {
+	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: strings.Repeat("💻", MaxExact), Folder: "~/a"}
+	if _, err := Write(ask); err != nil {
+		t.Error(err)
+	}
+	ask.Exact += "a"
+	if _, err := Write(ask); err == nil {
+		t.Error("wrote a command that is too long")
+	}
+	ask.Exact = "echo \xff"
+	if _, err := Write(ask); err == nil {
+		t.Error("wrote a command that would arrive as another one")
+	}
+}
+
+func TestSetup(t *testing.T) {
+	var all map[string]map[string]jsontext.Value
+	example(t, "setup.json", &all)
+	plain[Look](t, all["look"]["asks"])
+	plain[Looked](t, all["look"]["gets"])
+	plain[Connect](t, all["connect"]["asks"])
+	plain[ConnectedAs](t, all["connect"]["gets"])
+	plain[Products](t, all["products"]["gets"])
+	plain[Speaks](t, all["protocol"]["gets"])
+
+	if _, err := ReadPlain[Looked]([]byte(`{"account":"sam@example.com"}`)); err == nil {
+		t.Error("read an answer without the product")
+	}
+	connect := Connect{Key: strings.Repeat("a", 32), Credential: NewCredential(), Name: "a", System: MacOS}
+	if _, err := WritePlain(connect); err != nil {
+		t.Error(err)
+	}
+	if NewCredential() == connect.Credential {
+		t.Error("the same credential twice")
+	}
+}
+
+func plain[T Plain](t *testing.T, data []byte) {
+	t.Helper()
+	m, err := ReadPlain[T](data)
+	if err != nil {
+		t.Errorf("%v\n%s", err, data)
+		return
+	}
+	back, err := WritePlain(m)
+	if err != nil {
+		t.Error(err)
+	}
+	same(t, data, back)
+}
+
+func TestLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"  two\n\tlines ":  "two lines",
+		"turned\u202eback": "turned back",
+		"half \xff":        "half \uFFFD",
+		"äöü💻äöü💻":         "äöü💻äö…",
+		"":                 "",
+	} {
+		got := Line(in, 7)
+		if want == "two lines" || want == "turned back" {
+			got = Line(in, 20)
+		}
+		if got != want {
+			t.Errorf("%q became %q", in, got)
+		}
+		if err := line("it", got, 0, 20); err != nil {
+			t.Error(err)
+		}
+	}
+}

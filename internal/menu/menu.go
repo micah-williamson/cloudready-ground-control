@@ -1,0 +1,231 @@
+// Package menu says what is in the menu of the icon. It only has words and what pressing them does, so it is the same on every system and can be
+// tested without a desktop.
+package menu
+
+import (
+	"fmt"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/control"
+	"github.com/micah-williamson/cloudready-ground-control/internal/link"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// Item is one entry, or a line between entries.
+type Item struct {
+	Text   string
+	Line   bool
+	Gray   bool // can't be pressed
+	Hidden bool
+	// Choice says that it can have a check mark, and Chosen that it has one.
+	Choice, Chosen bool
+	Press          Press
+	Items          []Item // of its submenu
+}
+
+// Do is what pressing an entry does.
+type Do string
+
+const (
+	Nothing  Do = ""
+	OpenChat Do = "open-chat"
+	AskAgain Do = "ask-again"
+	Set      Do = "set"
+	StopAll  Do = "stop-all"
+	Quit     Do = "quit"
+)
+
+// Press is what an entry does, and with what.
+type Press struct {
+	Do    Do
+	Chat  string // for OpenChat
+	Start string // for AskAgain
+	// For Set: the flag of a permission, or "sandbox".
+	Flag, Value string
+}
+
+// Chats is how many fit in the menu. It is the most agents that the settings allow.
+const Chats = settings.MostAgents
+
+// longest is how many characters of a name are in the menu.
+const longest = 40
+
+// Of gives the menu. It always has the same entries in the same places, and hides what isn't there now: on some systems entries can't be added in
+// the middle.
+func Of(s control.State) []Item {
+	off := s.Link.State == link.LoggedOut
+	menu := []Item{{Text: Head(s), Gray: true}, trouble(s)}
+	for i := range Chats {
+		if i < len(s.Agents) {
+			menu = append(menu, chat(s.Agents[i]))
+		} else {
+			menu = append(menu, Item{Hidden: true})
+		}
+	}
+	return append(menu,
+		Item{Line: true},
+		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
+		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
+		Item{Text: "Quit Ground Control", Gray: s.Ending, Press: Press{Do: Quit}},
+	)
+}
+
+// Agents counts those that are here. A chat that waits to be approved has none yet.
+func Agents(s control.State) (all, working int) {
+	for _, a := range s.Agents {
+		if a.State != protocol.Waiting {
+			all++
+		}
+		if a.Working {
+			working++
+		}
+	}
+	return all, working
+}
+
+// Head is the first line, such as "3 agents, 2 working".
+func Head(s control.State) string {
+	all, working := Agents(s)
+	switch {
+	case s.Ending:
+		return "Stopping…"
+	case s.Link.State == link.LoggedOut:
+		return "Not logged in"
+	case all == 0:
+		return "No agents"
+	}
+	text := count(all, "agent")
+	if working == 0 {
+		return text + ", none working"
+	}
+	return fmt.Sprintf("%s, %d working", text, working)
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+// trouble is the second line, which is only there when something isn't as usual.
+func trouble(s control.State) Item {
+	text := ""
+	switch {
+	case s.Ending:
+	case s.Broken != "":
+		text = "The settings are broken, so no agent starts"
+	case s.Link.State == link.Connecting:
+		text = "Connecting"
+	case s.Link.State == link.Pausing:
+		text = "Not connected, trying again"
+	case s.Link.State == link.TooOld:
+		text = "Not connected: there is a newer version"
+	}
+	return Item{Text: text, Gray: true, Hidden: text == ""}
+}
+
+func chat(a control.Agent) Item {
+	name := a.Name
+	if name == "" {
+		name = "New chat in " + a.Product
+	}
+	press, state := Press{Do: OpenChat, Chat: a.Chat}, "listening"
+	switch {
+	case a.State == protocol.Waiting:
+		press, state = Press{Do: AskAgain, Start: a.Start}, "waits for you"
+	case a.State == protocol.Starting:
+		state = "starting"
+	case a.Asks > 0:
+		state = "asks you"
+	case a.Working:
+		state = "working"
+	}
+	return Item{Text: fmt.Sprintf("%s (%s)", short(name), state), Press: press}
+}
+
+func short(name string) string {
+	if all := []rune(name); len(all) > longest {
+		return string(all[:longest-1]) + "…"
+	}
+	return name
+}
+
+func permissions(s control.State) []Item {
+	agents := []Item{{Text: "What agents may do", Gray: true}}
+	box := []Item{{Line: true}, {Text: "Sandbox", Gray: true}, sandbox(s)}
+	for _, c := range settings.Choices {
+		now := c.Get(s.Settings)
+		item := Item{Text: c.Menu + ": " + c.Word(now)}
+		for _, value := range c.Values {
+			one := Item{Text: c.Word(value), Choice: true, Chosen: value == now, Press: Press{Do: Set, Flag: c.Flag, Value: string(value)}}
+			if c.Flag == "internet" && value == protocol.Listed { // no agent starts with it: see suits in internal/control
+				one.Text, one.Gray = one.Text+" (not in this version yet)", true
+			}
+			item.Items = append(item.Items, one)
+		}
+		if c.InSandbox() {
+			item.Gray = s.Sandbox != protocol.SandboxOn
+			box = append(box, item)
+		} else {
+			agents = append(agents, item)
+		}
+	}
+	earlier := 0
+	for _, a := range s.Agents {
+		if a.Earlier {
+			earlier++
+		}
+	}
+	keep := " that runs keeps its earlier ones"
+	if earlier > 1 {
+		keep = " that run keep their earlier ones"
+	}
+	return append(append(agents, box...),
+		Item{Line: true},
+		Item{Text: "Changes count for agents that start from now on", Gray: true},
+		Item{Text: count(earlier, "agent") + keep, Gray: true, Hidden: earlier == 0},
+	)
+}
+
+func sandbox(s control.State) Item {
+	item := Item{Text: "Sandbox: On"}
+	switch s.Sandbox {
+	case protocol.SandboxOff:
+		item.Text = "Sandbox: Off"
+	case protocol.SandboxNone:
+		item.Text, item.Gray = "No sandbox on this system", true
+	}
+	for _, one := range []struct {
+		text  string
+		value protocol.Sandbox
+	}{{"On", protocol.SandboxOn}, {"Off", protocol.SandboxOff}} {
+		item.Items = append(item.Items, Item{Text: one.text, Choice: true, Chosen: s.Sandbox == one.value,
+			Press: Press{Do: Set, Flag: "sandbox", Value: string(one.value)}})
+	}
+	return item
+}
+
+// Change makes the change of a Set.
+func Change(s *settings.Settings, p Press) error {
+	if p.Flag == "sandbox" {
+		return s.SetSandbox(p.Value)
+	}
+	for _, c := range settings.Choices {
+		if c.Flag == p.Flag {
+			return c.Set(s, p.Value)
+		}
+	}
+	return fmt.Errorf("there is no setting %q", p.Flag)
+}
+
+// Steady keeps what was shown while Ground Control connects anew. Otherwise the icon would blink at each try, and at each changed permission.
+func Steady(before, now link.Status) link.Status {
+	if now.State == link.Connecting && before.State != "" && before.State != link.LoggedOut {
+		return before
+	}
+	return now
+}
+
+// Address is where CloudReady shows a chat. See "Opening a chat" in PROTOCOL.md.
+func Address(server, chat string) string { return server + "/app/chats/" + chat }

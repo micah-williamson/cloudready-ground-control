@@ -1,0 +1,541 @@
+{
+  "fromServer": [
+    {
+      "why": "A message that there isn't",
+      "message": {
+        "type": "run",
+        "command": "rm -rf ~"
+      }
+    },
+    {
+      "why": "Reading a file",
+      "message": {
+        "type": "read",
+        "path": "~/.ssh/id_ed25519"
+      }
+    },
+    {
+      "why": "Changing a setting",
+      "message": {
+        "type": "permissions",
+        "deploy": "allow"
+      }
+    },
+    {
+      "why": "No type",
+      "message": {
+        "start": "start_q4z8nw2kfy7cx5hb9mtj"
+      }
+    },
+    {
+      "why": "Not an object",
+      "message": ["stop", "start_q4z8nw2kfy7cx5hb9mtj"]
+    },
+    {
+      "why": "A start with a command",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "command": "npm run deploy"
+      }
+    },
+    {
+      "why": "A start with a folder",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "folder": "~/dev/other"
+      }
+    },
+    {
+      "why": "A start with a permission",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "permissions": {
+          "deploy": "allow"
+        }
+      }
+    },
+    {
+      "why": "A product with a folder",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady",
+          "folder": "/"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A path as the product",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "../other",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "An option as the id",
+      "message": {
+        "type": "start",
+        "start": "--dangerously-skip-permissions",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "An address as the key",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "https://example.com/mcp/3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A name with a line break",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Fine\nConnect this computer?",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A name that turns the writing direction",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Fine\u202etxt.exe",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A name that is null",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": null,
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A start without a key",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "lasts": 600000
+      }
+    },
+    {
+      "why": "A key that is over",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 0
+      }
+    },
+    {
+      "why": "A key that never ends",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 31536000000
+      }
+    },
+    {
+      "why": "A stop without saying which",
+      "message": {
+        "type": "stop"
+      }
+    },
+    {
+      "why": "A field in other letters",
+      "message": {
+        "type": "stop",
+        "Start": "start_q4z8nw2kfy7cx5hb9mtj"
+      }
+    },
+    {
+      "why": "An answer that is a word",
+      "message": {
+        "type": "answer",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "allow": "always"
+      }
+    },
+    {
+      "why": "An answer that says nothing",
+      "message": {
+        "type": "answer",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf"
+      }
+    },
+    {
+      "why": "An answer that changes the command",
+      "message": {
+        "type": "answer",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "allow": true,
+        "exact": "npm run deploy -- --all"
+      }
+    },
+    {
+      "why": "A message of the computer",
+      "message": {
+        "type": "alive"
+      }
+    }
+  ],
+  "fromComputer": [
+    {
+      "why": "A message that there isn't",
+      "message": {
+        "type": "output",
+        "text": "\u2026"
+      }
+    },
+    {
+      "why": "A state that there isn't",
+      "message": {
+        "type": "agent",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "state": "paused"
+      }
+    },
+    {
+      "why": "Failed without a reason",
+      "message": {
+        "type": "agent",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "state": "failed"
+      }
+    },
+    {
+      "why": "A reason for one that runs",
+      "message": {
+        "type": "agent",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "state": "running",
+        "reason": "crashed"
+      }
+    },
+    {
+      "why": "New chats that never start",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "never",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "Asking about the internet",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "ask",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A permission is missing",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A product without a folder",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [
+          {
+            "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folders": []
+          }
+        ],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A system that there isn't",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "beos",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "Another protocol",
+      "message": {
+        "type": "hello",
+        "protocol": 2,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A computer without a name",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "More than was asked for",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "version": "0.1.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "products": [],
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": [],
+        "user": "sam"
+      }
+    },
+    {
+      "why": "A request without the command",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "",
+        "folder": "~/dev/cloudready"
+      }
+    },
+    {
+      "why": "A request about new chats, which are approved on the desktop",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "newChat",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Gr\u00f6\u00dfe\"",
+        "folder": "~/dev/cloudready"
+      }
+    },
+    {
+      "why": "A request about the internet, which nobody is asked about",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "internet",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Gr\u00f6\u00dfe\"",
+        "folder": "~/dev/cloudready"
+      }
+    },
+    {
+      "why": "A message of the server",
+      "message": {
+        "type": "stop",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj"
+      }
+    }
+  ]
+}

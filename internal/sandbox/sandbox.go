@@ -1,0 +1,111 @@
+// Package sandbox keeps an agent, and each command that it runs, in the folders of one product.
+//
+// It is made with what the system has: bubblewrap and pasta on Linux, Seatbelt on macOS. Elsewhere there is none, and New
+// returns ErrNone. Nothing in it is only for one agent: what differs comes in through Config.
+//
+// It catches mistakes and most tricks. It isn't a guarantee: it shares the kernel with the computer. README.md says what holds.
+//
+//	func main() { sandbox.Hook(); … }        // first of all: the program is also the part that runs inside
+//
+//	box, err := sandbox.New(config)          // errors.Is(err, sandbox.ErrNone): there is no sandbox on this system
+//	defer box.Close()
+//	cmd := box.Agent("claude", "-p", …)      // set Stdin, Stdout and Stderr, and add to Env
+//	cmd.Env = append(cmd.Env, "CLAUDE_CODE_SHELL_PREFIX="+box.Prefix())
+//	err = box.Start(cmd)                     // checks the sandbox first. If it doesn't hold, the agent isn't started
+//	err = cmd.Wait()
+package sandbox
+
+import (
+	"errors"
+	"net"
+	"os/exec"
+)
+
+// ErrNone says that this system has no sandbox. The caller has to say so to the person.
+var ErrNone = errors.New("this system has no sandbox")
+
+// Internet says what the commands of an agent can reach. The agent itself has the internet, because it needs its model, unless Config.Own is set.
+type Internet int
+
+const (
+	// Never is the zero value, so that a forgotten setting doesn't open anything.
+	Never Internet = iota
+	Allow
+	// Listed is only what Config.Way lets through
+	Listed
+)
+
+// Way is a way out of a box, such as a filter.Filter: a proxy for HTTP and HTTPS. It answers on the listener until that is closed.
+type Way interface {
+	Serve(net.Listener) error
+}
+
+// Config says what is open. All paths are full paths and have to exist, except Protect. The rest is closed.
+type Config struct {
+	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New
+	Folders []string // The folders of the product. The first is where the agent starts
+	Internet
+	Ports int // On Linux, with Allow: how many ports of the agent open on 127.0.0.1 of this computer. See Box.Ports
+
+	// With Listed, both are needed. HTTPS_PROXY and so on lead to them, and what ignores those has no network. Own can be used with Never too
+	Way Way `json:"-"` // For commands
+	Own Way `json:"-"` // For the agent itself, which has no other network then. On a Mac only its variables lead there
+
+	Agent     []string // Only for the agent and never for its commands: its login and settings. It can write there
+	AgentRead []string // The same, for reading only, such as the file with the key of its chat
+	AgentEnv  []string // NAME=value, only for the agent
+
+	Programs []string // Outside of the usual folders of the system, for reading. See Programs
+	Env      []string // NAME=value, for the agent and its commands. Without it, only names such as PATH and LANG are passed on
+	Protect  []string // In each folder, what nobody may change because it runs outside of the sandbox later, such as ".mcp.json"
+
+	Open Extra // What the person opened for every command of this agent, such as a login for deploying
+	Once Extra // The same, but only for a command that Box.Once was called for
+	// Closed is checked at each start, besides the home folder, such as other products that are elsewhere
+	Closed []string
+
+	Helper string // This program, unless a test sets it
+}
+
+// Extra is something that is closed otherwise.
+type Extra struct {
+	Read, Write []string // Full paths
+	Env         []string // NAME=value
+}
+
+// Box is the sandbox of one agent. A native one for Windows can be another implementation of it.
+type Box interface {
+	// Agent is the command that starts the agent in the box. On Linux it can't be a script for a shell: that would run as a command. Its streams are for the caller to set, and Env can be added to.
+	Agent(argv ...string) *exec.Cmd
+	// Start checks that the box holds, and only then starts the agent. All of it ends when the caller does.
+	// After it, cmd.Wait works as usual, and cmd.Process.Kill ends the agent with everything that it started.
+	Start(cmd *exec.Cmd) error
+	// Prefix is a program that the agent has to put before each command. With one argument that is text for bash, with more it
+	// is a program and its arguments. On Linux it is only needed for what the agent starts without a shell: shells and git are in
+	// the box of the commands anyway. Elsewhere all depends on it.
+	Prefix() string
+	// Once is for one command that the person allowed, and gives the text that the agent has to run in its place.
+	// Exactly that command then runs once with Config.Once open, whatever the agent does with the text.
+	Once(command string) (string, error)
+	// Commands counts what went into the box of the commands. If an agent ran one and this didn't grow, it went past it: stop it.
+	Commands() int
+	// Ports are open on this computer too, for pages that the person looks at. None where there is no way to show them.
+	Ports() []int
+	// Appeared lists files that run something outside of the sandbox and were not there at New. The person should hear about them.
+	Appeared() []string
+	Limits() Limits
+	// Close kills what still runs and removes Dir.
+	Close() error
+}
+
+// Limits is what the person has to be told, because it differs between systems.
+type Limits struct {
+	AgentOutside bool // Only the commands are in the sandbox. The agent itself, with its file tools, isn't
+	ServersOpen  bool // Commands reach other servers of this computer, and its browser reaches those of the agent
+}
+
+// Problem is something that has to be done before a sandbox works here.
+type Problem struct {
+	What string // Such as "pasta is missing"
+	Fix  string // The command for this distribution, or "" when we don't know one
+}

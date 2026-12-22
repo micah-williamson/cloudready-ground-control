@@ -1,0 +1,253 @@
+//go:build linux
+
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+)
+
+var errNoBus = errors.New("nobody is logged in to a desktop (there is no session bus)")
+
+func reachable() bool {
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
+		return true
+	}
+	_, err := os.Stat(fmt.Sprintf("/run/user/%d/bus", os.Getuid()))
+	return err == nil
+}
+
+// bus connects to the session bus. Without the check, the library would start one of its own.
+func bus() (*dbus.Conn, error) {
+	if !reachable() {
+		return nil, errNoBus
+	}
+	return dbus.ConnectSessionBus()
+}
+
+// ready waits for a session bus. When a tray comes later than that, the icon goes there by itself.
+func ready(over <-chan struct{}) bool {
+	for {
+		if c, err := bus(); err == nil {
+			c.Close()
+			return true
+		}
+		select {
+		case <-over:
+			return false
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
+
+func missing() string {
+	c, err := bus()
+	if err != nil {
+		return err.Error()
+	}
+	defer c.Close()
+	ctx, done := context.WithTimeout(context.Background(), 2*time.Second)
+	defer done()
+	const watcher = "org.kde.StatusNotifierWatcher"
+	var there bool
+	if err := c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, watcher).Store(&there); err != nil {
+		return err.Error()
+	}
+	if !there {
+		return "this desktop shows no tray icons. GNOME needs the extension AppIndicator for them"
+	}
+	var shown dbus.Variant
+	err = c.Object(watcher, "/StatusNotifierWatcher").CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, watcher,
+		"IsStatusNotifierHostRegistered").Store(&shown)
+	if err != nil {
+		return err.Error()
+	}
+	if yes, _ := shown.Value().(bool); !yes {
+		return "nothing on this desktop shows tray icons now"
+	}
+	return ""
+}
+
+func light() bool { return false } // Linux doesn't say what colour the panel has. Most are dark
+
+func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
+	answer, err := notification(ctx, q)
+	if err == nil || ctx.Err() != nil {
+		return answer, err
+	}
+	answer, second := zenity(ctx, q)
+	if second != nil {
+		return ask.None, errors.Join(err, second)
+	}
+	return answer, nil
+}
+
+// notification asks with buttons on a notification. It doesn't take the keyboard, so nobody who is typing answers it by accident.
+func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
+	c, err := bus()
+	if err != nil {
+		return ask.None, err
+	}
+	defer c.Close()
+	const service, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+	server := c.Object(service, path)
+	first, done := context.WithTimeout(ctx, 10*time.Second)
+	defer done()
+	var can []string
+	if err := server.CallWithContext(first, service+".GetCapabilities", 0).Store(&can); err != nil {
+		return ask.None, err
+	}
+	buttons, text := false, q.Text
+	for _, one := range can {
+		buttons = buttons || one == "actions"
+		if one == "body-markup" {
+			text = html.EscapeString(q.Text)
+		}
+	}
+	if !buttons {
+		return ask.None, errors.New("notifications have no buttons on this desktop")
+	}
+	var owner string // any program can send a signal, and only this one's count
+	if err := c.BusObject().CallWithContext(first, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&owner); err != nil {
+		return ask.None, err
+	}
+	if err := c.AddMatchSignal(dbus.WithMatchSender(owner), dbus.WithMatchInterface(service), dbus.WithMatchObjectPath(path)); err != nil {
+		return ask.None, err
+	}
+	signals := make(chan *dbus.Signal, 16)
+	c.Signal(signals)
+	const critical = byte(2) // stays until it is answered
+	var id uint32
+	err = server.CallWithContext(first, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
+		[]string{"yes", q.Yes, "no", q.No}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical)}, int32(0)).Store(&id)
+	if err != nil {
+		return ask.None, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			last, done := context.WithTimeout(context.Background(), 2*time.Second)
+			defer done()
+			server.CallWithContext(last, service+".CloseNotification", 0, id)
+			return ask.None, nil
+		case s, more := <-signals:
+			if !more {
+				return ask.None, nil // the desktop went away, and the question with it
+			}
+			if s.Sender != owner || len(s.Body) < 2 || s.Body[0] != id {
+				continue
+			}
+			switch s.Name {
+			case service + ".ActionInvoked":
+				switch s.Body[1] {
+				case "yes":
+					return ask.Yes, nil
+				case "no":
+					return ask.No, nil
+				}
+			case service + ".NotificationClosed":
+				return ask.None, nil
+			}
+		}
+	}
+}
+
+// zenity is a small dialog, for desktops whose notifications have no buttons.
+func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
+	program, err := exec.LookPath("zenity")
+	if err != nil {
+		return ask.None, err
+	}
+	here := screen()
+	if here == nil {
+		return ask.None, errors.New("there is no screen for a dialog")
+	}
+	command := exec.CommandContext(ctx, program, "--question", "--no-markup", "--default-cancel", "--title="+name, "--text="+q.Title+"\n\n"+q.Text,
+		"--ok-label="+q.Yes, "--cancel-label="+q.No)
+	command.Env = here
+	var failed strings.Builder
+	command.Stderr = &failed
+	err = command.Run()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return ask.None, nil
+	case err == nil:
+		return ask.Yes, nil
+	case strings.Contains(failed.String(), "cannot open display"): // also ends with 1
+		return ask.None, errors.New("the screen can't be reached")
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return ask.No, nil // also when it was closed: it doesn't say which
+	}
+	return ask.None, err
+}
+
+// screen gives the variables for a program that shows something, or nil when there is no screen. Ground Control can have started before the desktop,
+// and then only systemd knows them.
+func screen() []string {
+	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
+		return os.Environ()
+	}
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	said, err := exec.CommandContext(ctx, "systemctl", "--user", "show-environment").Output()
+	if err != nil {
+		return nil
+	}
+	return desktopOf(string(said), os.Environ())
+}
+
+// desktopOf adds what a program needs to reach the screen, from what systemd said.
+func desktopOf(said string, environment []string) []string {
+	found := false
+	for line := range strings.Lines(said) {
+		line = strings.TrimSpace(line)
+		switch key, value, _ := strings.Cut(line, "="); key {
+		case "DISPLAY", "WAYLAND_DISPLAY":
+			found = found || value != ""
+			environment = append(environment, line)
+		case "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "DESKTOP_SESSION", "DBUS_SESSION_BUS_ADDRESS":
+			environment = append(environment, line)
+		}
+	}
+	if !found {
+		return nil
+	}
+	return environment
+}
+
+// open shows an address in the browser of the person. When Ground Control is a service, a browser that starts here would belong to it, and systemd
+// would end it together with Ground Control. So it gets a place of its own.
+func open(address string, log func(string, ...any)) error {
+	here := screen()
+	if here == nil {
+		return errors.New("there is no screen")
+	}
+	arguments := []string{"xdg-open", address}
+	if run, err := exec.LookPath("systemd-run"); err == nil && os.Getenv("INVOCATION_ID") != "" {
+		arguments = append([]string{run, "--user", "--scope", "--quiet", "--collect", "--"}, arguments...)
+	}
+	command := exec.Command(arguments[0], arguments[1:]...)
+	command.Env, command.Dir = here, "/"
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	go func() { // it can take as long as the browser is open
+		if err := command.Wait(); err != nil {
+			log("Opening the browser: %v", err)
+		}
+	}()
+	return nil
+}

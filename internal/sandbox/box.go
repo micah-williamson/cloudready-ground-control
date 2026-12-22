@@ -1,0 +1,443 @@
+package sandbox
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// What the part inside has to know. It is in Dir, where commands can't read it.
+type inside struct {
+	Dir, Home, Prefix  string
+	Net                bool     // Commands have a network of their own without internet
+	Way, Own           bool     // There is a filter for commands, and for the agent itself
+	Proxy              []string // NAME=value, for commands only, in place of what the agent has
+	EnvOnly, EnvPass   []string // Names that commands never get, and names that they get although they look like a login
+	Outer, Inner, Once []string // Linux: arguments for bwrap, for the agent, its commands, and a command of Box.Once
+	Profile, ProfOnce  string   // macOS: files with the profile for sandbox-exec
+	Closed             []string // Checked at each start
+	Settings           []string // Of Ground Control. Checked for the agent too
+	Folders            []string
+	Unreachable        []string // Linux: addresses of this computer
+	Bwrap, Nsenter, IP string
+}
+
+type box struct {
+	inside
+	config  Config
+	env     []string
+	ports   []int
+	risky   []string // Files for Appeared
+	started []*exec.Cmd
+	ways    []net.Listener
+	pasta   string
+	mu      sync.Mutex
+}
+
+func newBox(c Config) (b *box, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	if home, err = filepath.EvalSymlinks(home); err != nil {
+		return nil, err
+	}
+	if c.Helper == "" {
+		if c.Helper, err = os.Executable(); err != nil {
+			return nil, err
+		}
+	}
+	if c.Internet == Listed && (c.Way == nil || c.Own == nil) {
+		return nil, errors.New("\"Only these websites\" needs a filter for the commands, and one for the agent")
+	}
+	if c.Internet != Listed && c.Way != nil || c.Internet == Allow && c.Own != nil {
+		return nil, errors.New("a filter does nothing when the internet is open or closed")
+	}
+	if len(c.Folders) == 0 {
+		return nil, errors.New("no folder for the agent")
+	}
+	if err := emptied(c.Dir); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			remove(c.Dir)
+		}
+	}()
+	// Links are followed here, once, so that what is checked is what is opened
+	lists := []*[]string{&c.Folders, &c.Agent, &c.AgentRead, &c.Open.Read, &c.Open.Write, &c.Once.Read, &c.Once.Write, {c.Dir}, {c.Helper}}
+	for _, list := range lists {
+		*list = slices.Clone(*list)
+		for i, p := range *list {
+			if !filepath.IsAbs(p) {
+				return nil, fmt.Errorf("%q isn't a full path", p)
+			}
+			if (*list)[i], err = filepath.EvalSymlinks(p); err != nil {
+				return nil, err
+			}
+		}
+	}
+	c.Dir, c.Helper = (*lists[7])[0], (*lists[8])[0]
+	secret := slices.Concat(c.Agent, c.AgentRead, []string{c.Dir})
+	for _, f := range c.Folders {
+		if within(home, f) || within(os.TempDir(), f) || slices.Contains([]string{"/usr", "/etc", "/proc", "/dev", "/run", "/tmp", "/var"}, f) {
+			return nil, fmt.Errorf("%s is too much for one product", f)
+		}
+	}
+	for _, open := range slices.Concat(c.Folders, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
+		for _, s := range secret {
+			if within(s, open) || within(open, s) {
+				return nil, fmt.Errorf("%s can't be open to commands, because of %s", open, s)
+			}
+		}
+	}
+	for _, p := range c.Protect {
+		if !filepath.IsLocal(p) {
+			return nil, fmt.Errorf("%q has to be inside of the folder", p)
+		}
+	}
+	// Whoever reaches the settings of Ground Control, or the socket beside them, can change permissions and approve chats
+	store, err := settings.Place()
+	if err != nil {
+		return nil, err
+	}
+	place := store.Folder
+	if p, err := filepath.EvalSymlinks(place); err == nil {
+		place = p
+	}
+	for _, open := range slices.Concat(c.Folders, c.Agent, c.AgentRead, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
+		if within(place, open) || within(open, place) {
+			return nil, fmt.Errorf("%s can't be open to an agent: the settings of Ground Control are in %s", open, place)
+		}
+	}
+	c.Programs = slices.DeleteFunc(slices.Clone(c.Programs), func(p string) bool {
+		p, _ = filepath.EvalSymlinks(p)
+		return within(place, p) || within(p, place)
+	})
+	programs := []string{}
+	for _, p := range c.Programs {
+		p, err := filepath.EvalSymlinks(p)
+		if err != nil || within(home, p) || slices.ContainsFunc(secret, func(s string) bool { return within(s, p) || within(p, s) }) ||
+			slices.ContainsFunc(c.Folders, func(f string) bool { return within(p, f) || within(f, p) }) {
+			continue // Nothing to open, or something that has to stay closed
+		}
+		programs = append(programs, p)
+	}
+	c.Programs = programs
+	for _, d := range []string{"home", "tmp", "once"} {
+		if err := os.Mkdir(filepath.Join(c.Dir, d), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	b = &box{config: c, inside: inside{Dir: c.Dir, Home: home, Prefix: filepath.Join(c.Dir, prefixName), Folders: c.Folders, Net: c.Internet != Allow, Way: c.Way != nil, Own: c.Own != nil}}
+	// Dir can be in that folder. Then the agent sees that there is a folder, with only Dir in it
+	b.Settings = []string{store.File(), store.Socket(), store.Log(), store.Starts(), filepath.Join(place, "credential")}
+	b.Settings = append(b.Settings, siblings(place, []string{c.Dir})...)
+	b.Closed = append(slices.Clone(b.Settings), place)
+	b.env = environment(home)
+	b.env = append(append(b.env, c.Env...), c.Open.Env...)
+	b.EnvPass = names(slices.Concat(c.Env, c.Open.Env))
+	b.EnvOnly = names(c.AgentEnv)
+	return b, nil
+}
+
+// finish writes down what the part inside needs, when all the rest is known.
+func (b *box) finish(opened []string) error {
+	b.Closed = append(b.Closed, b.config.Closed...)
+	b.Closed = append(b.Closed, b.config.Agent...)
+	b.Closed = append(b.Closed, b.config.AgentRead...)
+	b.Closed = append(b.Closed, b.Dir)
+	b.Closed = append(b.Closed, siblings(b.Home, opened)...)
+	// Of what was asked for, nothing that was opened on purpose. This is the last look before the check at the start
+	for _, c := range b.config.Closed {
+		for _, o := range opened {
+			if within(c, o) {
+				return fmt.Errorf("%s has to be closed, but %s was opened", c, o)
+			}
+		}
+	}
+	slices.Sort(b.Closed)
+	b.Closed = slices.Compact(b.Closed)
+	data, err := json.Marshal(b.inside)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(b.Dir, "box.json"), data, 0o600)
+}
+
+func (b *box) Prefix() string { return b.inside.Prefix }
+func (b *box) Ports() []int   { return slices.Clone(b.ports) }
+
+func (b *box) Commands() int {
+	info, err := os.Stat(filepath.Join(b.Dir, "used"))
+	if err != nil {
+		return 0
+	}
+	return int(info.Size())
+}
+
+func (b *box) Appeared() (found []string) {
+	for _, p := range b.risky {
+		if _, err := os.Lstat(p); err == nil {
+			found = append(found, p)
+		}
+	}
+	return found
+}
+
+// protected returns what is in the folders and has to stay as it is, and notes for Appeared what isn't there yet.
+func (b *box) protected() (paths []string, err error) {
+	for _, f := range b.config.Folders {
+		list := []string{}
+		for _, p := range b.config.Protect {
+			list = append(list, filepath.Join(f, p))
+		}
+		git, err := gitPaths(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range append(list, git...) {
+			if real(f, p) {
+				paths = append(paths, p)
+			} else {
+				b.risky = append(b.risky, p)
+			}
+		}
+	}
+	return paths, nil
+}
+
+// real is false when p isn't there, or when a part of it below the folder is a link: a mount would end up elsewhere then.
+func real(folder, p string) bool {
+	for ; p != folder && len(p) > len(folder); p = filepath.Dir(p) {
+		if info, err := os.Lstat(p); err != nil || info.Mode()&fs.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+var token = regexp.MustCompile(`ground-control-once-([0-9a-f]{32})`)
+
+type grant struct {
+	Command string
+	Env     []string
+}
+
+func (b *box) Once(command string) (string, error) {
+	random := make([]byte, 16)
+	rand.Read(random)
+	name := hex.EncodeToString(random)
+	data, err := json.Marshal(grant{command, b.config.Once.Env})
+	if err != nil {
+		return "", err
+	}
+	// The command stays readable, but what runs is the one that is written down here
+	return ": ground-control-once-" + name + "\n" + command, os.WriteFile(filepath.Join(b.Dir, "once", name), data, 0o600)
+}
+
+func (b *box) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, cmd := range b.started {
+		kill(cmd)
+	}
+	for _, l := range b.ways {
+		l.Close()
+	}
+	freePorts(b.ports)
+	b.ports = nil
+	// Processes that were killed can still hold a file for a moment
+	var err error
+	for range 50 {
+		if err = remove(b.Dir); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
+}
+
+// open answers on a listener for as long as the box is there.
+func (b *box) open(w Way, l net.Listener) {
+	b.ways = append(b.ways, l)
+	go func() {
+		defer l.Close() // When it fails, nothing goes through
+		w.Serve(l)
+	}()
+}
+
+// proxy has the variables with which programs find a filter. Node.js only looks at them with one of its own.
+func proxy(port int, direct string) (env []string) {
+	address := fmt.Sprintf("http://127.0.0.1:%d", port)
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		env = append(env, name+"="+address)
+	}
+	return append(env, "NO_PROXY="+direct, "no_proxy="+direct, "NODE_USE_ENV_PROXY=1")
+}
+
+// ownServers don't go to the filter: a command has to reach what the agent started. The agent itself has nothing there.
+const ownServers = "localhost,127.0.0.1,::1"
+
+// answers says whether a filter is there.
+func answers(port int) error {
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 5*time.Second)
+	if err == nil {
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		fmt.Fprint(c, "GET / HTTP/1.0\r\n\r\n")
+		_, err = c.Read(make([]byte, 1))
+	}
+	if err != nil {
+		return fmt.Errorf("the filter for websites doesn't answer: %w", err)
+	}
+	return nil
+}
+
+// The names of variables that are passed on without asking. None of them has a login in it.
+func environment(home string) []string {
+	env := []string{"HOME=" + home}
+	for _, name := range []string{"PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "COLORTERM", "TZ"} {
+		if v, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+v)
+		}
+	}
+	for _, e := range os.Environ() {
+		if strings.HasPrefix(e, "LC_") {
+			env = append(env, e)
+		}
+	}
+	return env
+}
+
+var secretName = regexp.MustCompile(`(?i)TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|^SSH_AUTH_SOCK$`)
+
+// forCommands takes away what only the agent may have, also what it set by itself.
+func (in *inside) forCommands(env []string) (kept []string) {
+	instead := names(in.Proxy)
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		if slices.Contains(instead, name) || slices.Contains(in.EnvOnly, name) || secretName.MatchString(name) && !slices.Contains(in.EnvPass, name) {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	return append(kept, in.Proxy...)
+}
+
+func names(env []string) (names []string) {
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		names = append(names, name)
+	}
+	return names
+}
+
+// within says whether p is dir, or in it.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// siblings lists what is in dir besides the opened paths, and goes into folders that have an opened path in them.
+// In the home folder, that is everything that commands must not see: other products, logins and settings.
+func siblings(dir string, opened []string) (closed []string) {
+	if slices.ContainsFunc(opened, func(o string) bool { return within(dir, o) }) {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		switch {
+		case slices.ContainsFunc(opened, func(o string) bool { return within(p, o) }):
+		case e.IsDir() && slices.ContainsFunc(opened, func(o string) bool { return within(o, p) }):
+			closed = append(closed, siblings(p, opened)...)
+		case runtime.GOOS == "darwin" && e.Type()&fs.ModeSymlink != 0: // Where it leads counts
+		default:
+			closed = append(closed, p)
+		}
+	}
+	return closed
+}
+
+// emptied makes dir an empty folder that only the person can open. What was in it can be from an earlier agent.
+func emptied(dir string) error {
+	if !filepath.IsAbs(dir) || filepath.Dir(dir) == dir {
+		return fmt.Errorf("%q can't be the folder of an agent", dir)
+	}
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+		if _, err := os.Lstat(filepath.Join(dir, "once")); err != nil {
+			return fmt.Errorf("%s isn't empty, and not from an earlier agent", dir)
+		}
+	}
+	if err := remove(dir); err != nil {
+		return err
+	}
+	return os.MkdirAll(dir, 0o700)
+}
+
+// remove also gets rid of folders that can't be written to, such as the modules of Go.
+func remove(dir string) error {
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if d != nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
+var (
+	portsMu   sync.Mutex
+	portsUsed = map[int]bool{}
+)
+
+// takePorts finds n ports in a row that nobody uses. Another program could still take one before the agent starts: Start fails then.
+func takePorts(n int) ([]int, error) {
+	portsMu.Lock()
+	defer portsMu.Unlock()
+	for first := 41000; first+n <= 49000; first += max(n, 10) {
+		ports := []int{}
+		for p := first; p < first+n && !portsUsed[p]; p++ {
+			l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p))
+			if err != nil {
+				break
+			}
+			l.Close()
+			ports = append(ports, p)
+		}
+		if len(ports) == n {
+			for _, p := range ports {
+				portsUsed[p] = true
+			}
+			return ports, nil
+		}
+	}
+	return nil, errors.New("no free ports for the agent")
+}
+
+func freePorts(ports []int) {
+	portsMu.Lock()
+	defer portsMu.Unlock()
+	for _, p := range ports {
+		delete(portsUsed, p)
+	}
+}

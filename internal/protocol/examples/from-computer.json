@@ -1,0 +1,73 @@
+[
+  {
+    "type": "hello",
+    "protocol": 1,
+    "version": "0.1.0",
+    "name": "office-desktop",
+    "system": "linux",
+    "products": [
+      { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "folders": ["~/dev/cloudready"] },
+      { "id": "prod_c8tm2zv6kq4xn9wb3hdf", "folders": ["~/dev/shop", "~/dev/shop-app"] }
+    ],
+    "permissions": {
+      "newChat": "allow",
+      "edit": "allow",
+      "commands": "allow",
+      "internet": "allow",
+      "commit": "allow",
+      "pullRequest": "allow",
+      "pushMain": "never",
+      "deploy": "ask"
+    },
+    "sandbox": "on",
+    "agents": [
+      { "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
+      { "start": "start_k5bx8hw3zt6nq2mv9rdc", "state": "failed", "reason": "crashed" }
+    ]
+  },
+  {
+    "type": "hello",
+    "protocol": 1,
+    "version": "0.1.0",
+    "name": "Büro 💻",
+    "system": "windows",
+    "products": [],
+    "permissions": {
+      "newChat": "ask",
+      "edit": "ask",
+      "commands": "never",
+      "internet": "listed",
+      "commit": "ask",
+      "pullRequest": "ask",
+      "pushMain": "ask",
+      "deploy": "never"
+    },
+    "sandbox": "none",
+    "agents": []
+  },
+  { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "waiting" },
+  { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "declined" },
+  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "starting" },
+  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
+  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "stopped" },
+  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "failed", "reason": "not-logged-in" },
+  {
+    "type": "ask",
+    "request": "request_t6mw3zq8xb5kv9hn2rdf",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "permission": "deploy",
+    "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+    "folder": "~/dev/cloudready"
+  },
+  {
+    "type": "ask",
+    "request": "request_h8dn5wq2xk7tb3mz9vrc",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "permission": "browser-internet",
+    "exact": "fonts.example.com",
+    "folder": "~/dev/cloudready"
+  },
+  { "type": "withdraw", "request": "request_t6mw3zq8xb5kv9hn2rdf" },
+  { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
+  { "type": "alive" }
+]

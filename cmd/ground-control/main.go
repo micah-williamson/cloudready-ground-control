@@ -1,0 +1,45 @@
+// Ground Control starts agents on this computer for chats in CloudReady. PROTOCOL.md has all that CloudReady can ask of it.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
+	"github.com/micah-williamson/cloudready-ground-control/internal/app"
+	"github.com/micah-williamson/cloudready-ground-control/internal/background"
+	"github.com/micah-williamson/cloudready-ground-control/internal/desktop"
+	"github.com/micah-williamson/cloudready-ground-control/internal/link"
+	"github.com/micah-williamson/cloudready-ground-control/internal/private"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// version is set by the build of a release.
+var version = "0.1.0-dev"
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "ground-control:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	store, err := settings.Place()
+	if err != nil {
+		return err
+	}
+	folder, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return app.App{
+		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
+		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Runner: agents.None{}, Service: background.AtLogin{}, Times: link.Usual,
+	}.Do(context.Background(), os.Args[1:])
+}

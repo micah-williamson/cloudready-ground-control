@@ -1,0 +1,42 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - name: What the sandbox needs on Linux
+        if: runner.os == 'Linux'
+        # Ubuntu only lets programs with an AppArmor profile make a box, so that is off on this machine.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq bubblewrap passt
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
+      - name: go test
+        shell: bash
+        env:
+          GROUND_CONTROL_TEST_LOGIN: 1 # also starts it with the real systemd, launchd and task scheduler
+        # What fails is also an annotation, which can be read without logging in.
+        run: |
+          set -o pipefail
+          go test ./... 2>&1 | tee test.log || {
+            failed=$(grep -vE '^(ok|\?) ' test.log | head -c 3500)
+            failed=${failed//'%'/'%25'}; failed=${failed//$'\r'/}; failed=${failed//$'\n'/'%0A'}
+            echo "::error title=go test on ${{ runner.os }}::$failed"
+            exit 1
+          }
+      - run: go build ./cmd/ground-control

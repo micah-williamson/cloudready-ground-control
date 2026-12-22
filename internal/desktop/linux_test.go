@@ -1,0 +1,349 @@
+//go:build linux
+
+package desktop
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/micah-williamson/cloudready-ground-control/internal/control"
+	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
+	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/micah-williamson/cloudready-ground-control/internal/systray"
+)
+
+// ownBus starts a session bus only for this test, so that nothing comes up on the desktop of whoever runs it.
+func ownBus(t *testing.T) *dbus.Conn {
+	t.Helper()
+	program, err := exec.LookPath("dbus-daemon")
+	if err != nil {
+		t.Skip("dbus-daemon isn't installed, and this test needs a bus of its own")
+	}
+	command := exec.Command(program, "--session", "--nofork", "--print-address", "--address=unix:path="+filepath.Join(t.TempDir(), "bus"))
+	out, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Skipf("dbus-daemon doesn't start here: %v", err)
+	}
+	t.Cleanup(func() { command.Process.Kill(); command.Wait() })
+	address, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Skipf("dbus-daemon doesn't start here: %v", err)
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(address))
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("PATH", t.TempDir()) // no zenity, no systemctl and no browser
+	c, err := dbus.ConnectSessionBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func own(t *testing.T, c *dbus.Conn, name, path string, what any) {
+	t.Helper()
+	if err := c.Export(what, dbus.ObjectPath(path), name); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.RequestName(name, dbus.NameFlagDoNotQueue); err != nil || got != dbus.RequestNameReplyPrimaryOwner {
+		t.Fatal(got, err)
+	}
+}
+
+// notifications is the part of a desktop that shows them.
+type notifications struct {
+	can   []string
+	mu    sync.Mutex
+	shown []string
+	open  []uint32
+}
+
+func (n *notifications) GetCapabilities() ([]string, *dbus.Error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.can), nil
+}
+
+func (n *notifications) Notify(_ string, _ uint32, _, title, text string, actions []string, _ map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.shown = append(n.shown, fmt.Sprintf("%s|%s|%s", title, text, strings.Join(actions, ",")))
+	id := uint32(len(n.shown))
+	n.open = append(n.open, id)
+	return id, nil
+}
+
+func (n *notifications) CloseNotification(id uint32) *dbus.Error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.open = slices.DeleteFunc(n.open, func(one uint32) bool { return one == id })
+	return nil
+}
+
+func (n *notifications) count() (shown, open int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.shown), len(n.open)
+}
+
+const notes, notesPath = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+
+func TestNotification(t *testing.T) {
+	c := ownBus(t)
+	q := ask.Question{Title: "Start an agent for a new chat?", Text: "<b>Shop</b>, in ~/shop", Yes: "Start", No: "Not now"}
+	if got, err := (Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
+		t.Errorf("without a desktop: %v, %v", got, err)
+	}
+	n := &notifications{can: []string{"body", "body-markup"}}
+	own(t, c, notes, notesPath, n)
+	if got, err := (Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
+		t.Errorf("without buttons: %v, %v", got, err)
+	}
+	n.mu.Lock()
+	n.can = append(n.can, "actions")
+	n.mu.Unlock()
+
+	other, err := dbus.ConnectSessionBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	for i, step := range []struct {
+		signal string
+		value  any
+		want   ask.Answer
+	}{{"ActionInvoked", "yes", ask.Yes}, {"ActionInvoked", "no", ask.No}, {"NotificationClosed", uint32(2), ask.None}} {
+		answer := make(chan ask.Answer, 1)
+		go func() {
+			got, err := (Desktop{}).Ask(t.Context(), q)
+			if err != nil {
+				t.Error(err)
+			}
+			answer <- got
+		}()
+		fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == i+1 })
+		// Another program can't answer, and another notification doesn't count.
+		other.Emit(notesPath, notes+".ActionInvoked", uint32(i+1), "yes")
+		c.Emit(notesPath, notes+".ActionInvoked", uint32(99), "yes")
+		select {
+		case got := <-answer:
+			t.Fatalf("answered by someone else: %v", got)
+		case <-time.After(50 * time.Millisecond):
+		}
+		c.Emit(notesPath, notes+"."+step.signal, uint32(i+1), step.value)
+		if got := <-answer; got != step.want {
+			t.Errorf("%s %v: %v", step.signal, step.value, got)
+		}
+	}
+	if want := "Start an agent for a new chat?|&lt;b&gt;Shop&lt;/b&gt;, in ~/shop|yes,Start,no,Not now"; n.shown[0] != want {
+		t.Error(n.shown[0])
+	}
+
+	_, before := n.count()
+	ctx, stop := context.WithCancel(t.Context())
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		if got, err := (Desktop{}).Ask(ctx, q); got != ask.None || err != nil {
+			t.Errorf("%v, %v", got, err)
+		}
+	}()
+	fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == 4 })
+	stop()
+	<-over
+	if _, open := n.count(); open != before {
+		t.Error("the question is still there")
+	}
+}
+
+// watcher is the part of a desktop that shows icons.
+type watcher struct{ icons chan string }
+
+func (w *watcher) RegisterStatusNotifierItem(path string, sender dbus.Sender) *dbus.Error {
+	w.icons <- string(sender) + " " + path
+	return nil
+}
+
+type properties struct{}
+
+func (properties) Get(_, _ string) (dbus.Variant, *dbus.Error) { return dbus.MakeVariant(true), nil }
+
+// layout is what a desktop gets when it asks for the menu.
+type layout struct {
+	ID       int32
+	What     map[string]dbus.Variant
+	Children []dbus.Variant
+}
+
+var trayWasThere bool
+
+// The icon with its menu, as a desktop sees them. There is only one icon in a program, so this is one test.
+func TestTray(t *testing.T) {
+	if trayWasThere {
+		t.Skip("a program can show its icon only once, and this one did")
+	}
+	trayWasThere = true
+	c := ownBus(t)
+	if (Desktop{}).Missing() == "" {
+		t.Error("there is an icon without a tray")
+	}
+	server := fake.NewServer(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store := settings.Store{Folder: filepath.Join(home, "settings")}
+	os.Mkdir(filepath.Join(home, "shop"), 0o700)
+	if _, err := store.Change(func(s *settings.Settings) error {
+		s.Server = server.URL
+		return s.Tie(fake.Product, filepath.Join(home, "shop"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	credential := protocol.NewCredential()
+	server.Know(credential)
+	if err := store.LogIn(credential); err != nil {
+		t.Fatal(err)
+	}
+	runner := &fake.Runner{}
+	g, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: store, Journal: journal.Open(store.Log()),
+		Runner: runner, Desktop: fake.NewPerson(), Times: fake.Quick})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, quit := context.WithCancel(t.Context())
+	over, gone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(over); g.Run(ctx) }()
+	go func() { defer close(gone); (Desktop{}).Show(over, g, quit) }()
+	server.Connected(1)
+
+	// The tray comes after Ground Control, as it can at a login.
+	time.Sleep(200 * time.Millisecond)
+	w := &watcher{icons: make(chan string, 10)}
+	const name = "org.kde.StatusNotifierWatcher"
+	if err := c.Export(properties{}, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties"); err != nil {
+		t.Fatal(err)
+	}
+	own(t, c, name, "/StatusNotifierWatcher", w)
+	var icon string
+	select {
+	case icon = <-w.icons:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the icon never came")
+	}
+	if why := (Desktop{}).Missing(); why != "" {
+		t.Error(why)
+	}
+	sender, path, _ := strings.Cut(icon, " ")
+	menu := c.Object(sender, dbus.ObjectPath(path+"/Menu"))
+	const about = "com.canonical.dbusmenu"
+
+	// read gives what can be seen, such as "Permissions > Deploy: Never > *Never", and the number of each.
+	read := func() map[string]int32 {
+		found := map[string]int32{}
+		var into func(above string, l layout)
+		into = func(above string, l layout) {
+			for _, child := range l.Children {
+				var one layout
+				if err := dbus.Store([]any{child.Value()}, &one); err != nil {
+					t.Fatal(err)
+				}
+				if shown, ok := one.What["visible"]; ok && shown.Value() == false {
+					continue
+				}
+				text, _ := one.What["label"].Value().(string)
+				if one.What["toggle-state"].Value() == int32(1) {
+					text = "*" + text
+				}
+				found[above+text] = one.ID
+				into(above+text+" > ", one)
+			}
+		}
+		var version uint32
+		var all layout
+		if err := menu.Call(about+".GetLayout", 0, int32(0), int32(-1), []string{}).Store(&version, &all); err != nil {
+			t.Fatal(err)
+		}
+		into("", all)
+		return found
+	}
+	see := func(text string) int32 {
+		t.Helper()
+		var id int32
+		fake.Eventually(t, text, func() bool { now, ok := read()[text]; id = now; return ok })
+		return id
+	}
+	press := func(text string) {
+		t.Helper()
+		if err := menu.Call(about+".Event", 0, see(text), "clicked", dbus.MakeVariant(0), uint32(0)).Err; err != nil {
+			t.Fatal(err)
+		}
+	}
+	see("No agents")
+	see("Permissions > Deploy: Never > *Never")
+	press("Permissions > Deploy: Never > Ask")
+	see("Permissions > Deploy: Ask > *Ask")
+	if saved, err := store.Load(); err != nil || saved.Permissions.Deploy != protocol.Ask {
+		t.Errorf("%+v, %v", saved, err)
+	}
+	server.Connected(2)
+	server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "a_b", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
+	see("1 agent, none working")
+	see("a__b (listening)") // a single _ would mark a key
+	runner.Agent(t, 1).Host.Working(true)
+	see("a__b (working)")
+	press("a__b (working)") // there is no browser here, and it goes on
+	press("Permissions > Sandbox: On > Off")
+	see("Permissions > Sandbox: Off > *Off")
+	see("Permissions > 1 agent that runs keeps its earlier ones")
+	press("Stop all agents")
+	see("No agents")
+	changed := make(chan struct{})
+	go func() { // with -race this finds an icon that changes while it is sent
+		defer close(changed)
+		for n := range 30 {
+			systray.SetIcon(look{agents: n}.png(64))
+		}
+	}()
+	for range 100 {
+		if err := c.Object(sender, dbus.ObjectPath(path)).Call("org.freedesktop.DBus.Properties.GetAll", 0, "org.kde.StatusNotifierItem").Err; err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-changed
+	if _, still := read()["a__b (working)"]; still {
+		t.Error("the chat is still there")
+	}
+	press("Quit Ground Control")
+	select {
+	case <-gone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it didn't quit")
+	}
+}
+
+func TestDesktopOf(t *testing.T) {
+	got := desktopOf("HOME=/x\nDISPLAY=:0\nXAUTHORITY=/run/a=b\nSECRET=1\n", []string{"HOME=/y"})
+	if want := []string{"HOME=/y", "DISPLAY=:0", "XAUTHORITY=/run/a=b"}; !slices.Equal(got, want) {
+		t.Error(got)
+	}
+	if got := desktopOf("HOME=/x\nDISPLAY=\n", nil); got != nil {
+		t.Error(got)
+	}
+}

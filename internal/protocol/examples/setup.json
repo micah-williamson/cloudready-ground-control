@@ -1,0 +1,24 @@
+{
+  "look": {
+    "asks": { "key": "7f3ab81c04d94e65a2c7f90b13e8d652" },
+    "gets": { "account": "sam@example.com", "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" } }
+  },
+  "connect": {
+    "asks": {
+      "key": "7f3ab81c04d94e65a2c7f90b13e8d652",
+      "credential": "gc_EXAMPLE-not-a-real-credential_0123456789abc",
+      "name": "office-desktop",
+      "system": "linux"
+    },
+    "gets": { "computer": "computer_z3qk8wn5xt7bm2hv9rdc" }
+  },
+  "products": {
+    "gets": {
+      "products": [
+        { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady", "wanted": false },
+        { "id": "prod_c8tm2zv6kq4xn9wb3hdf", "name": "Shop", "wanted": true }
+      ]
+    }
+  },
+  "protocol": { "gets": { "speaks": [1] } }
+}

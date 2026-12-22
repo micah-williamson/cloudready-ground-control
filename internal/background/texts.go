@@ -1,0 +1,111 @@
+package background
+
+import (
+	"encoding/xml"
+	"strings"
+)
+
+// These are the files that systems read to start Ground Control. They are here together, so that their tests run everywhere.
+
+// variable is one that the program gets.
+type variable struct{ name, value string }
+
+// unit is for systemd. It gives Ground Control time to stop its agents by itself. Then nothing that they started stays.
+func unit(program string, variables []variable) string {
+	quoted := func(s string) string {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "%", "%%").Replace(s) + `"`
+	}
+	text := `[Unit]
+Description=CloudReady Ground Control
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart=` + strings.ReplaceAll(quoted(program), "$", "$$") + ` run
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+`
+	for _, v := range variables {
+		text += "Environment=" + quoted(v.name+"="+v.value) + "\n"
+	}
+	return text + "\n[Install]\nWantedBy=default.target\n"
+}
+
+func escaped(s string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
+// agent is a LaunchAgent. It comes back after a crash, but not after "Quit".
+func agent(label, program string, variables []variable) string {
+	text := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>` + escaped(label) + `</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>` + escaped(program) + `</string>
+		<string>run</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>ExitTimeOut</key>
+	<integer>30</integer>
+	<key>EnvironmentVariables</key>
+	<dict>
+`
+	for _, v := range variables {
+		text += "\t\t<key>" + escaped(v.name) + "</key>\n\t\t<string>" + escaped(v.value) + "</string>\n"
+	}
+	return text + "\t</dict>\n</dict>\n</plist>\n"
+}
+
+// task is a scheduled task, for the person with this id. conhost starts the program without a window. Priority 5 is the usual one: a task gets a
+// lower one otherwise, and so would its agents.
+func task(person, conhost, program string) string {
+	return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Starts CloudReady Ground Control when you log in</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>` + escaped(person) + `</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>` + escaped(person) + `</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>` + escaped(conhost) + `</Command>
+      <Arguments>--headless "` + escaped(program) + `" run</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+`
+}

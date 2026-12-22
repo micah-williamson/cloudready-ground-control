@@ -1,0 +1,29 @@
+// Package desktop has the icon with its menu, and asks the person with what the system has for that. It has no window of its own.
+package desktop
+
+import (
+	"context"
+	"errors"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+)
+
+const name = "Ground Control"
+
+// Desktop is the one of the person who is logged in to this computer.
+type Desktop struct{}
+
+// Missing says why there is no icon. It is empty when there is one.
+func (Desktop) Missing() string { return missing() }
+
+// Ask shows the question. On Linux it is a notification, which leaves the keyboard alone, and on the others a small dialog of the system.
+func (Desktop) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
+	answer, err := question(ctx, q)
+	if ctx.Err() != nil {
+		return ask.None, nil // it was taken away
+	}
+	if err != nil {
+		return ask.None, errors.Join(ask.ErrNobody, err)
+	}
+	return answer, nil
+}

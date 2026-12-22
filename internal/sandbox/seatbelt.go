@@ -1,0 +1,175 @@
+package sandbox
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// The profile for sandbox-exec of macOS, for the commands of an agent. It is made on every system, so that its tests run everywhere.
+//
+// Which services, settings and devices programs need was taken from two open source sandboxes, both under the Apache License 2.0:
+// Codex of OpenAI (codex-rs/sandboxing/src/seatbelt_base_policy.sbpl and seatbelt_network_policy.sbpl) and sandbox-runtime of
+// Anthropic (src/sandbox/macos-sandbox-utils.ts). Both take part of that from Chrome. The rules for files, the network and other
+// programs are our own. Different from both: the Keychain (com.apple.SecurityServer, com.apple.securityd.xpc) is closed, because
+// the login of an agent can be in it. Different from sandbox-runtime: Launch Services are closed.
+const seatbeltBase = `(version 1)
+(deny default)
+
+(allow process-exec)
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow mach-priv-task-port (target same-sandbox))
+(allow user-preference-read)
+(allow pseudo-tty)
+(allow ipc-posix-sem)
+(allow ipc-posix-shm)
+(allow iokit-get-properties)
+(allow iokit-open
+  (iokit-registry-entry-class "IOSurfaceRootUserClient")
+  (iokit-registry-entry-class "RootDomainUserClient")
+  (iokit-user-client-class "IOSurfaceSendRight"))
+(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
+
+; kern.procargs2 isn't here: it has the variables of other programs, such as the agent
+(allow sysctl-read
+  (sysctl-name-prefix "hw.")
+  (sysctl-name-prefix "machdep.cpu.")
+  (sysctl-name-prefix "net.routetable")
+  (sysctl-name-prefix "kern.proc.pgrp.")
+  (sysctl-name-prefix "kern.proc.pid.")
+  (sysctl-name "kern.argmax")
+  (sysctl-name "kern.bootargs")
+  (sysctl-name "kern.hostname")
+  (sysctl-name "kern.maxfiles")
+  (sysctl-name "kern.maxfilesperproc")
+  (sysctl-name "kern.maxproc")
+  (sysctl-name "kern.ngroups")
+  (sysctl-name "kern.osproductversion")
+  (sysctl-name "kern.osrelease")
+  (sysctl-name "kern.ostype")
+  (sysctl-name "kern.osvariant_status")
+  (sysctl-name "kern.osversion")
+  (sysctl-name "kern.secure_kernel")
+  (sysctl-name "kern.sysv.semmns")
+  (sysctl-name "kern.tcsm_available")
+  (sysctl-name "kern.tcsm_enable")
+  (sysctl-name "kern.usrstack64")
+  (sysctl-name "kern.version")
+  (sysctl-name "kern.willshutdown")
+  (sysctl-name "machdep.ptrauth_enabled")
+  (sysctl-name "security.mac.lockdown_mode_state")
+  (sysctl-name "sysctl.proc_cputype")
+  (sysctl-name "vm.loadavg"))
+(allow sysctl-write (sysctl-name "kern.grade_cputype") (sysctl-name "kern.tcsm_enable"))
+
+(allow mach-lookup
+  (global-name "com.apple.FontObjectsServer")
+  (global-name "com.apple.fonts")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.PowerManagement.control"))
+
+; A browser without a window talks to its own parts
+(allow mach-register (global-name-prefix "org.chromium.") (global-name-prefix "com.google.chrome.for.testing."))
+(allow mach-lookup (global-name-prefix "org.chromium.") (global-name-prefix "com.google.chrome.for.testing."))
+
+(allow file-read-metadata)
+(allow file-read* file-test-existence
+  (literal "/")
+  (subpath "/bin") (subpath "/sbin") (subpath "/usr") (subpath "/opt") (subpath "/System") (subpath "/Library") (subpath "/Applications")
+  (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/select")
+  (subpath "/dev"))
+(allow file-write-data file-ioctl
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/tty") (literal "/dev/dtracehelper"))
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
+`
+
+// No other program is started or told something, such as the person's browser with an address that has data in it. The services
+// come last, so that nothing above opens them. Denying the programs alone would do nothing: an agent can bring a copy.
+const seatbeltOthers = `
+(deny appleevent-send)
+(deny lsopen)
+(deny job-creation)
+(deny mach-lookup
+  (global-name "com.apple.coreservices.appleevents")
+  (global-name "com.apple.coreservices.launchservicesd")
+  (global-name "com.apple.CoreServices.coreservicesd")
+  (global-name "com.apple.coreservices.quarantine-resolver")
+  (global-name-prefix "com.apple.lsd.")
+  (global-name "com.apple.pasteboard.1")
+  (global-name "com.apple.windowserver.active")
+  (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.securityd.xpc"))
+(deny process-exec
+  (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/automator") (literal "/usr/bin/shortcuts")
+  (literal "/bin/launchctl") (literal "/usr/bin/security") (literal "/usr/bin/at") (literal "/usr/bin/crontab"))
+`
+
+type seatbelt struct {
+	read, write       []string // Files or folders
+	protected, frozen []string // Can't be written to, and can't be renamed
+	internet          bool
+	denied            int // A port of this computer, or 0
+}
+
+func quote(p string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(p) + `"`
+}
+
+func (s seatbelt) String() string {
+	var b strings.Builder
+	rule := func(what, how string, paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		fmt.Fprintf(&b, "(%s", what)
+		for _, p := range paths {
+			fmt.Fprintf(&b, "\n  (%s %s)", how, quote(p))
+		}
+		b.WriteString(")\n")
+	}
+	b.WriteString(seatbeltBase)
+	b.WriteString("\n; Files\n")
+	rule("allow file-read* file-test-existence", "subpath", append(append([]string{}, s.read...), s.write...))
+	rule("allow file-write*", "subpath", s.write)
+	rule("deny file-write*", "subpath", s.protected)
+	rule("deny file-write-unlink", "literal", s.frozen)
+
+	b.WriteString("\n; Network. A server can only be reached from this computer\n")
+	b.WriteString("(allow network-bind network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n")
+	for _, p := range s.write {
+		fmt.Fprintf(&b, "(allow network-bind network-inbound (local unix-socket (subpath %s)))\n(allow network-outbound (remote unix-socket (subpath %s)))\n", quote(p), quote(p))
+	}
+	if s.internet {
+		// Not all of network-outbound: that would open sockets such as those of Docker and the SSH agent too
+		b.WriteString(`(allow network-outbound (remote ip "*:*"))
+(allow network-bind (local udp "*:*"))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow mach-lookup
+  (global-name "com.apple.networkd")
+  (global-name "com.apple.ocspd")
+  (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.SystemConfiguration.configd"))
+`)
+	}
+	if s.denied > 0 {
+		fmt.Fprintf(&b, "(deny network-outbound (remote ip \"localhost:%d\"))\n", s.denied)
+	}
+	b.WriteString(seatbeltOthers)
+	return b.String()
+}
+
+// above lists the folders between a path and the folder that it is in, and the path: renaming one of them would move it.
+func above(p, folder string) (list []string) {
+	for ; p != folder && within(p, folder); p = filepath.Dir(p) {
+		list = append(list, p)
+	}
+	return list
+}

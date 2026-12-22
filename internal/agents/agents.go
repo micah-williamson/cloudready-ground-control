@@ -1,0 +1,84 @@
+// Package agents says how Ground Control runs an agent. What starts, holds and stops Claude Code goes behind Runner.
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+)
+
+// Runner runs agents.
+type Runner interface {
+	// Run runs one agent, and only returns when nothing of it is left.
+	//
+	// It stops the agent when ctx ends, and what it returns doesn't matter then. Otherwise the error says why it couldn't start or what broke: a
+	// *Failure has the reason that CloudReady is told, and any other error is "other". Going back without an error means that the agent ended by
+	// itself, which is "crashed". Starting it again once after a crash is up to the Runner.
+	Run(ctx context.Context, job Job, host Host) error
+}
+
+// Job is one agent for one chat. Nothing in it can change while the agent runs.
+type Job struct {
+	Start string
+	Chat  string
+	// What CloudReady calls them. Only for showing: never put them in a command or a path.
+	Name    string
+	Product string
+	// Address is that of the MCP server for this chat. It has the key in it, which connects one agent, once. It never goes in a log, nor in the
+	// arguments of a program, where others on this computer can see it.
+	Address string
+	// Folders of the product, as full paths. The agent starts in the first. All of them are there.
+	Folders []string
+	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
+	Settings settings.Settings
+	// Sandbox is SandboxNone on a system that has none, whatever the settings say.
+	Sandbox protocol.Sandbox
+}
+
+// Host is what an agent needs from Ground Control while it runs.
+type Host interface {
+	// Running says that the agent is there now.
+	Running()
+	// Working says whether the agent does something now, or listens in its chat. The menu shows it, and CloudReady isn't told. Until it is called,
+	// the agent listens.
+	Working(working bool)
+	// Ask has the person decide in the chat, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
+	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
+	// never what the agent says about it. ErrTooLong means that nobody was asked.
+	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error)
+	// NewKey gives another Address, for an agent that lost its chat or is started again. It waits for the connection if there is none.
+	NewKey(ctx context.Context) (string, error)
+	// Reconnected is closed the next time that the connection with CloudReady is back. An agent can have lost its chat then. Get it before you
+	// need it, and again after each time.
+	Reconnected() <-chan struct{}
+	// Log writes a line in the log on this computer.
+	Log(format string, values ...any)
+}
+
+// ErrTooLong says that a command has more characters than anybody is shown. It is never cut: the agent can put it in a file instead.
+var ErrTooLong = errors.New("the command is too long to ask about it")
+
+// Failure is why there is no agent. Err only goes in the log on this computer.
+type Failure struct {
+	Reason protocol.Reason
+	Err    error
+}
+
+func (f *Failure) Error() string {
+	if f.Err == nil {
+		return string(f.Reason)
+	}
+	return fmt.Sprintf("%s: %v", f.Reason, f.Err)
+}
+
+func (f *Failure) Unwrap() error { return f.Err }
+
+// None can't run anything. It stands in until there is something that can.
+type None struct{}
+
+func (None) Run(context.Context, Job, Host) error {
+	return &Failure{protocol.Other, errors.New("this version of Ground Control can't run agents yet")}
+}
