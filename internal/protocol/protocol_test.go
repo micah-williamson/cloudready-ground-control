@@ -161,11 +161,19 @@ func TestSetup(t *testing.T) {
 	plain[Looked](t, all["look"]["gets"])
 	plain[Connect](t, all["connect"]["asks"])
 	plain[ConnectedAs](t, all["connect"]["gets"])
+	plain[LogIn](t, all["login"]["asks"])
+	plain[LogInCode](t, all["login"]["gets"])
+	plain[LoggedInAs](t, all["loggedIn"]["gets"])
 	plain[Products](t, all["products"]["gets"])
 	plain[Speaks](t, all["protocol"]["gets"])
 
 	if _, err := ReadPlain[Looked]([]byte(`{"account":"sam@example.com"}`)); err == nil {
 		t.Error("read an answer without the product")
+	}
+	for _, bad := range []string{`{"login":"../account","code":"KDRT-4821","lasts":1}`, `{"login":"login_1","code":"KDRT 4821","lasts":1}`} {
+		if _, err := ReadPlain[LogInCode]([]byte(bad)); err == nil {
+			t.Errorf("read %s", bad)
+		}
 	}
 	connect := Connect{Key: strings.Repeat("a", 32), Credential: NewCredential(), Name: "a", System: MacOS}
 	if _, err := WritePlain(connect); err != nil {

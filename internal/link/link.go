@@ -80,11 +80,13 @@ type Times struct {
 	Wait    time.Duration   // after "too much" that doesn't say how long, and when CloudReady is about to be updated
 	Request time.Duration   // for one message
 	Look    time.Duration   // how often it looks whether the computer was asleep or has another network
+	Login   time.Duration   // how often it asks whether the person said yes to a login
 }
 
 var Usual = Times{
 	Pauses:  []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute},
 	Settled: time.Minute, Alive: 20 * time.Second, Quiet: 45 * time.Second, Wait: time.Minute, Request: 15 * time.Second, Look: 5 * time.Second,
+	Login: 2 * time.Second,
 }
 
 // longestWait is the most that CloudReady can make this computer wait.

@@ -45,6 +45,7 @@ type trial struct {
 	person  *fake.Person
 	service *service
 	out     *bytes.Buffer
+	opened  []string // in the browser
 }
 
 func set(t *testing.T) *trial {
@@ -58,6 +59,7 @@ func set(t *testing.T) *trial {
 	r := &trial{t: t, server: fake.NewServer(t), person: fake.NewPerson(), service: &service{}, out: &bytes.Buffer{}}
 	r.App = App{Version: "0.1.0", Out: r.out, Store: settings.Store{Folder: filepath.Join(home, "settings")}, Folder: filepath.Join(home, "shop"),
 		Program: "/opt/ground-control", Desktop: r.person, Terminal: noTerminal, Runner: &fake.Runner{}, Service: r.service, Icon: noIcon{}, Times: fake.Quick}
+	r.Open = func(address string) error { r.opened = append(r.opened, address); return nil }
 	os.Mkdir(r.Folder, 0o700)
 	r.service.app = r.App
 	r.service.app.Out = io.Discard

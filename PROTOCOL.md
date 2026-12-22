@@ -14,7 +14,7 @@ This document describes all messages between CloudReady and Ground Control. Clou
 
 This doesn't make an agent harmless. An agent acts on what is said in its chat, and that comes through CloudReady. Whoever controls the account or the server can have it do what its permissions allow, and can answer its permission requests.
 
-**Contents:** [Connection](#the-connection) · [What is refused](#what-is-refused) · [From CloudReady](#from-cloudready) · [From the computer](#from-the-computer) · [Losing the connection](#losing-the-connection) · [Versions](#versions) · [Setting up](#setting-up) · [Opening a chat](#opening-a-chat) · [In the code](#in-the-code)
+**Contents:** [Connection](#the-connection) · [What is refused](#what-is-refused) · [From CloudReady](#from-cloudready) · [From the computer](#from-the-computer) · [Losing the connection](#losing-the-connection) · [Versions](#versions) · [Setting up](#setting-up) · [Logging in again](#logging-in-again) · [Opening a chat](#opening-a-chat) · [In the code](#in-the-code)
 
 ## The connection
 
@@ -342,7 +342,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Setting up
 
-These are plain requests with one answer, for `ground-control install`, `add` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
+These are plain requests with one answer, for `ground-control install`, `add`, `login`, `logout` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
 
 ### `POST /api/ground-control/setup/look`
 
@@ -398,7 +398,46 @@ With the credential. The products of the account that can have a folder here, fo
 
 With the credential. Logs this computer out: the credential ends. 204, and 401 when it had ended before.
 
-**Logging in again** through the browser isn't in here yet.
+## Logging in again
+
+A computer that was logged out keeps its folders and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Ground Control never asks for a password or a code from an email.
+
+### `POST /api/ground-control/login`
+
+Without a credential that counts already. Asks for this computer to be logged in.
+
+```json
+{
+  "credential": "gc_EXAMPLE-not-a-real-credential_0123456789abc",
+  "name": "office-desktop",
+  "system": "linux"
+}
+```
+
+```json
+{ "login": "login_p6xk2wq9tz4hm8vb3ndc", "code": "KDRT-4821", "lasts": 600000 }
+```
+
+- **The computer makes a new credential by itself**, as in the setup. It opens nothing until the person said yes, and it is the secret that only this computer has. It is never in the address, in the code or in an answer.
+- `login` goes into the address that Ground Control opens: `/app/login/<login>`, at the CloudReady of the settings. The page shows the code, the name of the computer, and "Log in" and "Cancel". It asks for a login first where there is none.
+- `code` is only there to compare: Ground Control and the page both show it. It opens nothing. 4 capital letters, a dash and 4 digits.
+- It works once. CloudReady tells the account by email, as with a new computer.
+
+### `GET /api/ground-control/login`
+
+With the new credential, every 2 seconds. 204 until the person said yes, and then:
+
+```json
+{ "account": "sam@example.com", "computer": "computer_z3qk8wn5xt7bm2hv9rdc" }
+```
+
+From then on the credential counts. 404 says that the person said no, or that the time is over. With any other answer, or none, the computer goes on asking until `lasts` is over.
+
+When `account` is another one than before, Ground Control forgets the folders before it connects: they belong to products of the other account. The permissions stay.
+
+### `DELETE /api/ground-control/login`
+
+With the new credential. The person cancelled on the computer. 204, and 404 when it was over. If someone said yes in the same moment, the computer is disconnected again.
 
 ## Opening a chat
 

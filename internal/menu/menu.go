@@ -32,6 +32,8 @@ const (
 	AskAgain Do = "ask-again"
 	Set      Do = "set"
 	StopAll  Do = "stop-all"
+	LogIn    Do = "log-in"
+	LogOut   Do = "log-out"
 	Quit     Do = "quit"
 )
 
@@ -54,7 +56,7 @@ const longest = 40
 // the middle.
 func Of(s control.State) []Item {
 	off := s.Link.State == link.LoggedOut
-	menu := []Item{{Text: Head(s), Gray: true}, trouble(s)}
+	menu := []Item{{Text: Head(s), Gray: true}, trouble(s), {Text: "Log in", Gray: s.Ending, Hidden: !off, Press: Press{Do: LogIn}}}
 	for i := range Chats {
 		if i < len(s.Agents) {
 			menu = append(menu, chat(s.Agents[i]))
@@ -66,6 +68,7 @@ func Of(s control.State) []Item {
 		Item{Line: true},
 		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
 		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
+		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
 		Item{Text: "Quit Ground Control", Gray: s.Ending, Press: Press{Do: Quit}},
 	)
 }
@@ -115,6 +118,8 @@ func trouble(s control.State) Item {
 	case s.Ending:
 	case s.Broken != "":
 		text = "The settings are broken, so no agent starts"
+	case s.Link.State == link.LoggedOut:
+		text = s.Notice
 	case s.Link.State == link.Connecting:
 		text = "Connecting"
 	case s.Link.State == link.Pausing:

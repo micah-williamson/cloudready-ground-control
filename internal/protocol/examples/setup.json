@@ -12,6 +12,15 @@
     },
     "gets": { "computer": "computer_z3qk8wn5xt7bm2hv9rdc" }
   },
+  "login": {
+    "asks": {
+      "credential": "gc_EXAMPLE-not-a-real-credential_0123456789abc",
+      "name": "office-desktop",
+      "system": "linux"
+    },
+    "gets": { "login": "login_p6xk2wq9tz4hm8vb3ndc", "code": "KDRT-4821", "lasts": 600000 }
+  },
+  "loggedIn": { "gets": { "account": "sam@example.com", "computer": "computer_z3qk8wn5xt7bm2hv9rdc" } },
   "products": {
     "gets": {
       "products": [

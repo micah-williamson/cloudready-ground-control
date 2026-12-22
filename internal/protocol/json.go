@@ -47,7 +47,7 @@ func Write(m Message) ([]byte, error) {
 
 // Plain is a request or an answer of the setup. Those have no type, because the address says what they are.
 type Plain interface {
-	Look | Looked | Connect | ConnectedAs | Products | Speaks
+	Look | Looked | Connect | ConnectedAs | LogIn | LogInCode | LoggedInAs | Products | Speaks
 	check() error
 }
 

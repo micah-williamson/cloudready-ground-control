@@ -48,11 +48,17 @@ type Control struct {
 	starts   *memory
 	live     []*agent // in the order in which they came
 	link     *link.Link
+	linked   string             // the credential of the link
+	unlink   context.CancelFunc // ends it
+	again    chan struct{}      // not nil while someone logs in: "Log in" was pressed once more
+	notice   string
 	status   link.Status
 	ending   bool
 	back     chan struct{} // closes when the connection is back
 	changed  chan struct{} // closes when anything changes that people see
 	working  sync.WaitGroup
+	life     context.Context // ends when Ground Control should
+	over     context.CancelFunc
 }
 
 // soon is how long a key has to last for an agent that starts now. With less, it gets a new one.
@@ -66,6 +72,7 @@ func New(config Config) (*Control, error) {
 		config: config, out: link.NewOutbox(), reload: make(chan struct{}, 1), back: make(chan struct{}), changed: make(chan struct{}),
 		status: link.Status{State: link.Connecting},
 	}
+	c.life, c.over = context.WithCancel(context.Background())
 	var err error
 	if c.settings, err = config.Store.Load(); err != nil {
 		return nil, err
@@ -91,6 +98,7 @@ func (c *Control) Run(ctx context.Context) {
 	c.ending = true
 	c.tell()
 	c.mu.Unlock()
+	c.over()
 	c.StopAll()
 	c.working.Wait()
 	if c.Look().Link.State == link.Connected {
@@ -105,27 +113,41 @@ func (c *Control) Run(ctx context.Context) {
 
 // stay keeps the connection for as long as this computer is logged in, and waits for a login otherwise.
 func (c *Control) stay(ctx context.Context) {
+	before := "" // the credential that the agents here belong to
 	for ctx.Err() == nil {
 		drained(c.reload)
 		credential, err := c.config.Store.Credential()
 		if err != nil {
 			c.log("%v", err)
+		} else if before != "" && credential != before { // logged out on this computer
+			c.loggedOut(before)
+			before = ""
+			continue
 		}
 		if credential == "" {
 			c.Changed(link.Status{State: link.LoggedOut})
 		} else {
 			client := link.NewClient(c.now().Server, credential, c.config.Version)
 			line := link.New(client, c, c.out, c.config.Times)
+			here, unlink := context.WithCancel(ctx)
+			before = credential
 			c.mu.Lock()
-			c.link = line
+			if len(c.reload) > 0 { // it can be another credential by now
+				unlink()
+			}
+			c.link, c.linked, c.unlink = line, credential, unlink
 			c.mu.Unlock()
-			err := line.Run(ctx)
+			err := line.Run(here)
+			unlink()
 			c.mu.Lock()
 			c.link = nil
 			c.mu.Unlock()
 			switch {
+			case errors.Is(err, context.Canceled):
+				continue
 			case errors.Is(err, link.ErrLoggedOut):
 				c.loggedOut(credential)
+				before = ""
 				continue
 			case errors.Is(err, link.ErrTooOld):
 				c.log("Not connected: %v", err)
@@ -173,12 +195,19 @@ func (c *Control) now() settings.Settings {
 // Reload reads the settings and the credential again, after something in them was changed on this computer.
 func (c *Control) Reload() {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.read()
-	line := c.link
+	credential, err := c.config.Store.Credential()
+	if c.link == nil && c.status.State == link.LoggedOut && credential != "" { // so that nobody who looks now takes the new login for none
+		c.status = link.Status{State: link.Connecting}
+	}
 	c.tell()
-	c.mu.Unlock()
-	if line != nil {
-		line.Renew()
+	if c.link != nil {
+		if err == nil && credential != c.linked {
+			c.unlink()
+		} else {
+			c.link.Renew()
+		}
 		return
 	}
 	select {
@@ -221,6 +250,8 @@ type State struct {
 	// Sandbox is SandboxNone on a system that has none.
 	Sandbox protocol.Sandbox `json:"sandbox"`
 	Agents  []Agent          `json:"agents"`
+	// Notice is about logging in or out, such as the code. It is for the menu while nobody is logged in.
+	Notice string `json:"notice"`
 	// Ending says that Ground Control stops its agents and then ends.
 	Ending bool `json:"ending"`
 }
@@ -247,7 +278,7 @@ type Agent struct {
 func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending}
+	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice}
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
 	}

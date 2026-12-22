@@ -40,6 +40,6 @@ func run() error {
 	}
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
-		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Runner: agents.None{}, Service: background.AtLogin{}, Times: link.Usual,
+		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: agents.None{}, Service: background.AtLogin{}, Times: link.Usual,
 	}.Do(context.Background(), os.Args[1:])
 }

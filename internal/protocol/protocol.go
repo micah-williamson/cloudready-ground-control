@@ -272,6 +272,25 @@ type ConnectedAs struct {
 	Computer string `json:"computer"`
 }
 
+// LogIn asks for this computer to be logged in again. It makes its credential by itself here too, and that counts once the person said yes.
+type LogIn struct {
+	Credential string `json:"credential"`
+	Name       string `json:"name"`
+	System     System `json:"system"`
+}
+
+// LogInCode is where the person says yes, and the code that both sides show.
+type LogInCode struct {
+	Login string `json:"login"`
+	Code  string `json:"code"`
+	Lasts int    `json:"lasts"`
+}
+
+type LoggedInAs struct {
+	Account  string `json:"account"`
+	Computer string `json:"computer"`
+}
+
 // Products are those of the account that can have a folder here.
 type Products struct {
 	Products []ProductThere `json:"products"`
@@ -325,6 +344,7 @@ var (
 	idForm         = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 	keyForm        = regexp.MustCompile(`^[a-z0-9]{32,64}$`)
 	credentialForm = regexp.MustCompile(`^gc_[A-Za-z0-9_-]{43}$`)
+	codeForm       = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
 )
 
 func matches(name string, form *regexp.Regexp, value string) error {
@@ -476,6 +496,15 @@ func (m Connect) check() error {
 	return first(matches("key", keyForm, m.Key), matches("credential", credentialForm, m.Credential), line("name", m.Name, 1, maxName), m.System.check())
 }
 func (m ConnectedAs) check() error { return id("computer", m.Computer) }
+func (m LogIn) check() error {
+	return first(matches("credential", credentialForm, m.Credential), line("name", m.Name, 1, maxName), m.System.check())
+}
+func (m LogInCode) check() error {
+	return first(id("login", m.Login), matches("code", codeForm, m.Code), between("lasts", m.Lasts, 1, maxLasts))
+}
+func (m LoggedInAs) check() error {
+	return first(line("account", m.Account, 1, maxAccount), id("computer", m.Computer))
+}
 func (m Products) check() error {
 	return each("products", m.Products, 0, 1000, func(p ProductThere) error { return Product{p.ID, p.Name}.check() })
 }

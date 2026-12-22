@@ -207,9 +207,10 @@ func (t *tray) listen(e *entry) {
 }
 
 func (t *tray) press(p menu.Press) {
+	browser := func(address string) error { return open(address, t.c.Log) }
 	switch p.Do {
 	case menu.OpenChat:
-		if err := open(menu.Address(t.c.Look().Settings.Server, p.Chat), t.c.Log); err != nil {
+		if err := browser(menu.Address(t.c.Look().Settings.Server, p.Chat)); err != nil {
 			t.c.Log("Chat %s couldn't be opened in the browser: %v", p.Chat, err)
 		}
 	case menu.AskAgain:
@@ -219,6 +220,10 @@ func (t *tray) press(p menu.Press) {
 	case menu.StopAll:
 		t.c.Log("Stopping all agents, from the menu")
 		t.c.StopAll()
+	case menu.LogIn:
+		t.c.LogIn(browser)
+	case menu.LogOut:
+		t.c.LogOut(browser)
 	case menu.Quit:
 		t.quit()
 	}

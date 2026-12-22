@@ -42,6 +42,8 @@ type App struct {
 	Service       background.Service
 	Icon          Icon
 	Times         link.Times
+	// Open shows an address in the browser.
+	Open func(address string) error
 }
 
 // Icon is the one in the taskbar.
@@ -67,6 +69,8 @@ func commands() []command {
 		{"status", "Show the connection, the agents and the settings", App.status},
 		{"start", "Start Ground Control in the background", App.start},
 		{"stop", "Stop Ground Control and its agents. It stays connected to your account", App.stop},
+		{"login", "Log this computer in again, in your browser", App.login},
+		{"logout", "Stop the agents and log this computer out. Folders and permissions stay", App.logout},
 		{"uninstall", "Disconnect this computer, and delete the settings and the log", App.uninstall},
 		{"run", "Run Ground Control in this terminal", App.run},
 		{"version", "Show the version", func(a App, _ context.Context, _ []string) error { fmt.Fprintln(a.Out, a.Version); return nil }},
@@ -333,7 +337,7 @@ func (a App) client() (settings.Settings, *link.Client, error) {
 	}
 	credential, err := a.Store.Credential()
 	if err == nil && credential == "" {
-		err = errors.New("this computer isn't logged in. Copy the setup command in CloudReady")
+		err = errors.New("this computer isn't logged in. Run: ground-control login")
 	}
 	return now, link.NewClient(now.Server, credential, a.Version), err
 }
@@ -543,7 +547,7 @@ func (a App) status(_ context.Context, arguments []string) error {
 	credential, _ := a.Store.Credential()
 	switch {
 	case credential == "":
-		fmt.Fprintln(a.Out, "Not logged in")
+		fmt.Fprintln(a.Out, "Not logged in. Log in with: ground-control login")
 	case !running:
 		fmt.Fprintln(a.Out, "Not running. Start it with: ground-control start")
 	default:

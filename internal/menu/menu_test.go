@@ -13,7 +13,13 @@ import (
 )
 
 func state(agents ...control.Agent) control.State {
-	return control.State{Link: link.Status{State: link.Connected}, Settings: settings.Defaults(), Sandbox: protocol.SandboxOn, Agents: agents}
+	return control.State{Link: link.Status{State: link.Connected}, Settings: known(), Sandbox: protocol.SandboxOn, Agents: agents}
+}
+
+func known() settings.Settings {
+	s := settings.Defaults()
+	s.Account = "sam@example.com"
+	return s
 }
 
 func runs(name string, working bool) control.Agent {
@@ -127,6 +133,7 @@ Permissions
   ---
   (Changes count for agents that start from now on)
 Stop all agents
+Log out sam@example.com
 Quit Ground Control`)
 }
 
@@ -145,38 +152,44 @@ func TestWhatIsGoingOn(t *testing.T) {
 	asks := runs("Deploy it", true)
 	asks.Asks = 1
 	s := state(waits, starts, asks)
-	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nStop all agents\nQuit Ground Control")
-	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nStop all agents\nQuit Ground Control")
-	same(t, top(state()), "(No agents)\n---\nPermissions\n(Stop all agents)\nQuit Ground Control")
+	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nStop all agents\nLog out sam@example.com\nQuit Ground Control")
+	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nStop all agents\nLog out sam@example.com\nQuit Ground Control")
+	same(t, top(state()), "(No agents)\n---\nPermissions\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
 
 	for at, line := range map[link.State]string{
 		link.Pausing: "Not connected, trying again", link.Connecting: "Connecting", link.TooOld: "Not connected: there is a newer version",
 	} {
 		s := state()
 		s.Link.State = at
-		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\n(Stop all agents)\nQuit Ground Control")
+		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
 	}
 	s = state()
 	s.Link.State = link.LoggedOut
-	same(t, top(s), "(Not logged in)\n---\nPermissions\nQuit Ground Control")
+	same(t, top(s), "(Not logged in)\nLog in\n---\nPermissions\nQuit Ground Control")
+	s.Notice = "The code is KDRT-4821"
+	same(t, top(s), "(Not logged in)\n(The code is KDRT-4821)\nLog in\n---\nPermissions\nQuit Ground Control")
+	if got := find(t, Of(s), "Log in").Press; got.Do != LogIn {
+		t.Errorf("%+v", got)
+	}
 	s = state()
 	s.Broken = "a comma is missing"
-	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Stop all agents)\nQuit Ground Control")
+	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
 	s = state(runs("a", true))
 	s.Ending = true
-	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Stop all agents)\n(Quit Ground Control)")
+	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Ground Control)")
 }
 
 func TestPress(t *testing.T) {
 	s := state(control.Agent{Start: "start_1", Chat: "chat_1", Name: "Waits", State: protocol.Waiting}, runs("Works", true))
 	menu := Of(s)
 	for text, want := range map[string]Press{
-		"Waits (waits for you)": {Do: AskAgain, Start: "start_1"},
-		"Works (working)":       {Do: OpenChat, Chat: "chat_Works"},
-		"Stop all agents":       {Do: StopAll},
-		"Quit Ground Control":   {Do: Quit},
-		"Its own ports":         {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
-		"Off":                   {Do: Set, Flag: "sandbox", Value: "off"},
+		"Waits (waits for you)":   {Do: AskAgain, Start: "start_1"},
+		"Works (working)":         {Do: OpenChat, Chat: "chat_Works"},
+		"Stop all agents":         {Do: StopAll},
+		"Quit Ground Control":     {Do: Quit},
+		"Log out sam@example.com": {Do: LogOut},
+		"Its own ports":           {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
+		"Off":                     {Do: Set, Flag: "sandbox", Value: "off"},
 	} {
 		if got := find(t, menu, text).Press; got != want {
 			t.Errorf("%s: %+v", text, got)
@@ -260,7 +273,7 @@ func TestAlwaysTheSameEntries(t *testing.T) {
 
 func TestLongNames(t *testing.T) {
 	name := strings.Repeat("ä", 200)
-	if got := Of(state(runs(name, false)))[2].Text; got != strings.Repeat("ä", 39)+"… (listening)" {
+	if got := Of(state(runs(name, false)))[3].Text; got != strings.Repeat("ä", 39)+"… (listening)" {
 		t.Error(got)
 	}
 }

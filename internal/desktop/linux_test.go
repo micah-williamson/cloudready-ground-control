@@ -211,7 +211,7 @@ func TestTray(t *testing.T) {
 	store := settings.Store{Folder: filepath.Join(home, "settings")}
 	os.Mkdir(filepath.Join(home, "shop"), 0o700)
 	if _, err := store.Change(func(s *settings.Settings) error {
-		s.Server = server.URL
+		s.Server, s.Account = server.URL, "sam@example.com"
 		return s.Tie(fake.Product, filepath.Join(home, "shop"))
 	}); err != nil {
 		t.Fatal(err)
@@ -314,6 +314,13 @@ func TestTray(t *testing.T) {
 	see("Permissions > 1 agent that runs keeps its earlier ones")
 	press("Stop all agents")
 	see("No agents")
+	press("Log out sam@example.com")
+	see("Not logged in")
+	fake.Eventually(t, "CloudReady knows", func() bool { return server.Known() == "" })
+	press("Log in") // there is no browser here either
+	see("The code is " + fake.Code)
+	server.Answer("sam@example.com")
+	see("Log out sam@example.com")
 	changed := make(chan struct{})
 	go func() { // with -race this finds an icon that changes while it is sent
 		defer close(changed)

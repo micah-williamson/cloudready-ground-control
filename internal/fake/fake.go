@@ -29,7 +29,7 @@ const patience = 10 * time.Second
 var Quick = link.Times{
 	Pauses:  []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond},
 	Settled: time.Minute, Alive: 100 * time.Millisecond, Quiet: 500 * time.Millisecond, Wait: 50 * time.Millisecond, Request: time.Second,
-	Look: time.Second,
+	Look: time.Second, Login: 5 * time.Millisecond,
 }
 
 // Eventually waits until something is true.
@@ -68,6 +68,8 @@ type Server struct {
 	number     int
 	got        []protocol.FromComputer
 	alive      int
+	login      *protocol.LogIn // a computer that asked to be logged in
+	account    string          // who said yes to that
 }
 
 // Product is the one of the setup key.
@@ -108,6 +110,67 @@ func (s *Server) Refuse(how func(*http.Request) int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refuse = how
+}
+
+// Code is the one of each login.
+const Code = "KDRT-4821"
+
+// Asked waits for a computer that asks to be logged in.
+func (s *Server) Asked() protocol.LogIn {
+	s.t.Helper()
+	var asked *protocol.LogIn
+	Eventually(s.t, "a login", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		asked = s.login
+		return asked != nil && s.account == ""
+	})
+	return *asked
+}
+
+// Asking says whether a login waits or was answered with yes.
+func (s *Server) Asking() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.login != nil
+}
+
+// Answer waits for a login, and says on the page who logs it in. An empty account is a no.
+func (s *Server) Answer(account string) {
+	s.t.Helper()
+	asked := s.Asked()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.account = account; account == "" {
+		s.login = nil
+	} else {
+		s.credential = asked.Credential
+	}
+}
+
+func (s *Server) logIn(w http.ResponseWriter, r *http.Request, body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Method == http.MethodPost {
+		m, err := protocol.ReadPlain[protocol.LogIn](body)
+		s.login, s.account = &m, ""
+		reply(w, protocol.LogInCode{Login: "login_1", Code: Code, Lasts: 600_000}, err, true)
+		return
+	}
+	switch mine := s.login != nil && r.Header.Get("Authorization") == "Bearer "+s.login.Credential; {
+	case mine && r.Method == http.MethodDelete:
+		if s.credential == s.login.Credential {
+			s.credential = ""
+		}
+		s.login = nil
+		w.WriteHeader(http.StatusNoContent)
+	case mine && s.account == "":
+		w.WriteHeader(http.StatusNoContent)
+	case !mine:
+		w.WriteHeader(http.StatusNotFound)
+	default:
+		reply(w, protocol.LoggedInAs{Account: s.account, Computer: "computer_2"}, nil, true)
+	}
 }
 
 // Mute stops the signs of life.
@@ -225,6 +288,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.Know(m.Credential)
 		}
 		reply(w, protocol.ConnectedAs{Computer: "computer_1"}, err, fits)
+		return
+	case "/login":
+		s.logIn(w, r, body)
 		return
 	}
 	if known == "" || r.Header.Get("Authorization") != "Bearer "+known {

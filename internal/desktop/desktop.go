@@ -27,3 +27,6 @@ func (Desktop) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	}
 	return answer, nil
 }
+
+// Open shows an address in the browser of the person.
+func (Desktop) Open(address string) error { return open(address, func(string, ...any) {}) }

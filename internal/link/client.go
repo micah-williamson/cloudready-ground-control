@@ -63,6 +63,8 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 var (
 	// ErrKey says that the setup key is unknown, used or over.
 	ErrKey = errors.New("the setup key doesn't work any more. It works once, for 10 minutes: copy a new command in CloudReady")
+	// ErrOver says that a login was cancelled, or that nobody said yes in time.
+	ErrOver = errors.New("the login was cancelled, or it took too long")
 	// ErrBusy says that CloudReady wants to be left alone for a moment.
 	ErrBusy = errors.New("CloudReady says that it is too much. Try again in a minute")
 )
@@ -87,6 +89,41 @@ func (c *Client) Connect(ctx context.Context, m protocol.Connect) error {
 			return ctx.Err()
 		case <-time.After(time.Duration(tries) * time.Second):
 		}
+	}
+}
+
+// ---- Logging in again
+
+// AskLogin asks CloudReady to log this computer in, with the credential of this client. That opens nothing until the person said yes.
+func (c *Client) AskLogin(ctx context.Context, name string, system protocol.System) (protocol.LogInCode, error) {
+	return plain[protocol.LogIn, protocol.LogInCode](ctx, c, http.MethodPost, "/login", &protocol.LogIn{Credential: c.credential, Name: name, System: system})
+}
+
+// LoggedIn waits until the person said yes, and gives ErrOver when they said no or the time is over. A lost connection doesn't end it.
+func (c *Client) LoggedIn(ctx context.Context, lasts, every time.Duration) (protocol.LoggedInAs, error) {
+	for end := time.Now().Add(lasts + every); time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return protocol.LoggedInAs{}, ctx.Err()
+		case <-time.After(every):
+		}
+		as, err := plain[protocol.Look, protocol.LoggedInAs](ctx, c, http.MethodGet, "/login", nil)
+		if err == nil {
+			return as, nil
+		}
+		if errors.Is(err, ErrKey) {
+			break
+		}
+	}
+	return protocol.LoggedInAs{}, ErrOver
+}
+
+// CancelLogin takes it back, also when the person said yes meanwhile.
+func (c *Client) CancelLogin(ctx context.Context) {
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	if answer, err := c.do(ctx, http.MethodDelete, "/login", nil); err == nil {
+		answer.Body.Close()
 	}
 }
 
