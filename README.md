@@ -69,6 +69,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 | `ground-control permissions` | Show or change permissions |
 | `ground-control websites` | Show or change the list of allowed websites |
 | `ground-control start`, `stop` | Start or stop Ground Control |
+| `ground-control login`, `logout` | Log in or out of CloudReady. Folders and permissions are kept |
 | `ground-control uninstall` | Disconnect, and remove settings and autostart |
 
 Run `ground-control help` for all commands and options.
