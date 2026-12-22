@@ -286,14 +286,21 @@ func (c *Control) Look() State {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.folders[0]), State: a.state, Since: a.since,
 			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running,
-			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings),
+			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings, a.product.ID),
 		})
 	}
 	return s
 }
 
 // others says whether an agent with these settings may do something else than one that starts now.
-func others(a, b settings.Settings) bool {
+func others(a, b settings.Settings, product string) bool {
+	if a.NeedsLogins() {
+		was, _ := a.Product(product)
+		now, _ := b.Product(product)
+		if !slices.Equal(was.Logins, now.Logins) {
+			return true
+		}
+	}
 	return a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
 }
 
@@ -723,6 +730,11 @@ func (c *Control) work(a *agent) error {
 		Sandbox: c.sandbox(a.settings),
 	}
 	c.mu.Unlock()
+	if job.Settings.NeedsLogins() {
+		job.Logins = c.config.Store.OpenLogins(job.Settings, a.product.ID, func(path string, why error) {
+			c.log("The login %s stays closed for %s: %v", settings.Show(path), a.about(), why)
+		})
+	}
 	if err := there(job.Folders); err != nil {
 		return err
 	}

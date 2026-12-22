@@ -236,6 +236,30 @@ func TestSandboxOff(t *testing.T) {
 	}
 }
 
+func TestNoLoginForDeploying(t *testing.T) {
+	const line = "To open a login for deploying, run: ground-control logins"
+	for _, c := range []struct {
+		deploy  protocol.Permission
+		sandbox protocol.Sandbox
+		logins  []string
+		want    bool
+	}{
+		{protocol.Never, protocol.SandboxOn, nil, false},
+		{protocol.Ask, protocol.SandboxOn, nil, true},
+		{protocol.Allow, protocol.SandboxOn, nil, true},
+		{protocol.Allow, protocol.SandboxOn, []string{"/home/sam/.aws"}, false},
+		{protocol.Allow, protocol.SandboxOff, nil, false},
+		{protocol.Allow, protocol.SandboxNone, nil, false},
+	} {
+		s := state()
+		s.Settings.Permissions.Deploy, s.Sandbox = c.deploy, c.sandbox
+		s.Settings.Products = []settings.Product{{ID: "prod_1", Name: "Shop", Logins: c.logins}}
+		if got := strings.Contains(text(Of(s)), "("+line+")"); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
 func TestEarlierSettings(t *testing.T) {
 	one, two := runs("a", true), runs("b", true)
 	one.Earlier = true

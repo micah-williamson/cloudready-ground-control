@@ -118,6 +118,54 @@ func TestAChatGetsAnAgent(t *testing.T) {
 	}
 }
 
+func TestLoginsForDeploying(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	home := filepath.Dir(r.folder)
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	login, gone := filepath.Join(home, ".deploy"), filepath.Join(home, ".gone")
+	if err := os.WriteFile(login, []byte("MADE-UP-SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.change(func(s *settings.Settings) {
+		s.Tie(protocol.Product{ID: "prod_other", Name: "Other"}, filepath.Join(home, "other"))
+		s.AddLogin("prod_other", filepath.Join(home, ".other"))
+		s.AddLogin(fake.Product.ID, login)
+		s.AddLogin(fake.Product.ID, gone)
+	})
+	for i, is := range []protocol.Permission{protocol.Never, protocol.Ask, protocol.Allow} {
+		r.change(func(s *settings.Settings) { s.Permissions.Deploy = is })
+		r.server.Send(start(i + 1))
+		got := r.runner.Agent(t, i+1).Job.Logins
+		if is == protocol.Never && len(got) != 0 || is != protocol.Never && (len(got) != 1 || got[0] != login) {
+			t.Errorf("%s: %v", is, got)
+		}
+	}
+	if log := r.log(); !strings.Contains(log, filepath.Join("~", ".gone")+" stays closed") || strings.Contains(log, "MADE-UP-SECRET") {
+		t.Error(log)
+	}
+	// An agent keeps what it started with, and the menu says so.
+	earlier := func(want ...bool) {
+		t.Helper()
+		fake.Eventually(t, fmt.Sprint("earlier settings ", want), func() bool {
+			agents := r.Look().Agents
+			return len(agents) == 3 && agents[0].Earlier == want[0] && agents[1].Earlier == want[1] && agents[2].Earlier == want[2]
+		})
+	}
+	r.Reload()
+	earlier(true, true, false)
+	r.change(func(s *settings.Settings) { s.RemoveLogin(fake.Product.ID, login) })
+	r.Reload()
+	earlier(true, true, true)
+	for _, h := range r.server.Hellos() {
+		if strings.Contains(fmt.Sprintf("%+v", h), ".deploy") {
+			t.Errorf("CloudReady was told: %+v", h)
+		}
+	}
+}
+
 func TestAStartTwiceStartsOne(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)

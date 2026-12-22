@@ -4,6 +4,7 @@ package menu
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/micah-williamson/cloudready-ground-control/internal/control"
 	"github.com/micah-williamson/cloudready-ground-control/internal/link"
@@ -184,9 +185,16 @@ func permissions(s control.State) []Item {
 	}
 	return append(append(agents, box...),
 		Item{Line: true},
+		Item{Text: "To open a login for deploying, run: ground-control logins", Gray: true, Hidden: !lacks(s)},
 		Item{Text: "Changes count for agents that start from now on", Gray: true},
 		Item{Text: count(earlier, "agent") + keep, Gray: true, Hidden: earlier == 0},
 	)
+}
+
+// lacks says whether agents may deploy, but have no login for it. A menu has no place to type a path, so it can only name the command.
+func lacks(s control.State) bool {
+	return s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() &&
+		slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return len(p.Logins) == 0 })
 }
 
 func sandbox(s control.State) Item {

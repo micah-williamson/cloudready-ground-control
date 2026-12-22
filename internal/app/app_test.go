@@ -338,7 +338,7 @@ func TestWhichProduct(t *testing.T) {
 		{[]protocol.ProductThere{one, two, waits}, "", "", "p4"},
 		{[]protocol.ProductThere{one, two, waits}, "Blog", "", "p2"},
 	} {
-		got, err := App{Terminal: typing(c.say)}.which(t.Context(), c.all, c.named, "/shop")
+		got, err := App{Terminal: typing(c.say)}.which(t.Context(), c.all, c.named, "Which?")
 		if got.ID != c.want || (err == nil) != (c.want != "") {
 			t.Errorf("%+v: %+v, %v", c, got, err)
 		}

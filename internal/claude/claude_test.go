@@ -625,6 +625,61 @@ func TestTheSandbox(t *testing.T) {
 	r.eventually("the person hears about the new file", func() bool { return strings.Contains(r.logged(), ".claude/settings.json") })
 }
 
+// Ask is in TestTheSandbox.
+func TestLoginsForDeploying(t *testing.T) {
+	for is, open := range map[protocol.Permission]bool{protocol.Never: false, protocol.Allow: true} {
+		t.Run(string(is), func(t *testing.T) {
+			r := computer(t, true)
+			login := r.home + "/.deploy/credentials"
+			r.write(".deploy/credentials", "MADE-UP-SECRET")
+			r.write(".deploy/other", "ANOTHER-SECRET")
+			r.job.Logins, r.job.Settings.Permissions.Deploy = []string{login}, is
+			r.start()
+			for range 2 {
+				if got := r.run("cat " + login); strings.Contains(got, "MADE-UP-SECRET") != open {
+					t.Error(got)
+				}
+			}
+			if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); (got == "yes") != open || len(r.questions()) > 0 {
+				t.Error(got, r.questions())
+			}
+			if got := r.run("echo x > " + login + "; cat " + r.home + "/.deploy/other"); strings.Contains(got, "ANOTHER-SECRET") {
+				t.Error("what is beside it is open", got)
+			}
+			if data, _ := os.ReadFile(login); string(data) != "MADE-UP-SECRET" {
+				t.Error("a command changed the login")
+			}
+			if strings.Contains(r.logged(), "SECRET") {
+				t.Error(r.logged())
+			}
+		})
+	}
+}
+
+func TestInstructionsAboutLogins(t *testing.T) {
+	for _, c := range []struct {
+		is     protocol.Permission
+		logins []string
+		want   string
+	}{
+		{protocol.Never, []string{"/home/sam/.aws"}, ""},
+		{protocol.Ask, nil, "ground-control logins"},
+		{protocol.Ask, []string{"/home/sam/.aws"}, "while a deploy command runs"},
+		{protocol.Allow, []string{"/home/sam/.aws"}, "Only use it to deploy"},
+	} {
+		job := agents.Job{Folders: []string{t.TempDir()}, Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
+		job.Settings.Permissions.Deploy = c.is
+		got := instructions(job, noPorts{})
+		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
+			t.Errorf("%s with %v: %s", c.is, c.logins, got)
+		}
+	}
+}
+
+type noPorts struct{ sandbox.Box }
+
+func (noPorts) Ports() []int { return nil }
+
 func TestOnlyTheseWebsites(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "CloudReady") }))
 	defer site.Close()

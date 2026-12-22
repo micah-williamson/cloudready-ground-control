@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -65,6 +66,7 @@ func commands() []command {
 		{"add", "Let agents work in the folder you are in, for one of your products", App.add},
 		{"permissions", "Show what agents may do, or change it, such as: permissions --deploy ask", App.permissions},
 		{"websites", "Show the websites for \"Only these websites\", or change them, such as: websites --add example.com", App.websites},
+		{"logins", "Show the logins that agents may read for deploying, or change them, such as: logins --add ~/.aws", App.logins},
 		{"approve", "Answer for the new chats that wait for you", App.approve},
 		{"status", "Show the connection, the agents and the settings", App.status},
 		{"start", "Start Ground Control in the background", App.start},
@@ -247,7 +249,11 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	fmt.Fprintf(a.Out, "This computer is connected to CloudReady as %s.\n%s works in %s.\n\n", found.Account, found.Product.Name, settings.Show(folder))
 	a.show(now)
 	a.advise(now)
-	return a.start(ctx, nil)
+	if err := a.start(ctx, nil); err != nil {
+		return err
+	}
+	tied, _ := now.Product(found.Product.ID)
+	return a.offer(ctx, now, []settings.Product{tied})
 }
 
 // advise says what the settings don't prevent.
@@ -266,6 +272,13 @@ func (a App) advise(s settings.Settings) {
 			fmt.Fprintln(a.Out, "\"Only these websites\" is part of the sandbox. Without it, agents reach all of the internet.")
 		} else {
 			fmt.Fprintln(a.Out, "Agents only reach the websites on your list: ground-control websites. Some of them take data, such as GitHub, so a script could still send\nsomething away there.")
+		}
+	}
+	if !noSandbox && s.NeedsLogins() && slices.ContainsFunc(s.Products, func(p settings.Product) bool { return len(p.Logins) > 0 }) {
+		if s.Permissions.Deploy == protocol.Allow {
+			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened for its product: ground-control logins")
+		} else {
+			fmt.Fprintln(a.Out, "A deploy command that you allow can read the logins that you opened for its product: ground-control logins")
 		}
 	}
 	fmt.Fprintln(a.Out, "Pushing to main and deploying are recognised by their commands, and a script can hide those. So protect the main branch on GitHub, and keep\ndeploy keys out of the folder.")
@@ -313,7 +326,7 @@ func (a App) add(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	product, err := a.which(ctx, there.Products, wanted, folder)
+	product, err := a.which(ctx, there.Products, wanted, fmt.Sprintf("Which product is %s for?", settings.Show(folder)))
 	if err != nil {
 		return err
 	}
@@ -326,7 +339,10 @@ func (a App) add(ctx context.Context, arguments []string) error {
 	for _, one := range tied.Folders {
 		fmt.Fprintf(a.Out, "  %s\n", settings.Show(one))
 	}
-	return a.poke()
+	if err := a.poke(); err != nil {
+		return err
+	}
+	return a.offer(ctx, now, []settings.Product{tied})
 }
 
 // client speaks as this computer.
@@ -342,8 +358,8 @@ func (a App) client() (settings.Settings, *link.Client, error) {
 	return now, link.NewClient(now.Server, credential, a.Version), err
 }
 
-// which product a folder is for: the one that was named, the only one that a chat waits for, the only one there is, or the one that the person picks.
-func (a App) which(ctx context.Context, all []protocol.ProductThere, named, folder string) (protocol.Product, error) {
+// which product something is for: the one that was named, the only one that a chat waits for, the only one there is, or the one that the person picks.
+func (a App) which(ctx context.Context, all []protocol.ProductThere, named, question string) (protocol.Product, error) {
 	var found, waiting []protocol.Product
 	var names []string
 	for _, p := range all {
@@ -368,7 +384,7 @@ func (a App) which(ctx context.Context, all []protocol.ProductThere, named, fold
 	case len(waiting) == 1:
 		return waiting[0], nil
 	}
-	i, err := a.Terminal.Choose(ctx, fmt.Sprintf("Which product is %s for?", settings.Show(folder)), names)
+	i, err := a.Terminal.Choose(ctx, question, names)
 	if errors.Is(err, ask.ErrNobody) {
 		return protocol.Product{}, fmt.Errorf("say which product with --product. There are: %s", strings.Join(names, ", "))
 	}
@@ -393,7 +409,7 @@ func (a App) poke() error {
 
 // ---- permissions
 
-func (a App) permissions(_ context.Context, arguments []string) error {
+func (a App) permissions(ctx context.Context, arguments []string) error {
 	var changes []func(*settings.Settings) error
 	if _, err := a.flags("permissions", arguments, func(set *flag.FlagSet) { choices(set, &changes) }); err != nil {
 		return err
@@ -406,6 +422,7 @@ func (a App) permissions(_ context.Context, arguments []string) error {
 		a.show(now)
 		return nil
 	}
+	before := now
 	if now, err = a.Store.Change(func(s *settings.Settings) error { return each(s, changes) }); err != nil {
 		return err
 	}
@@ -413,7 +430,13 @@ func (a App) permissions(_ context.Context, arguments []string) error {
 	a.show(now)
 	a.advise(now)
 	fmt.Fprintln(a.Out, "\nThis counts for agents that start from now on. Those that run keep what they had.")
-	return a.poke()
+	if err := a.poke(); err != nil {
+		return err
+	}
+	if before.NeedsLogins() && before.Permissions.Deploy == now.Permissions.Deploy {
+		return nil
+	}
+	return a.offer(ctx, now, now.Products)
 }
 
 // ---- websites

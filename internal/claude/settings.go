@@ -164,7 +164,7 @@ func instructions(job agents.Job, box sandbox.Box) string {
 	say("Ground Control started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
 	say("- Your folders: %s.", strings.Join(job.Folders, ", "))
 	if box != nil {
-		say("- You and your commands are in a sandbox. Other folders, the home folder and all logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
+		say("- You and your commands are in a sandbox. Other folders, the home folder and logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
 		say("- `git config` and `git push -u` can't work here, because the settings of git are closed for changes.")
 		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
 		if ports := box.Ports(); len(ports) > 0 {
@@ -184,6 +184,16 @@ func instructions(job agents.Job, box sandbox.Box) string {
 			word = "no"
 		}
 		say("- %s: %s", one.what, word)
+	}
+	if box != nil && p.Deploy != protocol.Never {
+		switch {
+		case len(job.Logins) == 0:
+			say("- There is no login for deploying here. If a deploy needs one, tell the person that they can open it with \"ground-control logins\". It counts for agents that start afterwards.")
+		case p.Deploy == protocol.Ask:
+			say("- The person opened a login for deploying. It is only there while a deploy command runs that they allowed, and only for reading.")
+		default:
+			say("- The person opened a login for deploying, for reading. Only use it to deploy, and never show, copy or send what is in it.")
+		}
 	}
 	switch {
 	case !internet(job):

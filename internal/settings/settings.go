@@ -59,6 +59,8 @@ type Product struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Folders []string `json:"folders"`
+	// Logins are files or folders that agents of this product may read for deploying, as Store.Login gives them. CloudReady isn't told.
+	Logins []string `json:"logins,omitempty"`
 }
 
 // Choice is one permission: how the person sets it, and what it can be.
@@ -201,6 +203,18 @@ func (s Settings) Product(id string) (Product, bool) {
 	return s.Products[i], true
 }
 
+// At finds the product that a folder belongs to.
+func (s Settings) At(folder string) (Product, bool) {
+	folder = resolved(folder)
+	i := slices.IndexFunc(s.Products, func(p Product) bool {
+		return slices.ContainsFunc(p.Folders, func(one string) bool { return inside(one, folder) })
+	})
+	if i < 0 {
+		return Product{}, false
+	}
+	return s.Products[i], true
+}
+
 // Tie adds a folder to a product.
 func (s *Settings) Tie(product protocol.Product, folder string) error {
 	i := slices.IndexFunc(s.Products, func(p Product) bool { return p.ID == product.ID })
@@ -270,6 +284,9 @@ func (s Settings) check() error {
 			if !filepath.IsAbs(folder) {
 				return fmt.Errorf("%q has to be a full path", folder)
 			}
+		}
+		if err := checkLogins(p); err != nil {
+			return err
 		}
 	}
 	return nil
