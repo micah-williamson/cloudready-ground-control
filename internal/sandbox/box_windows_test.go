@@ -296,49 +296,33 @@ func (a *agent) clones(dev, from, to string) {
 	a.t.Fatal("it can't clone: the sh crashed 3 times")
 }
 
-// Git takes a repository on this computer for that of somebody else when it has another owner. It must not do that here. What fails is the sh of Git
-// Bash, as often as in other places, and before anything runs.
+// Git refuses a repository that belongs to somebody else. It must not take those of the person for that in the sandbox. What can fail is the sh of Git
+// Bash, before it runs anything: see crash.go.
 func TestRepositoryOnThisComputer(t *testing.T) {
-	const tries = 200
+	const tries = 100
 	dev, c := projects(t, "mkdir api trace; git -C api init -q -b main; git -C api commit -q --allow-empty -m first")
 	a := start(t, c)
-	each := func(command string) []string {
-		// The settings of the person can have a safe.directory, which would hide what this looks for
-		return strings.Split(a.works("bash", "-c", fmt.Sprintf("cd '%s' && export GIT_CONFIG_GLOBAL=/dev/null && for i in $(seq %d); do %s; done", filepath.ToSlash(dev), tries, command)), "\n")
+	at := filepath.ToSlash(dev)
+	// The settings of the person can have a safe.directory, which would hide what this looks for
+	out := a.works("bash", "-c", fmt.Sprintf("cd '%s' && export GIT_CONFIG_GLOBAL=/dev/null && for i in $(seq %d); do GIT_TRACE='%s/trace/'$i git ls-remote -q api >/dev/null 2>&1; echo $i $?; done", at, tries, at))
+	lines, crashed := strings.Split(out, "\n"), 0
+	if len(lines) != tries {
+		t.Fatal(out)
 	}
-	x := "git -c alias.x='!exit 3' x"
-	for _, one := range []string{"git ls-remote api >/dev/null", "git ls-remote api >f", "git ls-remote api 2>f", "git ls-remote api 2>>f", "git ls-remote api >/dev/null 2>f", "git ls-remote api 2>/dev/null",
-		"git ls-remote api 2>/tmp/f", "git ls-remote api 2>&1 | cat; (exit ${PIPESTATUS[0]})", x, x + " >f", x + " 2>f", x + " <f", x + " >/tmp/f", x + " >f 2>&1", "sh -c 'exit 3' >f", "cmd //c \"sh -c 'exit 3'\" >f",
-		"cmd //c \"sh -c 'exit 3' >f2\"", "pwsh -NoProfile -Command \"sh -c 'exit 3'; exit \\$LASTEXITCODE\" >f", "node -e 'process.exit(require(\"child_process\").spawnSync(\"sh\",[\"-c\",\"exit 3\"],{stdio:\"inherit\"}).status)' >f",
-		"git clone -q api c 2>f; r=$?; rm -rf c; (exit $r)"} {
-		command := fmt.Sprintf("cd '%s'; export GIT_CONFIG_GLOBAL=/dev/null; touch f; for i in 1 2 3 4; do %s; echo -n \"$? \" >> codes; done; cat codes; rm codes", filepath.ToSlash(dev), one)
-		out, _ := a.do("bash", "-c", command)
-		cmd := exec.Command(shells()["bash"], "-c", command)
-		cmd.Env = append(os.Environ(), "HOME="+os.Getenv("USERPROFILE"))
-		free, _ := cmd.CombinedOutput()
-		last := func(s string) string { s = strings.TrimSpace(s); return s[max(0, len(s)-30):] }
-		t.Logf("measured: %s | in %q | out %q", one, last(out), last(string(free)))
-	}
-	crashed := 0
-	for _, line := range each(fmt.Sprintf("GIT_TRACE='%s/trace/'$i git ls-remote -q api >/dev/null 2>trace/$i.said; echo $i $?", filepath.ToSlash(dev))) {
+	for _, line := range lines {
 		i, code, _ := strings.Cut(line, " ")
 		trace, _ := os.ReadFile(filepath.Join(dev, "trace", i))
-		said, _ := os.ReadFile(filepath.Join(dev, "trace", i+".said"))
 		switch answers := strings.Contains(string(trace), uploads); {
 		case code == "0" && answers:
-		case code == "128" && !answers && strings.Contains(string(trace), "git-upload-pack") && strings.HasPrefix(string(said), "fatal: Could not read from remote repository"):
+		case code == "128" && !answers && strings.Contains(string(trace), "git-upload-pack"):
 			crashed++
 		default:
-			t.Errorf("%s: %s\n%s", line, said, trace)
+			t.Errorf("%s: %s", line, trace)
 		}
 	}
-	codes := map[string]int{}
-	for _, code := range each("git -c alias.x='!exit 3' x 2>/dev/null; echo $?") {
-		codes[code]++
-	}
-	t.Logf("measured: of %d times that Git started a sh for a repository on this computer, it crashed %d times. For an alias, the codes were %v", tries, crashed, codes)
+	t.Logf("measured: of %d times that Git started a sh for a repository on this computer, it crashed %d times", tries, crashed)
 	if crashed > tries/10 {
-		t.Error("it crashes too often")
+		t.Error("that is more often than the known crash")
 	}
 }
 

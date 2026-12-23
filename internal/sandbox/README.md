@@ -83,7 +83,8 @@ The agent and its commands are in two separate environments. The agent finds thi
 - On Linux, commands that change many files in `.git` outside of `objects`, `lfs` and `refs` are slower, because of the file system in between.
 - On Windows, programs other than Git that replace a protected file can write to a name of their own first, which isn't closed.
 - On Windows, nobody can rename or delete the projects, worktrees and repositories in the folder while an agent runs.
-- On Windows, Git Bash up to 2.98.0-rc1 crashes in about 1 of 100 starts in the sandbox, before it runs anything. This is a [bug in its runtime](https://github.com/git-for-windows/msys2-runtime/pull/155), fixed for later versions. Ground Control starts the shell of a command again when this happens. It can't do this for a `sh` that another program starts, such as Git for an alias or a hook.
+- On Windows, Git Bash up to 2.98.0-rc1 crashes in about 1 of 100 starts in the sandbox, before it runs anything. This is a [bug in its runtime](https://github.com/git-for-windows/msys2-runtime/pull/155), fixed for later versions. Ground Control starts the shell of a command again when this happens. It can't do this for a `sh` that another program starts, such as Git for an alias, a hook, or a repository on the same computer. `git clone ../other` then fails with "Could not read from remote repository", and works when it is run again.
+- On Windows, a `sh` or `bash` always crashes when a program that isn't part of Git Bash starts it, such as Git, Node.js or PowerShell, and its output goes to a file. For example, `git clone ../other 2>log` fails, and `git clone ../other 2>&1 | cat >log` works.
 - On Windows, programs that connect to a blocked local server wait until they time out.
 - On Windows, no server of the computer can be opened to the agent: `New` returns an error for `Config.Local`. A filter can lead the agent to one, see `Config.Own`.
 
