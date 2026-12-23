@@ -482,3 +482,6 @@ func freePorts(ports []int) {
 		delete(portsUsed, p)
 	}
 }
+
+// Remove deletes what an agent left in its folder, such as after a crash.
+func Remove(dir string) error { return remove(dir) }
