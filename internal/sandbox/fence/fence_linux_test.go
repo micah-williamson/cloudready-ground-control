@@ -67,8 +67,8 @@ func show(t *testing.T, dir string, keep ...string) (real string) {
 
 func sh(t *testing.T, dir, command string) (string, bool) {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", command)
-	cmd.Dir = dir
+	// Not cmd.Dir: Go stops one of its processors until the program has started, and this process itself answers for the folder
+	cmd := exec.Command("bash", "-c", `cd "$0" && eval "$1"`, dir, command)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL=/dev/null")
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err == nil
