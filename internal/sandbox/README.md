@@ -63,9 +63,10 @@ The agent and its commands are in two separate environments. The agent finds thi
 ## Limitations
 
 - Everything in the folder is readable, in all of its projects.
-- Code in the folder isn't sandboxed when it is run outside of the agent. This includes tests, build scripts, and hooks that are part of the code, such as with `core.hooksPath`.
+- Code in the folder isn't sandboxed when it is run outside of the agent. This includes tests, build scripts, and hooks that are part of the code, such as with `core.hooksPath`, or settings that `include.path` takes from it.
+- A command can prepare a rebase in `.git` that runs programs when somebody continues it with `git rebase --continue`.
 - Repositories and worktrees that the agent makes are its own, and it can change their settings. Git runs what is in them, also for whoever uses it there later.
-- Repositories that somebody else makes or clones into the folder while an agent runs aren't protected from that agent. They are from the next one on. On Linux, this doesn't include worktrees of a repository that was there: their files in the repository are protected, but the `.git` file of the worktree isn't.
+- Repositories that somebody else makes or clones into the folder while an agent runs aren't protected from that agent. They are from the next one on. The same goes for a `.git` or `.claude` that somebody deletes and makes again, such as by switching branches. `Box.Appeared` lists what is in it. On Linux, this doesn't include worktrees of a repository that was there: their files in the repository are protected, but the `.git` file of the worktree isn't.
 - When a protected file is a link, the link stays, but what it leads to can be changed if it is in the folder. `Box.Appeared` lists such files.
 - `/etc`, `/usr` and `/opt` are readable. On Windows, so are `C:\Windows`, the names of installed programs, and the programs in `PATH`.
 - `git config` and `git push -u` fail in protected repositories. `git worktree remove` fails for worktrees that were there when the agent started.
