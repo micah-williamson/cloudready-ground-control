@@ -215,10 +215,18 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	if server != settings.Server {
 		where = " at " + server
 	}
+	text := fmt.Sprintf("The CloudReady account %s%s can then start agents here, in %s, with the permissions you chose.", found.Account, where, settings.Show(folder))
+	// An agent can have run this, with something else than what the person chose
+	chosen := settings.Defaults()
+	if err := each(&chosen, changes); err != nil {
+		return err
+	}
+	if chosen.Sandbox == protocol.SandboxOff && !noSandbox() {
+		text += " These agents have no sandbox, so they can open whatever you can."
+	}
 	yes, err := a.decide(ctx, ask.Question{
 		Title: "Connect this computer?",
-		Text: fmt.Sprintf("The CloudReady account %s%s can then start agents here, in %s, with the permissions you chose.",
-			found.Account, where, settings.Show(folder)),
+		Text:  text,
 		Yes: "Connect", No: "Cancel",
 	})
 	if err != nil {

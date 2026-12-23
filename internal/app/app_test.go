@@ -280,6 +280,11 @@ func TestInstallThatDoesNotGoOn(t *testing.T) {
 	}
 	r.person.Answers <- ask.No
 	bad("cancelled")
+	r.person.Answers <- ask.No
+	bad("cancelled without a sandbox", "--sandbox", "off")
+	if asked := r.person.Asked(); !noSandbox() && !strings.HasSuffix(asked[len(asked)-1].Text, " These agents have no sandbox, so they can open whatever you can.") {
+		t.Error("the question doesn't say that there is no sandbox:", asked)
+	}
 	r.person.Answers <- ask.None
 	bad("no answer")
 	r.Desktop = ask.Nobody{}
