@@ -14,6 +14,8 @@ import (
 // Terminals finds the agents in terminals, and ends one. It is a terminals.Finder.
 type Terminals interface {
 	Look(context.Context) ([]terminals.Terminal, error)
+	// Blocked says which of those that Look found last wait for something that can only be answered there.
+	Blocked(context.Context) ([]protocol.BlockedTerminal, error)
 	End(context.Context, terminals.Terminal) (protocol.How, error)
 }
 
@@ -29,7 +31,7 @@ const (
 func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 	over := make(chan struct{})
 	c.mu.Lock()
-	c.finder, c.found = nil, nil
+	c.finder, c.found, c.blocked = nil, nil, []protocol.BlockedTerminal{}
 	if c.config.Terminals != nil {
 		c.finder = c.config.Terminals(server)
 	}
@@ -39,7 +41,7 @@ func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 		close(over)
 		return over
 	}
-	trouble := ""
+	trouble, unread := "", ""
 	look := func() {
 		limited, done := context.WithTimeout(ctx, longestSearch)
 		defer done()
@@ -47,8 +49,28 @@ func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 		if ctx.Err() != nil {
 			return
 		}
+		blocked, no := []protocol.BlockedTerminal{}, error(nil)
+		if len(found) > 0 && c.tellsBlocked() { // it starts Claude Code for a moment, so not without a reason
+			if blocked, no = finder.Blocked(limited); ctx.Err() != nil {
+				return
+			}
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		if no != nil {
+			if no.Error() != unread {
+				c.log("What agents in terminals wait for can't be read: %v", no)
+			}
+			unread, blocked = no.Error(), []protocol.BlockedTerminal{}
+		} else {
+			unread = ""
+		}
+		if blocked = blocked[:min(len(blocked), protocol.MaxTerminals)]; !slices.Equal(blocked, c.blocked) {
+			c.blocked = blocked
+			if c.knowsNeeds() {
+				c.out.Put(protocol.Blocked{Terminals: blocked})
+			}
+		}
 		now := ""
 		if err != nil {
 			now = err.Error()
@@ -85,7 +107,15 @@ func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 	return over
 }
 
-// movable are those that work in the folder of the agents now, with their folder as a path without links. No other one is ever named to CloudReady.
+// tellsBlocked says whether CloudReady wants to know which ones are blocked. Before the first connection nobody knows, so then it does.
+func (c *Control) tellsBlocked() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.speaks == 0 || c.knowsNeeds()
+}
+
+// movable are those that work in the folder of the agents now, with their folder as a path without links. Only these are offered to CloudReady, and only
+// from these an agent can take over. One outside of the folder is only ever named in a Blocked, while it waits for something.
 func (c *Control) movable() []terminals.Terminal {
 	var all []terminals.Terminal
 	for _, t := range c.found {

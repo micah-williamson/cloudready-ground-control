@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
@@ -54,6 +55,13 @@ type Host interface {
 	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
 	// never what the agent says about it. ErrTooLong means that nobody was asked.
 	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error)
+	// Choose has the person say in the chat what happens with a message that the safeguards of Claude flagged, and waits, however long that takes. When ctx
+	// ends, it takes the question back. An error is never a choice. ErrCantAsk means that nobody was asked.
+	Choose(ctx context.Context) (protocol.Choice, error)
+	// Needs says in the chat that the agent can't go on by itself, and why. With protocol.UsageLimit, `resets` is when the limit is over, or zero when that
+	// isn't known. It is taken back with the function that this gives, which can be called more than once. It isn't for protocol.Safeguard, and there is
+	// only one of each kind at a time.
+	Needs(kind protocol.Need, resets time.Time) (over func())
 	// NewKey gives another Address, for an agent that lost its chat or is started again. It waits for the connection if there is none.
 	NewKey(ctx context.Context) (string, error)
 	// Reconnected is closed the next time that the connection with CloudReady is back. An agent can have lost its chat then. Get it before you
@@ -72,6 +80,9 @@ type Host interface {
 
 // ErrTooLong says that a command has more characters than anybody is shown. It is never cut: the agent can put it in a file instead.
 var ErrTooLong = errors.New("the command is too long to ask about it")
+
+// ErrCantAsk says that this CloudReady is too old to ask the person what to choose.
+var ErrCantAsk = errors.New("this CloudReady can't ask that yet")
 
 // Failure is why there is no agent. Err only goes in the log on this computer.
 type Failure struct {

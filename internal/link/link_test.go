@@ -26,9 +26,9 @@ type side struct {
 	out      *link.Outbox
 }
 
-func (s *side) Hello() protocol.Hello {
+func (s *side) Hello(version int) protocol.Hello {
 	s.out.Restart()
-	return protocol.Hello{Protocol: 2, Version: "0.2.0", Name: "desk", System: "linux", Folder: "~/dev", Sandbox: "on",
+	return protocol.Hello{Protocol: version, Version: "0.2.0", Name: "desk", System: "linux", Folder: "~/dev", Sandbox: "on",
 		Permissions: protocol.Permissions{NewChat: "allow", Edit: "allow", Commands: "allow", Internet: "allow", Commit: "allow",
 			PullRequest: "allow", PushMain: "never", Deploy: "never"},
 		Agents: []protocol.AgentState{}}
@@ -194,6 +194,32 @@ func TestWhenThereIsNoUseInTryingAgain(t *testing.T) {
 	r.server.Know("")
 	if err := r.ends(t); !errors.Is(err, link.ErrLoggedOut) {
 		t.Error(err)
+	}
+}
+
+func TestAnOlderCloudReady(t *testing.T) {
+	r := begin(t, fake.Quick, func(s *fake.Server) { s.Old(true) })
+	if hello := r.server.Connected(1); hello.Protocol != protocol.Before {
+		t.Errorf("%+v", hello)
+	}
+	r.server.Send(protocol.Stop{Start: "start_1"})
+	fake.Eventually(t, "a message", func() bool { return len(r.got()) == 1 })
+	// It is updated meanwhile
+	r.server.Old(false)
+	r.server.Drop()
+	if hello := r.server.Connected(2); hello.Protocol != protocol.Version {
+		t.Errorf("%+v", hello)
+	}
+}
+
+func TestLookingWithAnOlderCloudReady(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		server := fake.NewServer(t)
+		server.Old(old)
+		as, err := link.NewClient(server.URL, "", "0.3.0").Look(context.Background(), fake.Key)
+		if err != nil || as.Account == "" {
+			t.Errorf("%v: %+v, %v", old, as, err)
+		}
 	}
 }
 

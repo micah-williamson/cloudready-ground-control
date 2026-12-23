@@ -3,6 +3,7 @@ package fake
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,6 +62,7 @@ type Server struct {
 	credential string // of the one computer that it knows
 	refuse     func(*http.Request) int
 	mute       bool
+	old        bool
 	hellos     []protocol.Hello
 	line       chan string // what goes to the computer that is connected
 	drop       context.CancelFunc
@@ -103,6 +105,13 @@ func (s *Server) Refuse(how func(*http.Request) int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refuse = how
+}
+
+// Old makes it a CloudReady from before protocol.Version, which only speaks the one before.
+func (s *Server) Old(old bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.old = old
 }
 
 // Code is the one of each login.
@@ -253,13 +262,13 @@ func (s *Server) Connected(n int) protocol.Hello {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	refuse, known := s.refuse, s.credential
+	refuse, known, old := s.refuse, s.credential, s.old
 	s.mu.Unlock()
 	if refuse != nil {
 		if status := refuse(r); status != 0 {
 			w.WriteHeader(status)
 			if status == http.StatusConflict {
-				io.WriteString(w, `{"speaks":[3]}`)
+				io.WriteString(w, `{"speaks":[4]}`)
 			}
 			return
 		}
@@ -272,6 +281,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/setup/look":
 		m, err := protocol.ReadPlain[protocol.Look](body)
+		if old && m.Protocol != protocol.Before {
+			err = errors.New("another version")
+		}
 		reply(w, protocol.Looked{Account: "sam@example.com"}, err, m.Key == Key)
 		return
 	case "/setup":
@@ -327,6 +339,14 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	s.mu.Lock()
+	old := s.old
+	s.mu.Unlock()
+	if old && hello.Protocol != protocol.Before {
+		w.WriteHeader(http.StatusConflict)
+		io.WriteString(w, `{"speaks":[1,2]}`)
+		return
+	}
 	s.Drop() // one connection for each computer
 	ctx, drop := context.WithCancel(r.Context())
 	defer drop()
@@ -371,6 +391,9 @@ func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
 	case err != nil:
 		s.t.Errorf("a message that doesn't fit: %v", err)
 		w.WriteHeader(http.StatusBadRequest)
+	case s.old && (is[protocol.Needs](m) || is[protocol.Blocked](m)):
+		s.t.Errorf("an older CloudReady doesn't know %#v", m)
+		w.WriteHeader(http.StatusBadRequest)
 	default:
 		if _, alive := m.(protocol.Alive); alive {
 			s.alive++
@@ -379,6 +402,11 @@ func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func is[T protocol.FromComputer](m protocol.FromComputer) bool {
+	_, ok := m.(T)
+	return ok
 }
 
 // Person answers questions as the test says.

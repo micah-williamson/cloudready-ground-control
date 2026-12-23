@@ -693,8 +693,12 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			state := string(one.State)
 			if one.State == protocol.Waiting {
 				state = "waits for you. Run: ground-control approve"
-			} else if one.Asks > 0 {
+			} else if one.Asks > 0 || one.Needs == protocol.Safeguard {
 				state = "asks you something in the chat"
+			} else if one.Needs == protocol.UsageLimit {
+				state = "reached the usage limit of Claude Code"
+			} else if one.Needs != "" {
+				state = "can't continue by itself. Look in the chat"
 			}
 			fmt.Fprintf(a.Out, "  %s, %s in %s: %s\n", name, one.Product, one.Folder, state)
 		}

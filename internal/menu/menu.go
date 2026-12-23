@@ -148,8 +148,12 @@ func chat(a control.Agent) Item {
 		press, state = Press{Do: AskAgain, Start: a.Start}, "waits for you"
 	case a.State == protocol.Starting:
 		state = "starting"
-	case a.Asks > 0:
+	case a.Asks > 0 || a.Needs == protocol.Safeguard:
 		state = "asks you"
+	case a.Needs == protocol.UsageLimit:
+		state = "at the usage limit"
+	case a.Needs != "":
+		state = "needs you"
 	case a.Working:
 		state = "working"
 	}

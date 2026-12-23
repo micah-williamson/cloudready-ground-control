@@ -58,9 +58,12 @@ type Finder struct {
 	Server string
 	// Program gives the installed Claude Code, as a full path without links.
 	Program func() (string, error)
+	// States gives what each session of Claude Code on this computer waits for, by the number of its process. Those that wait for nothing aren't in it.
+	States func(ctx context.Context) (map[int]protocol.Waits, error)
 
 	mu   sync.Mutex
 	list map[string]identity // what the last Look found, by hash
+	runs map[int]string      // the hash for each process with its key: those that it started can be the ones that Claude Code lists
 
 	// For tests, which can't be another process or wait that long.
 	self     int
@@ -71,7 +74,7 @@ type Finder struct {
 func (f *Finder) Look(ctx context.Context) ([]Terminal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.list = nil
+	f.list, f.runs = nil, nil
 	found, err := f.look(ctx)
 	if err != nil {
 		return nil, err
@@ -100,6 +103,7 @@ func (f *Finder) look(ctx context.Context) ([]Terminal, error) {
 		self = os.Getpid()
 	}
 	tree := family(all)
+	f.runs = map[int]string{}
 	same := map[string][]Terminal{} // by hash
 	for _, p := range all {
 		// The agents of Ground Control are below it. What it runs in itself can't be ended either: Ground Control would end as well
@@ -125,10 +129,36 @@ func (f *Finder) look(ctx context.Context) ([]Terminal, error) {
 		})
 		if len(top) == 1 && !slices.ContainsFunc(some, func(t Terminal) bool { return t != top[0] && !tree.above(top[0].process.pid, t.process.pid) }) {
 			found = append(found, top[0])
+			for _, t := range some {
+				f.runs[t.process.pid] = t.Hash
+			}
 		}
 	}
 	slices.SortFunc(found, func(a, b Terminal) int { return strings.Compare(a.Hash, b.Hash) })
 	return found, nil
+}
+
+// Blocked says which of those that the last Look found wait for something, by asking Claude Code itself. It only reads.
+func (f *Finder) Blocked(ctx context.Context) ([]protocol.BlockedTerminal, error) {
+	blocked := []protocol.BlockedTerminal{}
+	if f.States == nil {
+		return blocked, nil
+	}
+	f.mu.Lock()
+	runs := f.runs // Look makes a new one each time
+	f.mu.Unlock()
+	states, err := f.States(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for pid, waits := range states {
+		hash, ok := runs[pid]
+		if ok && !slices.ContainsFunc(blocked, func(b protocol.BlockedTerminal) bool { return b.Terminal == hash }) {
+			blocked = append(blocked, protocol.BlockedTerminal{Terminal: hash, Waits: waits})
+		}
+	}
+	slices.SortFunc(blocked, func(a, b protocol.BlockedTerminal) int { return strings.Compare(a.Terminal, b.Terminal) })
+	return blocked, nil
 }
 
 // read gives the agent that a process is, or one without a hash when it is something else.

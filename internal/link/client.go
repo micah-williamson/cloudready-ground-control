@@ -73,7 +73,15 @@ const setupTime = 30 * time.Second
 
 // Look says whose setup key this is.
 func (c *Client) Look(ctx context.Context, key string) (protocol.Looked, error) {
-	return plain[protocol.Look, protocol.Looked](ctx, c, http.MethodPost, "/setup/look", &protocol.Look{Key: key, Protocol: protocol.Version})
+	look := func(version int) (protocol.Looked, error) {
+		return plain[protocol.Look, protocol.Looked](ctx, c, http.MethodPost, "/setup/look", &protocol.Look{Key: key, Protocol: version})
+	}
+	as, err := look(protocol.Version)
+	var no *refused
+	if errors.As(err, &no) && (no.status == http.StatusConflict || no.status == http.StatusBadRequest) { // an older CloudReady can say either
+		return look(protocol.Before)
+	}
+	return as, err
 }
 
 // Connect uses the setup key up. When the answer gets lost, it sends the same again, and CloudReady gives the same answer.
