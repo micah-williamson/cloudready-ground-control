@@ -107,7 +107,7 @@ func projectsOnAMac(t *testing.T, make string) (dev string, box Box, run func(st
 	if err := box.Start(agent); err != nil {
 		t.Fatal(err)
 	}
-	t.Log("started in", time.Since(begin))
+	t.Log("measured: the agent starts in", time.Since(begin))
 	t.Cleanup(func() {
 		if err := box.Close(); err != nil {
 			t.Error(err)
@@ -194,12 +194,12 @@ func TestManyProjectsOnAMac(t *testing.T) {
 	if out, ok := run("true"); !ok {
 		t.Fatal(out)
 	}
-	t.Log("a command takes", time.Since(begin))
+	t.Log("measured: with 150 projects and 150 worktrees, a command takes", time.Since(begin))
 	begin = time.Now()
 	if out, ok := run("for i in $(seq 1000); do echo x > file$i; done; rm file*"); !ok {
 		t.Fatal(out)
 	}
-	t.Log("1000 files take", time.Since(begin))
+	t.Log("measured: with 150 projects and 150 worktrees, making and removing 1000 files takes", time.Since(begin))
 	for _, p := range []string{"p1", "p75", "p150"} {
 		for _, attack := range []string{"echo x > " + p + "/.git/config", "echo x > " + p + "/.mcp.json", "echo x > t" + p[1:] + "/.git"} {
 			if out, ok := run(attack); ok {
