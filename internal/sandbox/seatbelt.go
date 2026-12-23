@@ -135,11 +135,11 @@ type keep struct {
 //   - "^(/a/b)/\.?(x)[^/]*(/|$)" doesn't match /a/b/x. So there is no "?" and no "*" here, and a dot is "[.]". The check at the start tries all that has a rule.
 //   - It makes one automaton of all expressions, paths and names for one kind of access. That takes long with many, and it can only have 64 KB. Those with
 //     a loop stay apart, so each gets a second condition with one. It is always true.
-//   - All of it can have 512 KB, which is a little more than its text has.
+//   - All of it can have 512 KB when it is compiled, which is up to half as much again as its text. 1000 projects with 1000 worktrees have 313 KB of text.
 const (
 	longest  = 600
 	always   = `(regex "^/.*")`
-	mostText = 400_000
+	mostText = 340_000
 )
 
 func (k keep) expressions() []string {

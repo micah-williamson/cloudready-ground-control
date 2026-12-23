@@ -12,7 +12,8 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
 )
 
-// mounts is what protects the projects on Linux, and what the check at the start tries on every system. sandbox-net makes them once, and all boxes of the agent get them with the folder.
+// mounts is what protects the projects on Linux, and what the check at the start tries on every system. sandbox-net makes them once, and all
+// boxes of the agent get them with the folder.
 //
 // Git folders and .claude are behind a fence: see its package. That leaves the files in the folder of a project itself, such as .mcp.json. A fence
 // around a whole project would make everything in it slower, so these are read-only mounts. Linux drops such a mount when somebody
