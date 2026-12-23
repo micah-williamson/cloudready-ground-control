@@ -106,6 +106,12 @@ func (s *session) check(ctx context.Context, name string, input jsontext.Value) 
 
 // allowTool asks for permission. The call itself comes afterwards, and only runs what was allowed here.
 func (s *session) allowTool(ctx context.Context, name string, input jsontext.Value) verdict {
+	if name == showPage {
+		if _, err := s.wantedPage(input); err != nil {
+			return no("%v", err)
+		}
+		return verdict{allow: true} // the settings say what the window can reach, and that is all there is to allow
+	}
 	_, a, err := s.check(ctx, name, input)
 	if err != nil {
 		return no("%v", err)
@@ -123,6 +129,9 @@ func (s *session) allowTool(ctx context.Context, name string, input jsontext.Val
 
 // use runs a tool. It is checked once more: this doesn't rely on Claude Code having asked.
 func (s *session) use(ctx context.Context, name string, input jsontext.Value) (string, error) {
+	if name == showPage {
+		return s.show(input)
+	}
 	w, a, err := s.check(ctx, name, input)
 	if err != nil {
 		return "", err
@@ -211,7 +220,11 @@ func (s *session) serve(ctx context.Context, message jsontext.Value) any {
 	case "ping":
 		return result(map[string]any{})
 	case "tools/list":
-		return result(map[string]any{"tools": ownTools})
+		list := ownTools
+		if s.page != nil {
+			list = append(slices.Clone(list), pageTool)
+		}
+		return result(map[string]any{"tools": list})
 	case "tools/call":
 		text, err := s.use(ctx, m.Params.Name, m.Params.Arguments)
 		if err != nil {

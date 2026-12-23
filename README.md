@@ -12,6 +12,7 @@ Ground Control runs on your computer and starts a coding agent for each new chat
 - **One agent per chat.** Chats run side by side and don't wait for each other.
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
 - **Sandboxed.** Agents work in the folders of their project, without access to your other files and logins.
+- **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **In your taskbar.** See which agents are running, open their chats, change permissions or stop them.
 - **Linux, macOS and Windows.**
 
@@ -23,9 +24,10 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 - Claude Code 2.1.356 or later, installed and logged in
 - On Linux: `bubblewrap` and `passt`. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
 - On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
+- For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
 
-`ground-control status` shows what is missing.
+`ground-control status` shows what the sandbox is missing.
 
 ## How it works
 
@@ -67,6 +69,20 @@ The sandbox is on by default.
 
 It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https://passt.top) on Linux, and Seatbelt on macOS. A sandbox for Windows is in development.
 
+### Guarded browser
+
+An agent can show you a page of a server that it started. Ground Control opens it in a browser window with an empty profile and a sandbox of its own. The two browser settings above decide what the page can reach. An agent can't change them, and can only choose which of its ports to show.
+
+- The window opens by itself. After you close it, it stays closed until you write in the chat again or choose "Open page" in the menu.
+- By default, the page can't reach the internet, other local servers or your other programs.
+- The profile is deleted when the window closes.
+
+The guarded browser is available on Linux. The version for macOS is experimental and never reaches the public internet.
+
+### Websites
+
+With "Only these websites", everything that isn't on your list is refused. Add websites with `ground-control websites --add <name>`, or from "Refused websites" in the menu.
+
 ## Security
 
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
@@ -74,6 +90,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 - Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the project folder.
 - Code written by an agent runs with your full access when you run it yourself.
 - With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
+- What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
 - Use a login for deploying that has no other rights.
 - Protect your main branch in your Git host, in addition to the permission here.
 

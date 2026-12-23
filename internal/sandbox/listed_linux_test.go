@@ -94,9 +94,7 @@ func TestOnlyTheFilter(t *testing.T) {
 
 	// The servers of the agent work as always, and nobody else reaches them
 	a.works("python3 -m http.server 8300 >/dev/null 2>&1 & curl -sS -m 30 --retry 30 --retry-connrefused --retry-delay 1 http://localhost:8300/code")
-	if len(a.box.Ports()) > 0 {
-		t.Error("ports are open:", a.box.Ports())
-	}
+	onlyByDial(t, a, 0)
 
 	// A command can't take the place of the filter
 	a.fails("rm -f " + commandsWay)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -605,4 +606,66 @@ func TestWhatTheMenuNeeds(t *testing.T) {
 	if s := r.Look(); !s.Ending || len(s.Agents) != 0 {
 		t.Errorf("%+v", s)
 	}
+}
+
+func TestThePageOfAnAgent(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Send(start(1))
+	a := r.runner.Agent(t, 1)
+	r.OpenPage("start_1") // there is none yet
+	if r.Look().Agents[0].Page {
+		t.Error("it has a page")
+	}
+	opened := make(chan struct{}, 2)
+	a.Host.Page(func() error { opened <- struct{}{}; return nil })
+	if !r.Look().Agents[0].Page {
+		t.Error("it has no page")
+	}
+	r.OpenPage("start_7")
+	r.OpenPage("start_1")
+	<-opened
+	a.Host.Page(nil)
+	if r.OpenPage("start_1"); r.Look().Agents[0].Page || len(opened) > 0 {
+		t.Error("it still has a page")
+	}
+}
+
+func TestRefusedWebsites(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Send(start(1))
+	one := r.runner.Agent(t, 1)
+	r.server.Send(start(2))
+	two := r.runner.Agent(t, 2)
+	for _, bad := range []string{"", "*.com", "*", "https://a.example", "a.example/x", "EXAMPLE.com", "10.0.0.1", strings.Repeat("a", 40) + "." + strings.Repeat("b", 40) + ".example"} {
+		one.Host.Refused(bad)
+	}
+	if got := r.Look().Refused; got != [control.Refused]string{} {
+		t.Errorf("%q", got)
+	}
+	one.Host.Refused("a.example")
+	two.Host.Refused("b.example")
+	one.Host.Refused("a.example")
+	for i := range 20 { // the others keep their places
+		two.Host.Refused(fmt.Sprintf("n%d.example", i))
+	}
+	got := r.Look().Refused
+	if got[0] != "a.example" || got[1] != "b.example" || got[7] != "n5.example" {
+		t.Errorf("%q", got)
+	}
+	if r.AddWebsite("n19.example") == nil || r.AddWebsite("") == nil {
+		t.Error("something was added that isn't shown")
+	}
+	if err := r.AddWebsite("b.example"); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := r.store.Load(); !slices.Contains(saved.Websites, "b.example") || slices.Contains(saved.Websites, "a.example") {
+		t.Errorf("%q", saved.Websites)
+	}
+	if now := r.Look().Refused; now[1] != "" || now[0] != got[0] || now[2] != got[2] {
+		t.Errorf("%q", now)
+	}
+	r.StopAgent("start_2")
+	fake.Eventually(t, "only those of the other agent are left", func() bool { return r.Look().Refused == [control.Refused]string{"a.example"} })
 }

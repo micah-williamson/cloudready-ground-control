@@ -215,6 +215,10 @@ func (t *tray) press(p menu.Press) {
 		}
 	case menu.AskAgain:
 		t.c.AskAgain(p.Start)
+	case menu.OpenPage:
+		t.c.OpenPage(p.Start)
+	case menu.AddSite: // a failure is in the log
+		t.c.AddWebsite(p.Site)
 	case menu.Set: // a failure is in the log, and the menu goes on showing what counts
 		t.c.Change("--"+p.Flag+" "+p.Value+", in the menu", func(s *settings.Settings) error { return menu.Change(s, p) })
 	case menu.StopAll:

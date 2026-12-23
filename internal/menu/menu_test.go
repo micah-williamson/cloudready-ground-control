@@ -282,7 +282,9 @@ func TestAlwaysTheSameEntries(t *testing.T) {
 	full := state()
 	for i := range Chats {
 		full.Agents = append(full.Agents, runs(fmt.Sprint(i), true))
+		full.Agents[i].Page = i%2 == 0
 	}
+	full.Refused = [control.Refused]string{2: "a.example"}
 	out := state()
 	out.Link.State, out.Sandbox, out.Broken, out.Ending = link.LoggedOut, protocol.SandboxNone, "broken", true
 	for _, s := range []control.State{full, out} {
@@ -290,7 +292,7 @@ func TestAlwaysTheSameEntries(t *testing.T) {
 			t.Error("the menu has other entries")
 		}
 	}
-	if !strings.HasPrefix(text(Of(full)), "(50 agents, 50 working)\n0 (working)\n") {
+	if !strings.HasPrefix(text(Of(full)), "(50 agents, 50 working)\n0 (working)\n   Open page\n1 (working)\n2 (working)\n") {
 		t.Error(top(full))
 	}
 }
@@ -311,5 +313,24 @@ func TestSteady(t *testing.T) {
 		if got := Steady(at(c.before), at(c.now)); got.State != c.want {
 			t.Errorf("%+v: %s", c, got.State)
 		}
+	}
+}
+
+func TestPageAndRefusedWebsites(t *testing.T) {
+	one := runs("Shop", false)
+	one.Page = true
+	s := state(one, runs("Other", false))
+	long := "a-long-name-that-starts-like-another-one.github.com.evil.example"
+	s.Refused = [control.Refused]string{1: "a.example", 3: long}
+	menu := Of(s)
+	if got := find(t, menu, "   Open page").Press; got != (Press{Do: OpenPage, Start: "start_Shop"}) {
+		t.Errorf("%+v", got)
+	}
+	same(t, text(find(t, menu, "Refused websites").Items), "(Press one to add it to the list)\nAdd a.example\nAdd "+long)
+	if got := find(t, menu, "Add "+long).Press; got != (Press{Do: AddSite, Site: long}) {
+		t.Errorf("%+v", got)
+	}
+	if strings.Contains(text(Of(state(one))), "Refused") {
+		t.Error("there is nothing refused")
 	}
 }

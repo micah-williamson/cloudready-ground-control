@@ -13,6 +13,9 @@ const name = "Ground Control"
 // Desktop is the one of the person who is logged in to this computer.
 type Desktop struct{}
 
+// Screen gives the variables with which a program finds the screen, or nil when there is none.
+func Screen() []string { return screen() }
+
 // Missing says why there is no icon. It is empty when there is one.
 func (Desktop) Missing() string { return missing() }
 

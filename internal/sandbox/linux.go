@@ -186,7 +186,7 @@ func (b *box) build() (err error) {
 			continue
 		}
 		file := filepath.Join(b.Dir, filepath.Base(w.at))
-		l, err := listen(file)
+		l, err := Listen(file)
 		if err != nil {
 			return err
 		}
@@ -200,6 +200,11 @@ func (b *box) build() (err error) {
 			back = append(back, mount{"--ro-bind", w.at, w.at})
 		}
 	}
+	doorOut, doorIn, err := b.openDoor()
+	if err != nil {
+		return err
+	}
+	ways, back = append(ways, doorOut...), append(back, doorIn...)
 	outer := slices.Concat(system, []mount{{"--tmpfs", "", b.Home}, {"--bind", b.Dir + "/tmp", "/tmp"}}, bind("--bind", b.Dir),
 		bind("--ro-bind", b.Dir+"/box.json"), []mount{{"--ro-bind", b.Dir + "/box.json", boxFile}},
 		shared, once, bind("--bind", c.Agent...), bind("--ro-bind", c.AgentRead...), standing, ways)
@@ -247,11 +252,8 @@ func (b *box) build() (err error) {
 	if b.Unreachable, err = addresses(); err != nil {
 		return err
 	}
-	if !b.Net && c.Ports > 0 {
-		if b.ports, err = takePorts(c.Ports); err != nil {
-			return err
-		}
-		b.env = append(b.env, fmt.Sprintf("GROUND_CONTROL_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
+	if err := b.givePorts(); err != nil {
+		return err
 	}
 	run := fmt.Sprintf("/run/user/%d", os.Getuid())
 	b.Closed = append(b.Closed, run, "/run/dbus", "/run/systemd/private", "/run/systemd/journal", "/run/docker.sock", "/run/podman", "/run/WSL", "/tmp/.X11-unix", "/mnt", "/media", "/root")
@@ -272,8 +274,8 @@ const (
 	wayPort     = 48123
 )
 
-// listen makes a socket, also where its full path is too long for one.
-func listen(file string) (net.Listener, error) {
+// Listen makes a socket, also where its full path is too long for one.
+func Listen(file string) (net.Listener, error) {
 	folder, err := os.Open(filepath.Dir(file))
 	if err != nil {
 		return nil, err
@@ -424,7 +426,7 @@ func addresses() (list []string, err error) {
 
 func (b *box) Agent(argv ...string) *exec.Cmd {
 	ports := "none"
-	if len(b.ports) > 0 {
+	if len(b.ports) > 0 && !b.Net {
 		// Never "auto": that opens each port of the agent to the whole local network
 		ports = fmt.Sprintf("127.0.0.1/%d-%d", b.ports[0], b.ports[len(b.ports)-1])
 	}
@@ -687,6 +689,11 @@ func insideHold() error {
 	signal.Notify(child, syscall.SIGCHLD)
 	if exists(commandsWay) {
 		if err := pass(commandsWay); err != nil {
+			return err
+		}
+	}
+	if exists(doorWay) {
+		if err := holdDoor(); err != nil {
 			return err
 		}
 	}

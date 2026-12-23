@@ -35,6 +35,11 @@ func TestMain(m *testing.M) {
 	if tools := os.Getenv("GROUND_CONTROL_TEST_TOOLS"); tools != "" {
 		os.Setenv("PATH", tools+":"+os.Getenv("PATH"))
 	}
+	if fake.InWorld() { // see TestAnAgentShowsAPage
+		dir := os.Getenv("GROUND_CONTROL_TEST_BUILT")
+		self, pretend = filepath.Join(dir, "self"), filepath.Join(dir, "claude")
+		os.Exit(fake.Live(m.Run))
+	}
 	dir, err := os.MkdirTemp("", "gc-claude-")
 	if err != nil {
 		panic(err)
@@ -70,10 +75,18 @@ type host struct {
 	back     chan struct{}
 	answers  chan bool
 	withdrew int
+	page     func() error
+	refused  []string
 }
 
-func (h *host) Running()        { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
-func (h *host) Working(is bool) { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
+func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
+func (h *host) Working(is bool)        { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
+func (h *host) Page(open func() error) { h.mu.Lock(); defer h.mu.Unlock(); h.page = open }
+func (h *host) Refused(name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.refused = append(h.refused, name)
+}
 func (h *host) Log(f string, v ...any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -673,7 +686,7 @@ func TestInstructionsAboutLogins(t *testing.T) {
 	} {
 		job := agents.Job{Folders: []string{t.TempDir()}, Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
 		job.Settings.Permissions.Deploy = c.is
-		got := instructions(job, noPorts{})
+		got := instructions(job, noPorts{}, false)
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}

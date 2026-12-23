@@ -37,6 +37,8 @@ type Config struct {
 	Exact []string
 	// Refused hears of each website that was refused, once. It must not block.
 	Refused func(Refusal)
+	// Say is what the program that asked gets to read, in place of Refusal.ForAgent.
+	Say func(Refusal) string
 }
 
 // Why something was refused.
@@ -259,7 +261,11 @@ func (f *Filter) ask(ctx context.Context, name string) bool {
 
 func (f *Filter) refuse(w http.ResponseWriter, r Refusal) {
 	if w != nil {
-		http.Error(w, r.ForAgent(), http.StatusForbidden)
+		text := r.ForAgent()
+		if f.config.Say != nil {
+			text = f.config.Say(r)
+		}
+		http.Error(w, text, http.StatusForbidden)
 	}
 	f.told.mu.Lock()
 	n := len(f.told.seen)

@@ -15,7 +15,8 @@ Runs an agent and its commands with access to the folders of one product.
 - `Start` verifies the sandbox and returns an error if it doesn't hold.
 - `Box.Prefix()` is the shell prefix that runs a command inside the sandbox.
 - `Config.Open` makes paths and variables available to all commands. `Config.Once` makes them available to one approved command.
-- `GROUND_CONTROL_PORTS` contains the ports that are reachable from the computer. On Windows they are at `127.0.0.2`, see `Limits.Address`.
+- `GROUND_CONTROL_PORTS` contains the ports for servers that the person should see. `Box.Dial` connects to them, and [browser](../browser/README.md) shows them in a window.
+- On Linux, these ports are only open on the computer with `Allow`. On Windows they are at `127.0.0.2`, see `Limits.Address`.
 
 ## Network
 

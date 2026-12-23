@@ -46,6 +46,7 @@ type box struct {
 	links   map[string][]string // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
 	ways    []net.Listener
+	door    *door // to its servers, where its ports aren't open on this computer
 	pasta   string
 	bash    string
 	mu      sync.Mutex
@@ -279,6 +280,9 @@ func (b *box) Close() error {
 	}
 	for _, l := range b.ways {
 		l.Close()
+	}
+	if b.door != nil {
+		b.door.Close()
 	}
 	freePorts(b.ports)
 	b.ports = nil

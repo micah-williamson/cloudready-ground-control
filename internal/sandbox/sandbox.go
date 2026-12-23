@@ -17,6 +17,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os/exec"
@@ -46,7 +47,7 @@ type Config struct {
 	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New
 	Folders []string // The folders of the product. The first is where the agent starts
 	Internet
-	Ports int // On Linux with Allow, and on Windows: how many ports of the agent open on this computer. See Box.Ports
+	Ports int // How many ports the agent gets for pages that the person looks at. On Linux with Allow, and on Windows, they are open on this computer. See Box.Ports
 	// Local is a port of this computer that the agent and its commands reach, with Allow on Linux. Only for a CloudReady of the person's own. Nothing else
 	// on this computer is open to them.
 	Local int
@@ -93,8 +94,11 @@ type Box interface {
 	Once(command string) (string, error)
 	// Commands counts what went into the box of the commands. If an agent ran one and this didn't grow, it went past it: stop it.
 	Commands() int
-	// Ports are open on this computer too, for pages that the person looks at. None where there is no way to show them.
+	// Ports are those of the agent, for pages that the person looks at. No other agent has them. With Allow they are open on 127.0.0.1 of this
+	// computer. Otherwise only Dial reaches them, except on a Mac, where ports can't be closed.
 	Ports() []int
+	// Dial connects to one of Ports, and to nothing else.
+	Dial(ctx context.Context, port int) (net.Conn, error)
 	// Appeared lists files that run something outside of the sandbox and were not there at New. The person should hear about them.
 	Appeared() []string
 	Limits() Limits

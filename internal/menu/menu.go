@@ -30,6 +30,8 @@ type Do string
 const (
 	Nothing  Do = ""
 	OpenChat Do = "open-chat"
+	OpenPage Do = "open-page"
+	AddSite  Do = "add-site"
 	AskAgain Do = "ask-again"
 	Set      Do = "set"
 	StopAll  Do = "stop-all"
@@ -42,7 +44,8 @@ const (
 type Press struct {
 	Do    Do
 	Chat  string // for OpenChat
-	Start string // for AskAgain
+	Start string // for AskAgain and OpenPage
+	Site  string // for AddSite
 	// For Set: the flag of a permission, or "sandbox".
 	Flag, Value string
 }
@@ -60,14 +63,15 @@ func Of(s control.State) []Item {
 	menu := []Item{{Text: Head(s), Gray: true}, trouble(s), {Text: "Log in", Gray: s.Ending, Hidden: !off, Press: Press{Do: LogIn}}}
 	for i := range Chats {
 		if i < len(s.Agents) {
-			menu = append(menu, chat(s.Agents[i]))
+			menu = append(menu, chat(s.Agents[i]), page(s.Agents[i], s.Ending))
 		} else {
-			menu = append(menu, Item{Hidden: true})
+			menu = append(menu, Item{Hidden: true}, Item{Hidden: true})
 		}
 	}
 	return append(menu,
 		Item{Line: true},
 		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
+		refused(s),
 		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
 		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
 		Item{Text: "Quit Ground Control", Gray: s.Ending, Press: Press{Do: Quit}},
@@ -148,6 +152,21 @@ func chat(a control.Agent) Item {
 		state = "working"
 	}
 	return Item{Text: fmt.Sprintf("%s (%s)", short(name), state), Press: press}
+}
+
+// page is under the chat that it belongs to.
+func page(a control.Agent, ending bool) Item {
+	return Item{Text: "   Open page", Gray: ending, Hidden: !a.Page, Press: Press{Do: OpenPage, Start: a.Start}}
+}
+
+// refused has the websites that agents couldn't open. A name is always there in full: the start of one says nothing about whose it is.
+func refused(s control.State) Item {
+	menu := Item{Text: "Refused websites", Gray: s.Broken != "" || s.Ending, Hidden: true, Items: []Item{{Text: "Press one to add it to the list", Gray: true}}}
+	for _, name := range s.Refused {
+		menu.Hidden = menu.Hidden && name == ""
+		menu.Items = append(menu.Items, Item{Text: "Add " + name, Hidden: name == "", Press: Press{Do: AddSite, Site: name}})
+	}
+	return menu
 }
 
 func short(name string) string {

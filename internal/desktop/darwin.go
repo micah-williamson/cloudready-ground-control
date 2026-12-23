@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -31,3 +32,5 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 func open(address string, _ func(string, ...any)) error {
 	return exec.Command("/usr/bin/open", address).Run()
 }
+
+func screen() []string { return os.Environ() }

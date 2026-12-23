@@ -124,11 +124,8 @@ func (b *box) build() error {
 			return err
 		}
 	}
-	if c.Ports > 0 && c.Internet == Allow {
-		if b.ports, err = takePorts(c.Ports); err != nil {
-			return err
-		}
-		b.env = append(b.env, fmt.Sprintf("GROUND_CONTROL_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
+	if err := b.givePorts(); err != nil {
+		return err
 	}
 	b.Closed = append(b.Closed, filepath.Join(b.Home, "Library/Keychains"), "/private/var/run/docker.sock")
 	opened := slices.Concat(once.read, once.write)

@@ -4,6 +4,7 @@
 //	session.go    talks to it while it runs, and keeps it in its chat
 //	decide.go     answers what it wants to do
 //	tools.go      the tools that it gets from Ground Control, for pushing and pull requests
+//	page.go       one more, which shows a page to the person
 //	settings.go   its settings, arguments and instructions
 //	find.go       where it is, and whether it can start
 //
@@ -39,9 +40,11 @@ import (
 // ports is how many ports of an agent the person can open.
 const ports = 10
 
-// Runner is an agents.Runner. main has to call sandbox.Hook and hold.Hook first.
+// Runner is an agents.Runner. main has to call sandbox.Hook, browser.Hook and hold.Hook first.
 type Runner struct {
 	Store settings.Store
+	// Screen gives the variables with which a program finds the screen, for the window with a page. Without it there is no such window.
+	Screen func() []string
 	// The rest is for tests. Self is this program, More are further arguments for Claude Code, and Pauses are those before it is told to listen again.
 	Self   string
 	More   []string
@@ -78,9 +81,10 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if names := remotes.WithLogin(); len(names) > 0 {
 		host.Log("There is a login in the address of a remote (%s). Commands of the agent can use it, also to push to main", strings.Join(names, ", "))
 	}
+	page := r.newPage(job, host, work)
 	resume := ""
 	for again := false; ; again = true {
-		s := &session{runner: r, job: job, host: host, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
+		s := &session{runner: r, job: job, host: host, page: page, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
 			tools: map[string]*use{}}
 		err := s.run(ctx, work)
 		if ctx.Err() != nil {
@@ -145,11 +149,18 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 			return nil, noBox(err)
 		}
 		closing = append(closing, func() { s.box.Close() })
+		if s.page != nil && len(s.box.Ports()) > 0 {
+			s.page.attach(s.box)
+			closing = append([]func(){s.page.detach}, closing...)
+		} else {
+			s.page = nil
+		}
 		s.shared, s.seen = filepath.Join(dir, "tmp"), filepath.Join(dir, "tmp")
 		if runtime.GOOS == "linux" {
 			s.seen = "/tmp" // so it is called in there
 		}
 	} else {
+		s.page = nil
 		s.shared, s.seen = filepath.Join(work, "shared"), filepath.Join(work, "shared")
 		for _, d := range []string{dir, s.shared} {
 			if err := os.MkdirAll(d, 0o700); err != nil {
@@ -158,7 +169,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	args, err := arguments(s.job, dir, instructions(s.job, s.box), s.resume)
+	args, err := arguments(s.job, dir, instructions(s.job, s.box, s.page != nil), s.resume)
 	if err != nil {
 		return nil, err
 	}

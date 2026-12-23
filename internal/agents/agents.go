@@ -56,6 +56,10 @@ type Host interface {
 	// Reconnected is closed the next time that the connection with CloudReady is back. An agent can have lost its chat then. Get it before you
 	// need it, and again after each time.
 	Reconnected() <-chan struct{}
+	// Page says that there is a page of the agent that the person can open from the menu, and how. With nil there is none any more.
+	Page(open func() error)
+	// Refused tells of a website that isn't on the list of the person, so that they can add it. An agent chooses these names.
+	Refused(website string)
 	// Log writes a line in the log on this computer.
 	Log(format string, values ...any)
 }

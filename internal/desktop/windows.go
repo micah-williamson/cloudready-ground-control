@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -140,3 +141,5 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	}
 	return ask.None, nil
 }
+
+func screen() []string { return os.Environ() }

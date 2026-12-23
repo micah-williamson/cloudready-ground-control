@@ -27,6 +27,7 @@ type session struct {
 	runner  *Runner
 	job     agents.Job
 	host    agents.Host
+	page    *page // nil when it can't show one
 	remotes *remote.Remotes
 	program string
 	resume  string
@@ -420,6 +421,9 @@ func (s *session) refused(r filter.Refusal) {
 	go func() {
 		s.host.Log("Refused for the agent: %s", r)
 		if s.job.Settings.Permissions.Internet == protocol.Listed { // with Never, it knows that there is none
+			if r.Why == filter.NotListed {
+				s.host.Refused(r.Name)
+			}
 			s.say(r.ForAgent() + " Tell the person in the chat, if it matters for what they want.")
 		}
 	}()
@@ -508,6 +512,9 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 			}
 			if u.name == listen && m.Parent == "" {
 				s.busy(true)
+				if s.page != nil && !b.IsError {
+					s.page.heard(b.Content)
+				}
 				heard = heard || !b.IsError && (time.Since(u.begun) > real || strings.Contains(string(b.Content), "<message"))
 			}
 			if u.name == "Bash" && u.before >= 0 && !b.IsError {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
 	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
 	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
 	"github.com/micah-williamson/cloudready-ground-control/internal/link"
 	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
@@ -53,6 +54,7 @@ type Control struct {
 	again    chan struct{}      // not nil while someone logs in: "Log in" was pressed once more
 	notice   string
 	status   link.Status
+	refused  [Refused]refusal
 	ending   bool
 	back     chan struct{} // closes when the connection is back
 	changed  chan struct{} // closes when anything changes that people see
@@ -250,6 +252,9 @@ type State struct {
 	// Sandbox is SandboxNone on a system that has none.
 	Sandbox protocol.Sandbox `json:"sandbox"`
 	Agents  []Agent          `json:"agents"`
+	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
+	// what is under the mouse must not become another name. An empty one is a free place.
+	Refused [Refused]string `json:"refused"`
 	// Notice is about logging in or out, such as the code. It is for the menu while nobody is logged in.
 	Notice string `json:"notice"`
 	// Ending says that Ground Control stops its agents and then ends.
@@ -269,6 +274,8 @@ type Agent struct {
 	Working bool `json:"working"`
 	// Asks is how many requests wait for the person in the chat.
 	Asks int `json:"asks"`
+	// Page says that OpenPage has something to show.
+	Page bool `json:"page"`
 	// Permissions that it started with. They can be others than those of now.
 	Permissions protocol.Permissions `json:"permissions"`
 	// Earlier says that it started with other settings than those of now, and keeps them.
@@ -282,10 +289,15 @@ func (c *Control) Look() State {
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
 	}
+	for i, r := range c.refused {
+		if r.by != nil && !filter.On(c.settings.Websites, r.name) {
+			s.Refused[i] = r.name
+		}
+	}
 	for _, a := range c.live {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.folders[0]), State: a.state, Since: a.since,
-			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running,
+			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
 			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings, a.product.ID),
 		})
 	}
@@ -354,6 +366,33 @@ func (c *Control) Change(what string, change func(*settings.Settings) error) err
 	c.log("Changed the settings: %s", what)
 	c.Reload()
 	return nil
+}
+
+// OpenPage shows the page of an agent, also when the person closed it before.
+func (c *Control) OpenPage(start string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.find(start)
+	if a == nil || a.page == nil {
+		return
+	}
+	open, chat := a.page, a.chat
+	c.working.Go(func() { // it can take a while
+		if err := open(); err != nil {
+			c.log("The page of chat %s couldn't be opened: %v", chat, err)
+		}
+	})
+}
+
+// AddWebsite puts one of State.Refused on the list. It counts at once, also for agents that run.
+func (c *Control) AddWebsite(name string) error {
+	if shown := c.Look().Refused; name == "" || !slices.Contains(shown[:], name) {
+		return fmt.Errorf("%q wasn't refused", name)
+	}
+	return c.Change("the website "+name+" was added, in the menu", func(s *settings.Settings) error {
+		_, err := s.AddWebsite(name)
+		return err
+	})
 }
 
 // StopAgent stops one.
@@ -479,9 +518,21 @@ type agent struct {
 	decided           chan bool
 	again             chan struct{} // the question should come up once more
 	working           bool
+	page              func() error // shows its page, when it has one
 	ctx               context.Context
 	stop              context.CancelFunc
 	gone              chan struct{}
+}
+
+// Refused is how many websites are kept that were refused.
+const Refused = 8
+
+// longestWebsite is how long one of them can be. It is never cut, because the start of a name says nothing about whose it is.
+const longestWebsite = 60
+
+type refusal struct {
+	name string
+	by   *agent
 }
 
 // request is something that the person has to decide in the chat.
@@ -623,6 +674,11 @@ func (c *Control) run(a *agent) {
 	}
 	a.asks = nil
 	c.live = slices.DeleteFunc(c.live, func(one *agent) bool { return one == a })
+	for i, r := range c.refused {
+		if r.by == a {
+			c.refused[i] = refusal{}
+		}
+	}
 	last := protocol.AgentState{Start: a.start, State: state, Reason: reason}
 	c.saved(c.starts.set(last))
 	message := protocol.Agent(last)
@@ -816,6 +872,39 @@ func (h host) Working(working bool) {
 		h.a.working = working
 		h.c.tell()
 	}
+}
+
+func (h host) Page(open func() error) {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	before := h.a.page != nil
+	h.a.page = open
+	if before != (open != nil) {
+		h.c.tell()
+	}
+}
+
+// Refused takes a free place. When there is none, the name is only in the log, and "ground-control websites --add" adds it.
+func (h host) Refused(website string) {
+	if entry, err := filter.Entry(website); err != nil || entry != website || strings.Contains(website, "*") || len(website) > longestWebsite {
+		return
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	free := -1
+	for i, r := range h.c.refused {
+		if r.name == website {
+			return
+		}
+		if free < 0 && (r.by == nil || filter.On(h.c.settings.Websites, r.name)) {
+			free = i
+		}
+	}
+	if free < 0 || h.a.ctx.Err() != nil {
+		return
+	}
+	h.c.refused[free] = refusal{website, h.a}
+	h.c.tell()
 }
 
 func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error) {

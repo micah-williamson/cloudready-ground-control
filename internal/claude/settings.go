@@ -156,7 +156,7 @@ func arguments(job agents.Job, dir, text, resume string) ([]string, error) {
 }
 
 // instructions are what the agent has to know about where it is.
-func instructions(job agents.Job, box sandbox.Box) string {
+func instructions(job agents.Job, box sandbox.Box, page bool) string {
 	var b strings.Builder
 	say := func(format string, values ...any) { fmt.Fprintf(&b, format+"\n", values...) }
 	p := job.Settings.Permissions
@@ -167,7 +167,9 @@ func instructions(job agents.Job, box sandbox.Box) string {
 		say("- You and your commands are in a sandbox. Other folders, the home folder and logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
 		say("- `git config` and `git push -u` can't work here, because the settings of git are closed for changes.")
 		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
-		if ports := box.Ports(); len(ports) > 0 {
+		if ports := box.Ports(); page {
+			say("- When you made something that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)
+		} else if len(ports) > 0 && job.Settings.Permissions.Internet == protocol.Allow {
 			say("- For a page that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS). They open it as http://127.0.0.1:%d, on this computer only.", ports[0], ports[len(ports)-1], ports[0])
 		}
 	}
@@ -199,7 +201,7 @@ func instructions(job agents.Job, box sandbox.Box) string {
 	case !internet(job):
 		say("- Use the internet: no")
 	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed:
-		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it with \"ground-control websites --add\", and it counts at once.")
+		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the menu of Ground Control, or with \"ground-control websites --add\", and it counts at once.")
 	}
 	say("\nThe person chose this, and it can only be changed in Ground Control on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
 	if text := project(job.Folders); text != "" {

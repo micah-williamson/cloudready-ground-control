@@ -382,9 +382,7 @@ func TestInternet(t *testing.T) {
 	if _, ok := b.do("agent", strings.ReplaceAll(site, " ", "|")); !ok {
 		t.Error("the agent itself has no internet")
 	}
-	if len(b.box.Ports()) != 0 {
-		t.Error("ports are open:", b.box.Ports())
-	}
+	onlyByDial(t, b, a.box.Ports()[0])
 	b.works(fmt.Sprintf("python3 -m http.server %d >/dev/null 2>&1 &", port))
 	b.works(fmt.Sprintf("curl -sS -m 30 --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:%d/code", port)) // with musl, Python first waits for a name server
 	if got := get(fmt.Sprintf("http://127.0.0.1:%d/code", port)); got != "" {
@@ -623,6 +621,9 @@ func TestNothingIsLeft(t *testing.T) {
 // Someone tells the agent to open the person's own browser, or any program outside of the box, with an address that has data in it.
 // With the real home folder and the real desktop: a server on this computer counts what arrives.
 func TestNoProgramOutside(t *testing.T) {
+	if os.Getenv("CI") == "" && os.Getenv("GROUND_CONTROL_TEST_DESKTOP") == "" {
+		t.Skip("with a sandbox that doesn't work, this opens programs on your screen. GROUND_CONTROL_TEST_DESKTOP=1 runs it")
+	}
 	needs(t)
 	real, err := exec.Command("sh", "-c", `getent passwd "$(id -u)" | cut -d: -f6`).Output()
 	if err != nil {
