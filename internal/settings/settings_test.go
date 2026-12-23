@@ -22,8 +22,8 @@ func store(t *testing.T) Store {
 
 func TestDefaultsAreThoseOfTheSpec(t *testing.T) {
 	want := protocol.Permissions{NewChat: "allow", Edit: "allow", Commands: "allow", Internet: "allow", Commit: "allow", PullRequest: "allow",
-		PushMain: "never", Deploy: "never"}
-	if s := Defaults(); s.Permissions != want || s.Sandbox != protocol.SandboxOn || s.MostAgents != 6 || s.BrowserLocalhost != OwnPorts || s.BrowserInternet != protocol.Never {
+		PushMain: "ask", Deploy: "ask"}
+	if s := Defaults(); s.Permissions != want || s.Sandbox != protocol.SandboxOn || s.MostAgents != 6 || s.BrowserLocalhost != OwnPorts || s.BrowserInternet != protocol.Ask {
 		t.Errorf("%+v", s)
 	}
 }
@@ -107,7 +107,7 @@ func TestBrokenSettingsNeverBecomeTheDefaults(t *testing.T) {
 	}
 	// What an older version didn't know gets its default.
 	private.Write(s.File(), []byte(`{"version":1,"permissions":{"commands":"never"}}`))
-	if found, err := s.Load(); err != nil || found.Permissions.Commands != protocol.Never || found.Permissions.PushMain != protocol.Never {
+	if found, err := s.Load(); err != nil || found.Permissions.Commands != protocol.Never || found.Permissions.PushMain != protocol.Ask {
 		t.Errorf("%+v, %v", found.Permissions, err)
 	}
 }

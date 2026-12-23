@@ -54,8 +54,8 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Run commands | Allow |
 | Create branches and commits | Allow |
 | Push branches and create pull requests | Allow |
-| Push to main or master, and merge | Never |
-| Deploy | Never |
+| Push to main or master, and merge | Ask |
+| Deploy | Ask |
 
 - **Ask** shows the exact command in the chat. An answer counts once.
 - **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Ground Control pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
@@ -69,8 +69,8 @@ The sandbox is on by default.
 | Setting | Options | Default |
 | --- | --- | --- |
 | Agent's internet | Allow, Only these websites, Never | Allow |
-| Browser, localhost | Never, Its own ports, All | Its own ports |
-| Browser, public internet | Never, Ask, Allow | Never |
+| Browser, localhost | Never, Restricted ports, Allow all | Restricted ports |
+| Browser, public internet | Never, Ask, Allow | Ask |
 
 It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https://passt.top) on Linux, Seatbelt on macOS, and the process sandbox of Windows 11. Older versions of Windows and Windows Server have no sandbox, and agents run without one there.
 
@@ -79,7 +79,8 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 An agent can show you a page of a server that it started. Ground Control opens it in a browser window with an empty profile and a sandbox of its own. The two browser settings above decide what the page can reach. An agent can't change them, and can only choose which of its ports to show.
 
 - The window opens by itself. After you close it, it stays closed until you write in the chat again or choose "Open page" in the menu.
-- By default, the page can't reach the internet, other local servers or your other programs.
+- **Restricted ports** are those of the servers that the agent started. By default, the page can't reach other local servers or your other programs.
+- With **Ask**, the page can only reach a website on the internet after you allow it.
 - The profile is deleted when the window closes.
 
 The guarded browser is available on Linux. The version for macOS is experimental and never reaches the public internet.

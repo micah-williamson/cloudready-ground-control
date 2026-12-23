@@ -622,13 +622,13 @@ func TestWhatTheMenuNeeds(t *testing.T) {
 	if !r.Look().Agents[0].Working {
 		t.Error("it doesn't work")
 	}
-	if err := r.Change("a test", func(s *settings.Settings) error { s.BrowserInternet = protocol.Ask; return nil }); err != nil {
+	if err := r.Change("a test", func(s *settings.Settings) error { s.BrowserInternet = protocol.Never; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if s := r.Look(); s.Settings.BrowserInternet != protocol.Ask || !s.Agents[0].Earlier || !strings.Contains(r.log(), "Changed the settings: a test") {
+	if s := r.Look(); s.Settings.BrowserInternet != protocol.Never || !s.Agents[0].Earlier || !strings.Contains(r.log(), "Changed the settings: a test") {
 		t.Errorf("%+v", s)
 	}
-	if saved, err := r.store.Load(); err != nil || saved.BrowserInternet != protocol.Ask {
+	if saved, err := r.store.Load(); err != nil || saved.BrowserInternet != protocol.Never {
 		t.Errorf("%+v, %v", saved, err)
 	}
 	if r.Change("nothing", func(s *settings.Settings) error { return s.SetSandbox("maybe") }) == nil {

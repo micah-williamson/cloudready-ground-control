@@ -105,14 +105,14 @@ Permissions
     * Allow
     Ask
     Never
-  Push to main or master, and merge: Never
+  Push to main or master, and merge: Ask
     Allow
-    Ask
-    * Never
-  Deploy: Never
+    * Ask
+    Never
+  Deploy: Ask
     Allow
-    Ask
-    * Never
+    * Ask
+    Never
   ---
   (Sandbox)
   Sandbox: On
@@ -122,14 +122,14 @@ Permissions
     * Allow
     Only these websites
     Never
-  Browser, localhost: Its own ports
+  Browser, localhost: Restricted ports
     Never
-    * Its own ports
-    All (dangerous)
-  Browser, public internet: Never
-    * Never
-    Ask
-    Allow (dangerous)
+    * Restricted ports
+    Allow all
+  Browser, public internet: Ask
+    Never
+    * Ask
+    Allow
   ---
   (Changes count for agents that start from now on)
 Stop all agents
@@ -188,7 +188,7 @@ func TestPress(t *testing.T) {
 		"Stop all agents":         {Do: StopAll},
 		"Quit Ground Control":     {Do: Quit},
 		"Log out sam@example.com": {Do: LogOut},
-		"Its own ports":           {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
+		"Restricted ports":        {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
 		"Off":                     {Do: Set, Flag: "sandbox", Value: "off"},
 	} {
 		if got := find(t, menu, text).Press; got != want {
@@ -225,12 +225,12 @@ func TestSandboxOff(t *testing.T) {
 		if got := find(t, menu, line).Gray; got != (sandbox == protocol.SandboxNone) {
 			t.Errorf("%s: gray is %v", line, got)
 		}
-		for _, off := range []string{"Agent’s internet: Allow", "Browser, localhost: Its own ports", "Browser, public internet: Never"} {
+		for _, off := range []string{"Agent’s internet: Allow", "Browser, localhost: Restricted ports", "Browser, public internet: Ask"} {
 			if !find(t, menu, off).Gray {
 				t.Errorf("%s: %s can be changed", line, off)
 			}
 		}
-		if find(t, menu, "Deploy: Never").Gray {
+		if find(t, menu, "Deploy: Ask").Gray {
 			t.Error("deploying can't be changed")
 		}
 	}

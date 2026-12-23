@@ -160,7 +160,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "ground-control approve", "Blog: ", "Never", "Its own ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "ground-control approve", "Blog: ", "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
@@ -347,7 +347,7 @@ func TestLoggedInAgain(t *testing.T) {
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	if hello := r.server.Connected(2); len(hello.Products[0].Folders) != 2 || hello.Permissions.Deploy != protocol.Never {
+	if hello := r.server.Connected(2); len(hello.Products[0].Folders) != 2 || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	// Another account doesn't get them.

@@ -159,6 +159,7 @@ func TestBrokenLogins(t *testing.T) {
 
 func TestNeedsLogins(t *testing.T) {
 	s := Defaults()
+	s.Permissions.Deploy = protocol.Never
 	if s.NeedsLogins() {
 		t.Error("with Never")
 	}

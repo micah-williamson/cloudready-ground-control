@@ -307,10 +307,10 @@ func TestTray(t *testing.T) {
 		}
 	}
 	see("No agents")
-	see("Permissions > Deploy: Never > *Never")
-	press("Permissions > Deploy: Never > Ask")
 	see("Permissions > Deploy: Ask > *Ask")
-	if saved, err := store.Load(); err != nil || saved.Permissions.Deploy != protocol.Ask {
+	press("Permissions > Deploy: Ask > Never")
+	see("Permissions > Deploy: Never > *Never")
+	if saved, err := store.Load(); err != nil || saved.Permissions.Deploy != protocol.Never {
 		t.Errorf("%+v, %v", saved, err)
 	}
 	server.Connected(2)

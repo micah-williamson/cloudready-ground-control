@@ -537,6 +537,7 @@ func TestTheSettingsOfClaudeCode(t *testing.T) {
 func TestPermissions(t *testing.T) {
 	both(t, func(t *testing.T, boxed bool) {
 		r := computer(t, boxed)
+		r.job.Settings.Permissions.Deploy = protocol.Never
 		r.start()
 		command := func(c string) string {
 			t.Helper()
@@ -583,7 +584,7 @@ func TestPermissions(t *testing.T) {
 		refused(r.may("RemoteTrigger", map[string]any{}), "don't have")
 		refused(r.may("mcp__gmail__send", map[string]any{}), "don't have")
 		if q := r.questions(); len(q) != 0 {
-			t.Error("with the usual permissions, somebody was asked:", q)
+			t.Error("somebody was asked:", q)
 		}
 	})
 }
@@ -980,6 +981,7 @@ func TestPushes(t *testing.T) {
 		h := hub.New(t)
 		os.Remove(r.folder + "/README.md")
 		h.Project(r.folder)
+		r.job.Settings.Permissions.PushMain = protocol.Never
 		r.start()
 		if text, ok := r.tool("push", map[string]any{"branch": "main"}); ok || h.Has() != "main:first" {
 			t.Error("main was pushed", text)

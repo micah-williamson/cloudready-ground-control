@@ -76,8 +76,8 @@ type Choice struct {
 
 var all = []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never}
 
-// Choices are the permissions in the order in which people see them. By default everything that a normal task needs is allowed, and only what goes
-// live is off.
+// Choices are the permissions in the order in which people see them. By default everything that a normal task needs is allowed, and what goes live
+// is asked about.
 var Choices = []Choice{
 	{"new-chat", "Start an agent for a new chat", "Start an agent for a new chat", []protocol.Permission{protocol.Allow, protocol.Ask}, protocol.Allow,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.NewChat }},
@@ -89,9 +89,9 @@ var Choices = []Choice{
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PullRequest }},
 	{"commands", "Run commands, such as tests", "Run commands", all, protocol.Allow,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Commands }},
-	{"push-main", "Push to main or master, and merge", "Push to main or master, and merge", all, protocol.Never,
+	{"push-main", "Push to main or master, and merge", "Push to main or master, and merge", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PushMain }},
-	{"deploy", "Deploy", "Deploy", all, protocol.Never,
+	{"deploy", "Deploy", "Deploy", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Deploy }},
 	// From here on they are part of the sandbox. When that is off, nothing enforces them.
 	{"internet", "Agent's internet, such as for packages and GitHub", "Agent’s internet", []protocol.Permission{protocol.Allow, protocol.Listed, protocol.Never},
@@ -99,7 +99,7 @@ var Choices = []Choice{
 	{"browser-localhost", "Browser that agents can open: localhost", "Browser, localhost", []protocol.Permission{protocol.Never, OwnPorts, AllPorts}, OwnPorts,
 		func(s *Settings) *protocol.Permission { return &s.BrowserLocalhost }},
 	{"browser-internet", "Browser that agents can open: public internet", "Browser, public internet", []protocol.Permission{protocol.Never, protocol.Ask, protocol.Allow},
-		protocol.Never, func(s *Settings) *protocol.Permission { return &s.BrowserInternet }},
+		protocol.Ask, func(s *Settings) *protocol.Permission { return &s.BrowserInternet }},
 }
 
 // InSandbox says that the choice doesn't count when the sandbox is off.
@@ -111,18 +111,15 @@ func (c Choice) InSandbox() bool {
 func (c Choice) Word(value protocol.Permission) string {
 	switch value {
 	case protocol.Allow:
-		if c.Flag == "browser-internet" {
-			return "Allow (dangerous)"
-		}
 		return "Allow"
 	case protocol.Ask:
 		return "Ask"
 	case protocol.Listed:
 		return "Only these websites"
 	case OwnPorts:
-		return "Its own ports"
+		return "Restricted ports"
 	case AllPorts:
-		return "All (dangerous)"
+		return "Allow all"
 	}
 	return "Never"
 }
