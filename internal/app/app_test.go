@@ -397,3 +397,27 @@ func TestWhichProduct(t *testing.T) {
 		}
 	}
 }
+
+// Without a set up computer, without a connection to GitHub and in a build from source, "status" is as before.
+func TestStatusSaysWhenThereIsANewerVersion(t *testing.T) {
+	r := set(t)
+	asked, latest, broken := 0, "0.2.0", error(nil)
+	r.App.Newest = func(context.Context) (string, error) { asked++; return latest, broken }
+	has(t, r.must("status"), "Not set up", "There is a newer version: 0.2.0", "/releases/tag/v0.2.0")
+
+	for _, one := range []struct {
+		latest string
+		broken error
+	}{{"0.1.0", nil}, {"0.0.9", nil}, {"0.2.0", errors.New("no connection")}} {
+		latest, broken = one.latest, one.broken
+		if said := r.must("status"); strings.Contains(said, "newer") {
+			t.Errorf("latest %s, %v: %s", one.latest, one.broken, said)
+		}
+	}
+
+	asked, latest, broken = 0, "0.2.0", nil
+	r.App.Version = "0.1.0-dev"
+	if said := r.must("status"); strings.Contains(said, "newer") || asked != 0 {
+		t.Errorf("a build from source asked %d times: %s", asked, said)
+	}
+}

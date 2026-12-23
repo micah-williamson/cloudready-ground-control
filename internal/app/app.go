@@ -23,6 +23,7 @@ import (
 	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
 	"github.com/micah-williamson/cloudready-ground-control/internal/link"
 	"github.com/micah-williamson/cloudready-ground-control/internal/local"
+	"github.com/micah-williamson/cloudready-ground-control/internal/newest"
 	"github.com/micah-williamson/cloudready-ground-control/internal/private"
 	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
 	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
@@ -47,6 +48,8 @@ type App struct {
 	Times         link.Times
 	// Open shows an address in the browser.
 	Open func(address string) error
+	// Newest gives the version of the latest release. Without it, "status" doesn't look for a newer one.
+	Newest func(context.Context) (string, error)
 	// Problems says what the sandbox needs on this computer and doesn't have. Without it, nothing is checked here.
 	Problems func(context.Context) []sandbox.Problem
 	// PageProblems is the same for the window in which agents show pages.
@@ -606,6 +609,7 @@ func (a App) status(ctx context.Context, arguments []string) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "Ground Control %s\n", a.Version)
+	defer a.sayNewer(a.lookForNewer(ctx))
 	said, err := local.Ask(a.Store.Socket(), local.Look, "", false)
 	if err != nil && !errors.Is(err, local.ErrNotRunning) {
 		return err
@@ -660,6 +664,30 @@ func (a App) status(ctx context.Context, arguments []string) error {
 	fmt.Fprintf(a.Out, "\nSettings: %s\nLog:      %s\n", a.Store.File(), a.Store.Log())
 	a.lacking(ctx, now)
 	return nil
+}
+
+// lookForNewer asks for a newer version while "status" says the rest. What it gives is empty when there is none, or when that can't be seen,
+// such as without a connection.
+func (a App) lookForNewer(ctx context.Context) <-chan string {
+	found := make(chan string, 1)
+	if a.Newest == nil || newest.FromSource(a.Version) {
+		found <- ""
+		return found
+	}
+	go func() {
+		latest, err := a.Newest(ctx)
+		if err != nil || !newest.Newer(latest, a.Version) {
+			latest = ""
+		}
+		found <- latest
+	}()
+	return found
+}
+
+func (a App) sayNewer(found <-chan string) {
+	if latest := <-found; latest != "" {
+		fmt.Fprintf(a.Out, "\nThere is a newer version: %s. Ground Control doesn't update by itself. See %s/tag/v%s\n", latest, newest.Releases, latest)
+	}
 }
 
 func connection(s control.State) string {
