@@ -57,14 +57,18 @@ func look(text string, depth int) (f Found) {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
 			args := words(n.Args)
-			if len(n.Assigns) > 0 && len(args) > 0 { // variables can make a program start another one
+			if len(n.Assigns) > 0 { // variables can make a program start another one, also those that come after it
 				f.Other = true
 			}
 			f.and(call(args, depth))
 		case *syntax.Redirect:
 			f.Other = f.Other || writes(n)
-		case *syntax.FuncDecl, *syntax.CoprocClause:
+		case *syntax.FuncDecl, *syntax.CoprocClause, *syntax.DeclClause:
 			f.Other = true
+		case *syntax.TestClause, *syntax.ArithmCmd, *syntax.ArithmExp, *syntax.LetClause: // bash runs a command in the text of a number: a[$(…)]
+			f.Other = true
+		case *syntax.ParamExp:
+			f.Other = f.Other || n.Index != nil || n.Slice != nil || n.Exp != nil && n.Exp.Op == syntax.OtherParamOps
 		}
 		return true
 	})
@@ -174,6 +178,8 @@ func call(args []string, depth int) (f Found) {
 		return git(rest)
 	case name == "gh":
 		return hub(rest)
+	case (name == "test" || name == "[") && slices.ContainsFunc(rest, func(a string) bool { return a == "-v" || strings.Contains(a, "[") || strings.Contains(a, unknown) }):
+		f.Other = true
 	case name == args[0] && slices.Contains(reads, name): // and not a file of the project with that name
 		return Found{Read: true}
 	default:
@@ -232,6 +238,14 @@ func starting(args []string, any ...string) bool {
 	})
 }
 
+// oddOption finds options of git that write a file or start another program. git also takes the beginning of a name, such as --upload-p.
+func oddOption(a string) bool {
+	name, _, _ := strings.Cut(a, "=")
+	return len(name) > 2 && slices.ContainsFunc([]string{"--output", "--open-files-in-pager", "--ext-diff", "--textconv", "--upload-pack", "--exec"}, func(o string) bool {
+		return strings.HasPrefix(o, name)
+	})
+}
+
 func git(args []string) (f Found) {
 	odd := false // options in front can make git start other programs
 	i := 0
@@ -260,7 +274,7 @@ func git(args []string) (f Found) {
 	case "status", "log", "diff", "show", "blame", "rev-parse", "ls-files", "ls-tree", "describe", "shortlog", "rev-list", "merge-base", "name-rev", "for-each-ref",
 		"grep", "reflog", "count-objects", "fetch", "ls-remote", "version", "help":
 		// These can write a file, or start another program
-		if starting(rest, "--output", "-O", "--open-files", "--ext-diff", "--textconv", "--upload-pack", "--exec", unknown) {
+		if starting(rest, "-O", unknown) || slices.ContainsFunc(rest, oddOption) {
 			f.Other = true
 		} else {
 			f.Read = true
