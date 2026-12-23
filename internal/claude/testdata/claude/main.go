@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -29,11 +30,13 @@ type step struct {
 	Own     string         `json:"own,omitzero"`     // reads a file by itself
 	Reach   string         `json:"reach,omitzero"`   // opens a website by itself
 	Exit    *int           `json:"exit,omitzero"`
+	Deaf    bool           `json:"deaf,omitzero"` // reads no more than one line from now on
 }
 
 var (
 	mu      sync.Mutex
 	waiting = map[string]chan jsontext.Value{}
+	deaf    atomic.Bool
 )
 
 func say(what any) {
@@ -97,6 +100,9 @@ func main() {
 	begun := false
 	go steps()
 	for in.Scan() {
+		for deaf.Load() {
+			time.Sleep(time.Hour)
+		}
 		var m struct {
 			Type      string `json:"type"`
 			RequestID string `json:"request_id"`
@@ -208,6 +214,9 @@ func do(name string, s step) {
 		}
 		data, _ := io.ReadAll(r.Body)
 		done(name, r.Status+" "+string(data))
+	case s.Deaf:
+		deaf.Store(true)
+		done(name, "")
 	case s.Exit != nil:
 		fmt.Fprintln(os.Stderr, "something broke")
 		os.Exit(*s.Exit)

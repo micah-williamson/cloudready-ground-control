@@ -141,6 +141,8 @@ func (s *session) run(ctx context.Context, work string) error {
 		return err
 	}
 	s.outW = outW
+	// When it doesn't read any more, a line for it could wait forever, and with it the end
+	defer context.AfterFunc(ctx, func() { s.in.Close() })()
 	said := &tail{}
 	var cmd *exec.Cmd
 	end, err := s.start(work, &cmd, said)

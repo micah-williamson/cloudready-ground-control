@@ -1147,6 +1147,22 @@ func TestNothingStaysBehind(t *testing.T) {
 	})
 }
 
+// Claude Code can stop to read what it is told, such as when it was suspended.
+func TestItEndsAlsoWhenItDoesNotRead(t *testing.T) {
+	both(t, func(t *testing.T, boxed bool) {
+		r := computer(t, boxed)
+		r.start()
+		r.do(map[string]any{"deaf": true})
+		for range 2 { // it reads one more line
+			r.begin(wants("Read", map[string]any{"file_path": filepath.Join(r.folder, "README.md"), "more": strings.Repeat("x", 1<<20)})) // which is in the answer
+		}
+		r.says(turn(false)) // so that it is told something too
+		time.Sleep(200 * time.Millisecond)
+		r.stop()
+		r.ends()
+	})
+}
+
 func turn(isError bool) map[string]any {
 	return map[string]any{"type": "result", "subtype": "success", "is_error": isError, "result": "x"}
 }
