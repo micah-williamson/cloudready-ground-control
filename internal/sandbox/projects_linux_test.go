@@ -166,7 +166,7 @@ func TestFileReplacedFromOutside(t *testing.T) {
 	}
 	a.works("sleep 2.5")
 	data, _ := os.ReadFile(dev + "/race.log")
-	t.Logf("replaced 40 times: %s", data)
+	t.Logf("measured: a file was replaced 40 times. %s", bytes.TrimPrefix(data, []byte("ready\n")))
 	write(t, dev+"/new", "last")
 	os.Rename(dev+"/new", file)
 	time.Sleep(50 * time.Millisecond)
@@ -178,6 +178,32 @@ func TestFileReplacedFromOutside(t *testing.T) {
 	}
 	if got := a.box.Appeared(); len(got) != 1 || got[0] != file {
 		t.Error("nobody is told:", got)
+	}
+}
+
+// Linux gives the number of a file that is gone to one that is made later. That one isn't the same file.
+func TestFileReplacedByOneWithItsNumber(t *testing.T) {
+	home, c := projects(t)
+	dev := home + "/dev"
+	file := write(t, dev+"/api/.mcp.json", "{}")
+	was, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := start(t, c)
+	os.Rename(write(t, dev+"/api/new", "first"), file)
+	again := ""
+	for i := 0; i < 3000 && again == ""; i++ {
+		p := write(t, fmt.Sprint(dev, "/api/made-", i), "again")
+		if is, err := os.Stat(p); err == nil && os.SameFile(was, is) {
+			again = p
+		}
+	}
+	if again != "" {
+		os.Rename(again, file)
+	}
+	if got := a.box.Appeared(); len(got) != 1 || got[0] != file {
+		t.Errorf("nobody is told: %q, and the number was given again: %v", got, again != "")
 	}
 }
 
@@ -232,7 +258,7 @@ func TestManyProjects(t *testing.T) {
 	begin = time.Now()
 	a := start(t, c)
 	b := a.box.(*box)
-	t.Logf("%d projects and worktrees: found in %v, started in %v, %d mounts, %d arguments for the inner box", len(c.Found.Places), looked, time.Since(begin), len(b.Mounts.Steps), len(b.Inner))
+	t.Logf("measured: %d projects and worktrees: found in %v, started in %v, %d mounts, %d arguments for the inner box", len(c.Found.Places), looked, time.Since(begin), len(b.Mounts.Steps), len(b.Inner))
 	if len(b.Outer) > 500 || len(b.Inner) > 500 || len(b.inside.Once) > 500 {
 		t.Error("the arguments grow with the projects:", len(b.Outer), len(b.Inner), len(b.inside.Once))
 	}
@@ -242,5 +268,5 @@ func TestManyProjects(t *testing.T) {
 	}
 	begin = time.Now()
 	a.works("true")
-	t.Log("a command takes", time.Since(begin))
+	t.Log("measured: with as many, a command takes", time.Since(begin))
 }
