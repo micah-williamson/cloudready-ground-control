@@ -181,6 +181,70 @@ func TestNotification(t *testing.T) {
 	}
 }
 
+// The folder question is that of zenity or kdialog. Where there is neither, the person is told the command instead.
+func TestChooseFolder(t *testing.T) {
+	c := ownBus(t)
+	n := &notifications{can: []string{"body", "body-markup", "actions"}}
+	own(t, c, notes, notesPath, n)
+	dialogs, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
+	t.Setenv("PATH", dialogs)
+	// dialog puts a program there that writes down how it was called, and then does what `then` says.
+	dialog := func(name, then string) {
+		t.Helper()
+		script := "#!/bin/sh\necho " + name + " \"$@\" >> '" + asked + "'\n" + then + "\n"
+		if err := os.WriteFile(filepath.Join(dialogs, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose := func(want, calls string, told bool) {
+		t.Helper()
+		os.Remove(asked)
+		before, _ := n.count()
+		got, err := (Desktop{}).ChooseFolder(t.Context(), "/home/sam/dev")
+		if err != nil || got != want {
+			t.Errorf("%q, %v", got, err)
+		}
+		made, _ := os.ReadFile(asked)
+		var programs []string
+		for line := range strings.Lines(string(made)) {
+			program, _, _ := strings.Cut(line, " ")
+			programs = append(programs, program)
+			has := "--file-selection --directory --title=" + folderPrompt + " --filename=/home/sam/dev/"
+			if program == "kdialog" {
+				has = "--getexistingdirectory /home/sam/dev"
+			}
+			if !strings.Contains(line, has) {
+				t.Errorf("called as %s", line)
+			}
+		}
+		if strings.Join(programs, " ") != calls {
+			t.Errorf("called %v, not %q", programs, calls)
+		}
+		if after, _ := n.count(); (after > before) != told {
+			t.Errorf("told: %v", after > before)
+		}
+	}
+	const command = "To change the folder|Run: ground-control folder &lt;path&gt;|"
+
+	// Without a screen, no dialog is tried.
+	dialog("zenity", "echo /home/sam/other")
+	choose("", "", true)
+	if got := n.shown[0]; got != command {
+		t.Error(got)
+	}
+	t.Setenv("DISPLAY", ":99")
+	choose("/home/sam/other", "zenity", false)
+	dialog("zenity", "exit 1") // closed, which isn't the same as no dialog
+	dialog("kdialog", "echo /home/sam/other")
+	choose("", "zenity", false)
+	dialog("zenity", "echo 'cannot open display: :99' >&2; exit 1")
+	choose("/home/sam/other", "zenity kdialog", false)
+	os.Remove(filepath.Join(dialogs, "zenity"))
+	choose("/home/sam/other", "kdialog", false)
+	os.Remove(filepath.Join(dialogs, "kdialog"))
+	choose("", "", true)
+}
+
 // watcher is the part of a desktop that shows icons.
 type watcher struct{ icons chan string }
 
@@ -308,6 +372,7 @@ func TestTray(t *testing.T) {
 		}
 	}
 	see("No agents")
+	see("Folder: " + filepath.Join("~", "shop"))
 	see("Permissions > Deploy: Ask > *Ask")
 	press("Permissions > Deploy: Ask > Never")
 	see("Permissions > Deploy: Never > *Never")
