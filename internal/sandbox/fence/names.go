@@ -21,6 +21,7 @@ type Folder struct {
 type names struct {
 	kept []string          // these, and all in them
 	in   map[string]*names // folders on the way to others
+	own  map[string]uint64 // folders that were made through the fence, by their number. They have nil in `in`
 	any  *names            // for each other folder
 }
 
@@ -83,15 +84,41 @@ func (n *names) on(name string) *names {
 }
 
 // made notes a folder that was made through the fence. Then it is the agent's own.
-func (n *names) made(name string) {
+func (n *names) made(name string, number uint64) {
 	if n == nil || n.any == nil {
 		return
 	}
-	if _, ok := n.in[fold(name)]; !ok {
-		if n.in == nil {
-			n.in = map[string]*names{}
-		}
-		n.in[fold(name)] = nil
+	name = fold(name)
+	if _, ok := n.in[name]; ok {
+		return
+	}
+	if n.in == nil {
+		n.in = map[string]*names{}
+	}
+	if n.own == nil {
+		n.own = map[string]uint64{}
+	}
+	n.in[name], n.own[name] = nil, number
+}
+
+// gone is for a folder of the agent that isn't there any more. What gets its name later can be someone else's.
+func (n *names) gone(name string) {
+	if n == nil {
+		return
+	}
+	if _, ok := n.own[fold(name)]; ok {
+		delete(n.own, fold(name))
+		delete(n.in, fold(name))
+	}
+}
+
+// seen says which folder has the name now.
+func (n *names) seen(name string, number uint64) {
+	if n == nil {
+		return
+	}
+	if own, ok := n.own[fold(name)]; ok && own != number {
+		n.gone(name)
 	}
 }
 

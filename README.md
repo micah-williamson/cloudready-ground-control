@@ -51,7 +51,7 @@ Ground Control has one folder on each computer, for all of your products in Clou
 
 - **Every agent can open everything in the folder**, including the other projects and keys in files such as `.env`. If projects have to be kept apart, choose a smaller folder.
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
-- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. On macOS, very long paths can lower this limit: agents then don't start, and the local log says that the folder is too large.
+- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
 
 ## When an agent can't continue

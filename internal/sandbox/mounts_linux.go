@@ -21,9 +21,6 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
 )
 
-// Folders of a Git folder that are used a lot, and have nothing in them that runs.
-var quick = []string{"objects", "lfs", "refs"}
-
 // planned works out which mounts protect the projects.
 func (b *box) planned() (m mounts, err error) {
 	m.Shared = append([]string{b.Folder}, b.outside()...)

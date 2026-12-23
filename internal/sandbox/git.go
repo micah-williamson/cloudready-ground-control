@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 )
 
 // spot is a folder, and the names in it that make Git or Claude Code run something later. An agent that could change those would get
@@ -22,11 +24,17 @@ var (
 	treeNames = []string{"commondir", "gitdir", "config.worktree"}
 )
 
+// quick are folders of a Git folder that are used a lot, and have nothing in them that runs.
+var quick = []string{"objects", "lfs", "refs"}
+
+// usual are the folders of a Git folder that have no others in them. Those in "worktrees" are found by themselves.
+var usual = append([]string{"hooks", "info", "logs", "worktrees"}, quick...)
+
 // gitFolders are those of all repositories, with those of submodules. Worktrees share the one of their repository.
 func (b *box) gitFolders() (list []string) {
 	add := func(p string) {
 		if p != "" && !slices.Contains(list, p) {
-			list = append(append(list, p), modules(filepath.Join(p, "modules"))...)
+			list = append(append(list, p), b.modules(filepath.Join(p, "modules"), false)...)
 		}
 	}
 	for _, p := range b.config.Found.Places {
@@ -102,7 +110,7 @@ func (b *box) inGit() (list []spot) {
 func (b *box) inGitNow() (list []spot) {
 	for _, git := range b.gitFolders() {
 		list = append(list, spot{git, git, gitNames, true})
-		trees, _ := os.ReadDir(filepath.Join(git, "worktrees"))
+		trees := b.list(filepath.Join(git, "worktrees"))
 		for _, tree := range trees {
 			list = append(list, spot{git, filepath.Join(git, "worktrees", tree.Name()), treeNames, true})
 		}
@@ -159,19 +167,29 @@ func top(opened []string, p string) (top string) {
 	return top
 }
 
-// modules finds the Git folders of submodules. The name of one can have slashes in it, and one can have others in it.
-func modules(dir string) (found []string) {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
+// list gives what is in a folder. What can't be looked at is an error of the whole box, see finish.
+func (b *box) list(dir string) []os.DirEntry {
+	entries, err := repositories.List(dir)
+	if err != nil {
+		b.unknown = err
+	}
+	return entries
+}
+
+// modules finds the Git folders of submodules. The name of one can have slashes in it, and one can have others in it. An agent can make what looks
+// like one around others, so all is looked at but the folders that each one has. `git` says that dir is one itself.
+func (b *box) modules(dir string, git bool) (found []string) {
+	for _, e := range b.list(dir) {
+		if !e.IsDir() || git && slices.Contains(usual, e.Name()) {
+			continue
+		}
 		one := filepath.Join(dir, e.Name())
-		if !e.IsDir() {
-			continue
+		head, err := os.Lstat(filepath.Join(one, "HEAD"))
+		is := err == nil && head.Mode().IsRegular() || repositories.Bare(b.list(one))
+		if is {
+			found = append(found, one)
 		}
-		if info, err := os.Lstat(filepath.Join(one, "HEAD")); err != nil || !info.Mode().IsRegular() {
-			found = append(found, modules(one)...)
-			continue
-		}
-		found = append(append(found, one), modules(filepath.Join(one, "modules"))...)
+		found = append(found, b.modules(one, is)...)
 	}
 	return found
 }

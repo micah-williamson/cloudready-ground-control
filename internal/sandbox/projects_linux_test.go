@@ -101,6 +101,31 @@ print("open for writing", len(spans), "times, for at most %.3f ms" % max([1000 *
 `
 
 // Whoever changes a setting outside replaces the file. Linux drops a mount on it then.
+// What an agent leaves behind can't open a project for the next one.
+func TestNothingIsHiddenFromTheNextAgent(t *testing.T) {
+	home, c := projects(t)
+	dev := home + "/dev"
+	git(t, dev, "init", "-q", "--bare", "server.git")
+	git(t, dev+"/shop", "-c", "protocol.file.allow=always", "submodule", "add", "-q", "--name", "lib/part", dev+"/api", "part")
+	a := start(t, c)
+	a.works("cd " + dev + " && mv server.git/HEAD server.git/H && touch group/config group/HEAD && mkdir group/objects group/refs")
+	a.works("cd " + dev + "/shop/.git/modules && echo x > lib/HEAD && mv lib/part/HEAD lib/part/H && chmod 311 " + dev + "/api")
+	next := c
+	next.Dir += "-next"
+	if b, err := New(next); err == nil {
+		b.Close()
+		t.Error("it starts with a project that it can't look into")
+	} else if !strings.Contains(err.Error(), dev+"/api") {
+		t.Error(err)
+	}
+	a.works("chmod 755 " + dev + "/api")
+	b := start(t, next)
+	for _, p := range []string{"server.git", "group/more/deep/site/.git", "shop/.git/modules/lib/part", "api/.git"} {
+		b.fails("echo x >> " + dev + "/" + p + "/config")
+		b.fails("echo x > " + dev + "/" + p + "/hooks/post-receive")
+	}
+}
+
 func TestSettingsReplacedFromOutside(t *testing.T) {
 	home, c := projects(t)
 	dev := home + "/dev"

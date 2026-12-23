@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -136,13 +137,43 @@ func TestMadeUpWorktrees(t *testing.T) {
 	}
 }
 
+// An agent could do each of these, and the next one could change what wasn't found.
+func TestNothingCanBeHidden(t *testing.T) {
+	_, dev := folder(t)
+	group := filepath.Join(dev, "group")
+	repository(t, filepath.Join(group, "shop"))
+	server := filepath.Join(group, "server.git")
+	git(t, dev, "init", "-q", "--bare", server)
+	look := func(what string, bare ...string) {
+		t.Helper()
+		found, err := Find(t.Context(), dev)
+		if err != nil || len(found.Places) == 0 || found.Places[len(found.Places)-1].Path != filepath.Join(group, "shop") || !slices.Equal(found.Bare, bare) {
+			t.Errorf("%s: %+v, %v", what, found, err)
+		}
+	}
+	look("as it was", server)
+	os.Rename(filepath.Join(server, "HEAD"), filepath.Join(server, "H"))
+	look("without HEAD", server)
+	write(t, filepath.Join(group, "HEAD"), "x")
+	write(t, filepath.Join(group, "config"), "")
+	os.Mkdir(filepath.Join(group, "objects"), 0o755)
+	os.Mkdir(filepath.Join(group, "refs"), 0o755)
+	look("in what looks like a repository", group, server)
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return
+	}
+	for _, mode := range []os.FileMode{0, 0o300, 0o400} {
+		os.Chmod(group, mode)
+		_, err := Find(t.Context(), dev)
+		os.Chmod(group, 0o755)
+		if err == nil || !strings.Contains(err.Error(), group) {
+			t.Errorf("closed with %o: %v", mode, err)
+		}
+	}
+}
+
 func TestLimits(t *testing.T) {
 	_, dev := folder(t)
-	if os.Getuid() != 0 {
-		write(t, filepath.Join(dev, "closed", "x"), "")
-		os.Chmod(filepath.Join(dev, "closed"), 0)
-		defer os.Chmod(filepath.Join(dev, "closed"), 0o700)
-	}
 	for i := range most {
 		os.MkdirAll(filepath.Join(dev, fmt.Sprint("r", i), ".git"), 0o755)
 	}

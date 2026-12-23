@@ -279,6 +279,10 @@ func (s *Server) answer(m *message) (answers bool, err error) {
 			return true, err
 		}
 		return true, s.lookup(m, name)
+	case opUnlink, opRmdir:
+		return true, s.remove(m)
+	case opRename, opRename2:
+		return true, s.rename(m)
 	case opRead, opWrite, opRelease, opReleasedir, opFsync, opFsyncdir, opReaddir:
 		return true, s.file(m)
 	case opFlush, opDestroy:
@@ -307,21 +311,6 @@ func (s *Server) answer(m *message) (answers bool, err error) {
 			m.out = m.out[:size]
 		}
 		return true, err
-	case opUnlink, opRmdir:
-		names, err := m.text(0, 1)
-		if err != nil {
-			return true, err
-		}
-		if n.refuses(names[0]) {
-			return true, unix.EROFS
-		}
-		flags := 0
-		if m.op == opRmdir {
-			flags = unix.AT_REMOVEDIR
-		}
-		return true, unix.Unlinkat(n.fd, names[0], flags)
-	case opRename, opRename2:
-		return true, s.rename(m, n)
 	case opOpen, opOpendir:
 		fd, err := n.open(int(m.u32(0)))
 		if err != nil {
@@ -409,6 +398,9 @@ func (n *node) get(flags int) (int, error) {
 		name = "."
 	}
 	fd, err := unix.Openat(dir, name, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err == unix.ENOENT && n.fd < 0 {
+		return -1, unix.ESTALE // It can have another name by now. Linux looks for it again
+	}
 	if err != nil {
 		return -1, err
 	}
@@ -465,6 +457,7 @@ func (s *Server) lookup(m *message, name string) error {
 	}
 	is := identity{dev: st.Dev, ino: st.Ino, kind: st.Mode & unix.S_IFMT, kept: parent.is.kept || parent.is.names.keeps(name)}
 	if is.kind == unix.S_IFDIR && !is.kept {
+		parent.is.names.seen(name, st.Ino)
 		is.names = parent.is.names.on(name)
 	}
 	n := s.known[is]
@@ -601,6 +594,13 @@ func (s *Server) change(m *message, n *node) error {
 	if what&(mode|uid|gid|atime|mtime) != 0 {
 		// A name would be followed when somebody makes it a link in this moment. This is the file itself
 		fd, err := n.get(unix.O_PATH)
+		if err != nil { // One that is open can be under another name, or under none
+			s.files.Lock()
+			if len(n.opened) > 0 {
+				fd, err = unix.FcntlInt(uintptr(n.opened[0]), unix.F_DUPFD_CLOEXEC, 0)
+			}
+			s.files.Unlock()
+		}
 		if err != nil {
 			return err
 		}
@@ -666,7 +666,10 @@ func (s *Server) add(m *message) (name string, err error) {
 		err = unix.Symlinkat(texts[1], dir.fd, name)
 	case opMkdir:
 		if err = unix.Mkdirat(dir.fd, name, m.u32(0)&0o7777); err == nil {
-			dir.is.names.made(name)
+			var st unix.Stat_t
+			if err = unix.Fstatat(dir.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err == nil {
+				dir.is.names.made(name, st.Ino)
+			}
 		}
 	case opMknod:
 		if kind := m.u32(0) & unix.S_IFMT; kind != unix.S_IFREG && kind != unix.S_IFIFO && kind != unix.S_IFSOCK {
@@ -690,13 +693,38 @@ func (s *Server) add(m *message) (name string, err error) {
 	return name, err
 }
 
-func (s *Server) rename(m *message, from *node) error {
+func (s *Server) remove(m *message) error {
+	names, err := m.text(0, 1)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir := s.nodes[m.node]
+	if dir == nil {
+		return unix.ESTALE
+	}
+	if dir.refuses(names[0]) {
+		return unix.EROFS
+	}
+	if m.op == opUnlink {
+		return unix.Unlinkat(dir.fd, names[0], 0)
+	}
+	if err = unix.Unlinkat(dir.fd, names[0], unix.AT_REMOVEDIR); err == nil {
+		dir.is.names.gone(names[0])
+	}
+	return err
+}
+
+func (s *Server) rename(m *message) error {
 	names, err := m.text(needs[m.op], 2)
 	if err != nil {
 		return err
 	}
-	to := s.nodes[m.u64(0)]
-	if to == nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from, to := s.nodes[m.node], s.nodes[m.u64(0)]
+	if from == nil || to == nil {
 		return unix.ESTALE
 	}
 	flags := uint32(0)
@@ -709,9 +737,14 @@ func (s *Server) rename(m *message, from *node) error {
 		return unix.EROFS
 	}
 	if flags == 0 {
-		return unix.Renameat(from.fd, names[0], to.fd, names[1])
+		err = unix.Renameat(from.fd, names[0], to.fd, names[1])
+	} else {
+		err = unix.Renameat2(from.fd, names[0], to.fd, names[1], uint(flags))
 	}
-	return unix.Renameat2(from.fd, names[0], to.fd, names[1], uint(flags))
+	if err == nil && flags&unix.RENAME_EXCHANGE == 0 {
+		from.is.names.gone(names[0])
+	}
+	return err
 }
 
 func (s *Server) create(m *message) error {

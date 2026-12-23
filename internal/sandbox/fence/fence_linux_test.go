@@ -119,6 +119,20 @@ func TestFiles(t *testing.T) {
 	}
 	// Its own
 	works(t, dir, "mkdir trees/mine && echo x > trees/mine/link && mv trees/mine/link trees/mine/other && rm -r trees/mine")
+	// The name of a folder that is gone isn't its own any more
+	works(t, dir, "mkdir trees/later trees/again && rmdir trees/later && mv trees/again again && rmdir again")
+	works(t, real, "mkdir trees/later trees/again && echo y > trees/later/link")
+	for _, attack := range []string{"echo x > trees/later/link", "echo x > trees/again/link", "mv trees/later a", "rmdir trees/again"} {
+		fails(t, dir, attack)
+	}
+	works(t, dir, "mkdir trees/mine")
+	works(t, real, "rmdir trees/mine && mkdir other trees/mine && rmdir other")
+	works(t, dir, `python3 -c '
+import os
+f = open("one", "w"); os.rename("one", "two"); os.fchmod(f.fileno(), 0o640); os.utime(f.fileno(), (5, 5)); assert os.stat("two").st_mode & 0o777 == 0o640
+os.remove("two"); os.fchmod(f.fileno(), 0o600); assert os.fstat(f.fileno()).st_mode & 0o777 == 0o600
+'`)
+	works(t, real, "rm -r trees/later trees/again trees/mine")
 	// A link leads where it leads in the sandbox
 	if a, b := works(t, dir, "cat out"), works(t, "/", "cat /etc/hostname"); a != b {
 		t.Error(a, b)

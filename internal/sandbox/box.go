@@ -46,6 +46,7 @@ type box struct {
 	env     []string
 	ports   []int
 	risky   []string               // Files for Appeared that aren't there yet
+	unknown error                  // Why it isn't known what has to be protected
 	fixed   map[string]os.FileInfo // Linux: what somebody outside could replace, and what it was. For Appeared
 	links   map[string][]string    // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
@@ -204,6 +205,9 @@ func newBox(c Config) (b *box, err error) {
 
 // finish writes down what the part inside needs, when all the rest is known.
 func (b *box) finish(opened []string) error {
+	if b.unknown != nil {
+		return b.unknown
+	}
 	b.Closed = append(b.Closed, b.config.Closed...)
 	b.Closed = append(b.Closed, b.config.Agent...)
 	b.Closed = append(b.Closed, b.config.AgentRead...)

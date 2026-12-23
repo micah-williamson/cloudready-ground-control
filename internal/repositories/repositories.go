@@ -6,6 +6,7 @@ package repositories
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,27 +52,23 @@ func Find(ctx context.Context, folder string) (Found, error) {
 	ctx, done := context.WithTimeoutCause(ctx, longest, late)
 	defer done()
 	f := Found{Folder: folder}
-	var walk func(dir string, top bool) error
-	walk = func(dir string, top bool) error {
+	if _, err := os.ReadDir(folder); err != nil {
+		return Found{}, err
+	}
+	var walk func(dir string) error
+	walk = func(dir string) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		entries, err := os.ReadDir(dir)
+		entries, err := List(dir)
 		if err != nil {
-			if top {
-				return err
-			}
-			return nil // Of someone else, such as the data of a container, or just deleted. Git can't use it either
+			return err
 		}
-		names := map[string]bool{}
-		for _, e := range entries {
-			names[e.Name()] = true
-		}
-		if names["HEAD"] && names["config"] && names["objects"] && names["refs"] && !names[".git"] {
+		// What is in one is looked at too: a few files that look like a repository must not hide the projects beside them
+		if Bare(entries) {
 			f.Bare = append(f.Bare, dir)
-			return nil
 		}
-		if names[".git"] {
+		if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == ".git" }) {
 			p, err := At(dir)
 			if err != nil {
 				p.Path, p.Broken = dir, err
@@ -83,19 +80,50 @@ func Find(ctx context.Context, folder string) (Found, error) {
 		}
 		for _, e := range entries {
 			if e.IsDir() && e.Name() != ".git" && e.Name() != "node_modules" {
-				if err := walk(filepath.Join(dir, e.Name()), false); err != nil {
+				if err := walk(filepath.Join(dir, e.Name())); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	if err := walk(folder, true); err != nil {
+	if err := walk(folder); err != nil {
 		return Found{}, err
 	}
 	slices.SortFunc(f.Places, func(a, b Place) int { return strings.Compare(a.Path, b.Path) })
 	slices.Sort(f.Bare)
 	return f, nil
+}
+
+// List gives what is in a folder, and nothing for one that is gone or that is someone else's and closed, such as the data of a container.
+//
+// A closed folder of the person is an error. An agent can close one and open it again, so the next agent could change what is in it.
+func List(dir string) ([]fs.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
+	info, gone := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(gone, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil && gone == nil && !closed(info) {
+		return entries, nil
+	}
+	if gone == nil && !own(info) && (err == nil || errors.Is(err, fs.ErrPermission)) {
+		return entries, nil
+	}
+	if err = cmp.Or(err, gone); err == nil || errors.Is(err, fs.ErrPermission) {
+		return nil, fmt.Errorf("%s can't be opened, so nobody knows whether there are repositories in it. Allow yourself to open it, or move it out of the folder", dir)
+	}
+	return nil, err
+}
+
+// Bare says whether that is in a Git folder. HEAD isn't asked for: an agent can take it away for a while.
+func Bare(entries []fs.DirEntry) bool {
+	is := map[string]bool{}
+	for _, e := range entries {
+		is[e.Name()] = e.IsDir()
+	}
+	config, ok := is["config"]
+	return ok && !config && is["objects"] && is["refs"]
 }
 
 // Paths gives the folders of the repositories in a folder: no worktrees, and none that can't be used.
