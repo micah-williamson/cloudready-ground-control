@@ -4,9 +4,6 @@ Ground Control runs on your computer and starts a coding agent for each new chat
 
 ![The Ground Control menu on Linux Mint](docs/menu-linux-mint.png)
 
-> [!NOTE]
-> Ground Control is in development and has no release yet. Some of what is described here is not finished.
-
 ## Features
 
 - **One agent per chat.** Chats run side by side and don't wait for each other.
