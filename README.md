@@ -35,7 +35,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 
 [Installing Ground Control](docs/installing.md) has the steps for each system, with how to check a download. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
-Ground Control is tested automatically on Linux, macOS and Windows. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+Ground Control is tested automatically on Linux, macOS and Windows. On macOS, these tests don't cover Claude Code in the sandbox. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
 
 ## How it works
 
