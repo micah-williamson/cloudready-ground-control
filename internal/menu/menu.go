@@ -4,7 +4,6 @@ package menu
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/oknormal/cloudready-ground-control/internal/control"
 	"github.com/oknormal/cloudready-ground-control/internal/link"
@@ -38,6 +37,8 @@ const (
 	LogIn    Do = "log-in"
 	LogOut   Do = "log-out"
 	Quit     Do = "quit"
+	// ChooseFolder asks for another folder, or says how to change it where the system has no question for that.
+	ChooseFolder Do = "choose-folder"
 )
 
 // Press is what an entry does, and with what.
@@ -71,6 +72,7 @@ func Of(s control.State) []Item {
 	return append(menu,
 		Item{Line: true},
 		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
+		folder(s, off),
 		refused(s),
 		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
 		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
@@ -159,6 +161,21 @@ func page(a control.Agent, ending bool) Item {
 	return Item{Text: "   Open page", Gray: ending, Hidden: !a.Page, Press: Press{Do: OpenPage, Start: a.Start}}
 }
 
+// longestFolder is how many characters of the folder are in the menu.
+const longestFolder = 60
+
+// folder is the one that all agents work in. What is too long loses its start, because the end of a path says more.
+func folder(s control.State, off bool) Item {
+	path := "none yet"
+	if s.Settings.Folder != "" {
+		path = settings.Show(s.Settings.Folder)
+	}
+	if all := []rune(path); len(all) > longestFolder {
+		path = "…" + string(all[len(all)-longestFolder+1:])
+	}
+	return Item{Text: "Folder: " + path, Gray: s.Broken != "" || s.Ending, Hidden: off, Press: Press{Do: ChooseFolder}}
+}
+
 // refused has the websites that agents couldn't open. A name is always there in full: the start of one says nothing about whose it is.
 func refused(s control.State) Item {
 	menu := Item{Text: "Refused websites", Gray: s.Broken != "" || s.Ending, Hidden: true, Items: []Item{{Text: "Press one to add it to the list", Gray: true}}}
@@ -212,8 +229,7 @@ func permissions(s control.State) []Item {
 
 // lacks says whether agents may deploy, but have no login for it. A menu has no place to type a path, so it can only name the command.
 func lacks(s control.State) bool {
-	return s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() &&
-		slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return len(p.Logins) == 0 })
+	return s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() && len(s.Settings.Logins) == 0
 }
 
 func sandbox(s control.State) Item {

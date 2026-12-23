@@ -34,6 +34,8 @@ type trial struct {
 	folder string
 	*control.Control
 	quit func() // and waits until it ended
+	// repositories is what Ground Control finds in its folder, from the next run on.
+	repositories func(context.Context, string) ([]string, error)
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
@@ -46,7 +48,7 @@ func set(t *testing.T, change func(*settings.Settings)) *trial {
 	r.server.Know(credential)
 	r.change(func(s *settings.Settings) {
 		s.Server = r.server.URL
-		s.Tie(fake.Product, r.folder)
+		s.Folder = r.folder
 		if change != nil {
 			change(s)
 		}
@@ -67,7 +69,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -97,12 +99,12 @@ func waiting(s *settings.Settings) { s.Permissions.NewChat = protocol.Ask }
 func TestAChatGetsAnAgent(t *testing.T) {
 	r := set(t, func(s *settings.Settings) { s.Permissions.Deploy = protocol.Ask })
 	hello := r.server.Connected(1)
-	if hello.Products[0].Folders[0] != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
+	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(start(1))
 	a := r.runner.Agent(t, 1)
-	if a.Job.Address != r.server.URL+"/mcp/"+fake.Key || a.Job.Folders[0] != r.folder || a.Job.Settings.Permissions.Deploy != protocol.Ask ||
+	if a.Job.Address != r.server.URL+"/mcp/"+fake.Key || a.Job.Folder != r.folder || a.Job.Project != r.folder || a.Job.Product != fake.Product || a.Job.Settings.Permissions.Deploy != protocol.Ask ||
 		a.Job.Sandbox != protocol.SandboxOn {
 		t.Errorf("%+v", a.Job)
 	}
@@ -131,10 +133,8 @@ func TestLoginsForDeploying(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.change(func(s *settings.Settings) {
-		s.Tie(protocol.Product{ID: "prod_other", Name: "Other"}, filepath.Join(home, "other"))
-		s.AddLogin("prod_other", filepath.Join(home, ".other"))
-		s.AddLogin(fake.Product.ID, login)
-		s.AddLogin(fake.Product.ID, gone)
+		s.AddLogin(login)
+		s.AddLogin(gone)
 	})
 	for i, is := range []protocol.Permission{protocol.Never, protocol.Ask, protocol.Allow} {
 		r.change(func(s *settings.Settings) { s.Permissions.Deploy = is })
@@ -157,7 +157,7 @@ func TestLoginsForDeploying(t *testing.T) {
 	}
 	r.Reload()
 	earlier(true, true, false)
-	r.change(func(s *settings.Settings) { s.RemoveLogin(fake.Product.ID, login) })
+	r.change(func(s *settings.Settings) { s.RemoveLogin(login) })
 	r.Reload()
 	earlier(true, true, true)
 	for _, h := range r.server.Hellos() {
@@ -201,17 +201,17 @@ func TestAStartTwiceStartsOne(t *testing.T) {
 func TestWhatDoesNotStart(t *testing.T) {
 	r := set(t, func(s *settings.Settings) {
 		s.MostAgents = 2
-		s.Tie(protocol.Product{ID: "prod_gone", Name: "Gone"}, filepath.Join(os.TempDir(), "this-is-nowhere"))
+		s.Folder = ""
 	})
-	r.server.Connected(1)
-	other := start(1)
-	other.Product.ID = "prod_other"
-	r.server.Send(other)
+	if hello := r.server.Connected(1); hello.Folder != "" {
+		t.Errorf("%+v", hello)
+	}
+	r.server.Send(start(1))
 	r.states("start_1", "failed:no-folder")
-	gone := start(2)
-	gone.Product.ID = "prod_gone"
-	r.server.Send(gone)
+	r.change(func(s *settings.Settings) { s.Folder = filepath.Join(os.TempDir(), "this-is-nowhere") })
+	r.server.Send(start(2))
 	r.states("start_2", "starting failed:folder-gone")
+	r.change(func(s *settings.Settings) { s.Folder = r.folder })
 	r.server.Send(start(3))
 	r.states("start_3", "starting running")
 	same := start(4)
@@ -257,7 +257,7 @@ func TestSettingsCountForTheNextAgent(t *testing.T) {
 		t.Errorf("%+v", hello)
 	}
 	// Broken settings start nothing, and end nothing.
-	private.Write(r.store.File(), []byte(`{"version":1,"permissions":{"commands":"nevr"}}`))
+	private.Write(r.store.File(), []byte(`{"version":2,"permissions":{"commands":"nevr"}}`))
 	r.server.Send(start(4))
 	r.states("start_4", "failed:other")
 	r.Reload()
@@ -535,8 +535,8 @@ func TestDisconnected(t *testing.T) {
 		t.Error("the agent goes on")
 	}
 	fake.Eventually(t, "no credential", func() bool { found, _ := r.store.Credential(); return found == "" })
-	if s, err := r.store.Load(); err != nil || len(s.Products) != 1 {
-		t.Error("the folders are gone")
+	if s, err := r.store.Load(); err != nil || s.Folder != r.folder {
+		t.Error("the folder is gone")
 	}
 	fake.Never(t, "another try", func() bool { return len(r.server.Hellos()) > 1 })
 

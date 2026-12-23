@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +54,8 @@ type App struct {
 	Problems func(context.Context) []sandbox.Problem
 	// PageProblems is the same for the window in which agents show pages.
 	PageProblems func() []sandbox.Problem
+	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
+	Repositories func(ctx context.Context, folder string) ([]string, error)
 }
 
 // Icon is the one in the taskbar.
@@ -72,7 +74,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{"install", "Connect this computer to CloudReady. Copy the command with its key from there", App.install},
-		{"add", "Let agents work in the folder you are in, for one of your products", App.add},
+		{"folder", "Show the folder that agents work in, or change it, such as: folder ~/dev", App.folder},
 		{"permissions", "Show what agents may do, or change it, such as: permissions --deploy ask", App.permissions},
 		{"websites", "Show the websites for \"Only these websites\", or change them, such as: websites --add example.com", App.websites},
 		{"logins", "Show the logins that agents may read for deploying, or change them, such as: logins --add ~/.aws", App.logins},
@@ -81,7 +83,7 @@ func commands() []command {
 		{"start", "Start Ground Control in the background", App.start},
 		{"stop", "Stop Ground Control and its agents. It stays connected to your account", App.stop},
 		{"login", "Log this computer in again, in your browser", App.login},
-		{"logout", "Stop the agents and log this computer out. Folders and permissions stay", App.logout},
+		{"logout", "Stop the agents and log this computer out. The folder and the permissions stay", App.logout},
 		{"uninstall", "Disconnect this computer, and delete the settings and the log", App.uninstall},
 		{"run", "Run Ground Control in this terminal", App.run},
 		{"version", "Show the version", func(a App, _ context.Context, _ []string) error { fmt.Fprintln(a.Out, a.Version); return nil }},
@@ -140,7 +142,7 @@ func choices(set *flag.FlagSet, into *[]func(*settings.Settings) error) {
 			return c.Set(&settings.Settings{}, value)
 		})
 	}
-	set.Func("sandbox", "Keep agents in the folder of their product: on, off", func(value string) error {
+	set.Func("sandbox", "Keep agents in the folder of Ground Control: on, off", func(value string) error {
 		*into = append(*into, func(s *settings.Settings) error { return s.SetSandbox(value) })
 		return new(settings.Settings).SetSandbox(value)
 	})
@@ -179,7 +181,15 @@ func (a App) decide(ctx context.Context, q ask.Question) (bool, error) {
 func (a App) install(ctx context.Context, arguments []string) error {
 	var changes []func(*settings.Settings) error
 	var key, server string
+	wanted := a.Folder
 	_, err := a.flags("install", arguments, func(set *flag.FlagSet) {
+		set.Func("folder", "The folder that agents work in, such as ~/dev. Without it, the one you are in", func(path string) error {
+			if path == "" {
+				return errors.New("the path is missing")
+			}
+			wanted = settings.Typed(a.Folder, path)
+			return nil
+		})
 		set.StringVar(&key, "key", "", "The key from CloudReady. It works once, for 10 minutes")
 		set.StringVar(&server, "server", settings.Server, "The address of CloudReady, for one of your own")
 		choices(set, &changes)
@@ -193,18 +203,23 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	if err := settings.CheckServer(server); err != nil {
 		return err
 	}
-	folder, err := a.Store.Usable(a.Folder)
+	folder, err := a.Store.Usable(wanted, a.programs()...)
+	if err != nil {
+		return err
+	}
+	repositories, err := a.repositories(ctx, folder)
 	if err != nil {
 		return err
 	}
 	// Broken settings stop it here, before the key is used up.
-	if _, err := a.Store.Load(); err != nil && !errors.Is(err, settings.ErrNone) {
+	before, err := a.Store.Load()
+	if err != nil && !errors.Is(err, settings.ErrNone) {
 		return err
 	}
 	if credential, err := a.Store.Credential(); err != nil {
 		return err
 	} else if credential != "" {
-		return errors.New("this computer is connected already. Run \"ground-control add\" in the folder of another product, or \"ground-control permissions\" to change what agents may do")
+		return errors.New("this computer is connected already. Run \"ground-control folder <path>\" to change the folder, or \"ground-control permissions\" to change what agents may do")
 	}
 	client := link.NewClient(server, "", a.Version)
 	found, err := client.Look(ctx, key)
@@ -215,14 +230,21 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	if server != settings.Server {
 		where = " at " + server
 	}
-	text := fmt.Sprintf("The CloudReady account %s%s can then start agents here, in %s, with the permissions you chose.", found.Account, where, settings.Show(folder))
+	text := fmt.Sprintf("The CloudReady account %s%s can then start agents here, with the permissions you chose. They can open everything in %s.",
+		found.Account, where, settings.Show(folder))
 	// An agent can have run this, with something else than what the person chose
 	chosen := settings.Defaults()
 	if err := each(&chosen, changes); err != nil {
 		return err
 	}
-	if chosen.Sandbox == protocol.SandboxOff && !noSandbox() {
+	switch {
+	case noSandbox():
+		text += " There is no sandbox on this system, so they can open whatever you can."
+	case chosen.Sandbox == protocol.SandboxOff:
 		text += " These agents have no sandbox, so they can open whatever you can."
+	}
+	if chosen.Logins = before.Logins; chosen.NeedsLogins() && len(chosen.Logins) > 0 {
+		text += fmt.Sprintf(" Logins that you opened for deploying stay open: %s.", shown(chosen.Logins))
 	}
 	yes, err := a.decide(ctx, ask.Question{
 		Title: "Connect this computer?",
@@ -246,14 +268,12 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	now, err := a.Store.Change(func(s *settings.Settings) error {
 		fresh := settings.Defaults() // what isn't in the command gets its default
 		fresh.Server, fresh.Account, fresh.MostAgents, fresh.Websites = server, found.Account, s.MostAgents, s.Websites
-		if s.Account == found.Account && s.Server == server {
-			fresh.Products = s.Products // logged in again. The folders of another account don't count for this one
-		}
+		fresh.Folder, fresh.Logins = folder, s.Logins // logins are of the computer, not of an account
 		if err := each(&fresh, changes); err != nil {
 			return err
 		}
 		*s = fresh
-		return s.Tie(found.Product, folder)
+		return nil
 	})
 	if err == nil {
 		err = a.Store.LogIn(credential)
@@ -262,16 +282,50 @@ func (a App) install(ctx context.Context, arguments []string) error {
 		link.NewClient(server, credential, a.Version).LogOut(ctx)
 		return err
 	}
-	a.journal().Write("Connected to the account %s, with the folder %s for %s", found.Account, settings.Show(folder), found.Product.Name)
-	fmt.Fprintf(a.Out, "This computer is connected to CloudReady as %s.\n%s works in %s.\n\n", found.Account, found.Product.Name, settings.Show(folder))
+	a.journal().Write("Connected to the account %s, with the folder %s", found.Account, settings.Show(folder))
+	fmt.Fprintf(a.Out, "This computer is connected to CloudReady as %s.\nAgents work in %s. %s\n\n", found.Account, settings.Show(folder), repositories)
 	a.show(now)
 	a.advise(now)
 	if err := a.start(ctx, nil); err != nil {
 		return err
 	}
 	a.lacking(ctx, now)
-	tied, _ := now.Product(found.Product.ID)
-	return a.offer(ctx, now, []settings.Product{tied})
+	return a.offer(ctx, now)
+}
+
+// programs are those that run outside of the sandbox, so none of them may be in the folder of the agents.
+func (a App) programs() []string {
+	found := []string{a.Program}
+	if claude, err := exec.LookPath("claude"); err == nil {
+		found = append(found, claude)
+	}
+	return found
+}
+
+// repositories looks for those in a folder, so that one with too many of them is refused now and not at the first chat, and says how many
+// there are.
+func (a App) repositories(ctx context.Context, folder string) (string, error) {
+	if a.Repositories == nil {
+		return "", nil
+	}
+	all, err := a.Repositories(ctx, folder)
+	switch {
+	case err != nil:
+		return "", err
+	case len(all) == 0:
+		return "There is no Git repository in it.", nil
+	case len(all) == 1:
+		return "There is 1 Git repository in it.", nil
+	}
+	return fmt.Sprintf("There are %d Git repositories in it.", len(all)), nil
+}
+
+func shown(paths []string) string {
+	all := make([]string, len(paths))
+	for i, path := range paths {
+		all[i] = settings.Show(path)
+	}
+	return strings.Join(all, ", ")
 }
 
 // lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for, and before they can
@@ -332,11 +386,11 @@ func (a App) advise(s settings.Settings) {
 			fmt.Fprintln(a.Out, "Agents only reach the websites on your list: ground-control websites. Some of them take data, such as GitHub, so a script could still send\nsomething away there.")
 		}
 	}
-	if !noSandbox() && s.NeedsLogins() && slices.ContainsFunc(s.Products, func(p settings.Product) bool { return len(p.Logins) > 0 }) {
+	if !noSandbox() && s.NeedsLogins() && len(s.Logins) > 0 {
 		if s.Permissions.Deploy == protocol.Allow {
-			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened for its product: ground-control logins")
+			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened: ground-control logins")
 		} else {
-			fmt.Fprintln(a.Out, "A deploy command that you allow can read the logins that you opened for its product: ground-control logins")
+			fmt.Fprintln(a.Out, "A deploy command that you allow can read the logins that you opened: ground-control logins")
 		}
 	}
 	fmt.Fprintln(a.Out, "Pushing to main and deploying are recognised by their commands, and a script can hide those. So protect the main branch on GitHub, and keep\ndeploy keys out of the folder.")
@@ -363,45 +417,66 @@ func computer() string {
 	return name
 }
 
-// ---- add
+// ---- folder
 
-func (a App) add(ctx context.Context, arguments []string) error {
-	var wanted string
-	_, err := a.flags("add", arguments, func(set *flag.FlagSet) {
-		set.StringVar(&wanted, "product", "", "The name or id of the product, when it can't be asked")
-	})
+func (a App) folder(ctx context.Context, arguments []string) error {
+	var wanted *string // it has no dash before it, so it is taken before the flags are read
+	if len(arguments) > 0 && !strings.HasPrefix(arguments[0], "-") {
+		wanted, arguments = &arguments[0], arguments[1:]
+	}
+	if _, err := a.flags("folder", arguments, nil); err != nil {
+		return err
+	}
+	now, err := a.Store.Load()
 	if err != nil {
 		return err
 	}
-	folder, err := a.Store.Usable(a.Folder)
+	if wanted == nil {
+		fmt.Fprintln(a.Out, folderLine(now))
+		return nil
+	}
+	if *wanted == "" {
+		return errors.New("the path is missing")
+	}
+	folder, err := a.Store.Usable(settings.Typed(a.Folder, *wanted), a.programs()...)
 	if err != nil {
 		return err
 	}
-	now, client, err := a.client()
+	repositories, err := a.repositories(ctx, folder)
 	if err != nil {
 		return err
 	}
-	there, err := client.Products(ctx)
+	if folder == now.Folder {
+		fmt.Fprintf(a.Out, "Agents work in %s already. %s\n", settings.Show(folder), repositories)
+		return nil
+	}
+	// An agent can have run this, with a folder that the person didn't ask for
+	yes, err := a.decide(ctx, control.FolderQuestion(now, folder, noSandbox()))
 	if err != nil {
 		return err
 	}
-	product, err := a.which(ctx, there.Products, wanted, fmt.Sprintf("Which product is %s for?", settings.Show(folder)))
-	if err != nil {
+	if !yes {
+		return errors.New("cancelled. The folder wasn't changed")
+	}
+	if _, err = a.Store.Change(func(s *settings.Settings) error { s.Folder = folder; return nil }); err != nil {
 		return err
 	}
-	if now, err = a.Store.Change(func(s *settings.Settings) error { return s.Tie(product, folder) }); err != nil {
-		return err
+	a.journal().Write("Changed the folder to %s", settings.Show(folder))
+	fmt.Fprintf(a.Out, "Agents work in %s. %s\nThis counts for agents that start from now on. Those that run keep what they had.\n",
+		settings.Show(folder), repositories)
+	return a.poke()
+}
+
+// folderLine says which folder it is, or how to choose one.
+func folderLine(s settings.Settings) string {
+	if s.Folder == "" {
+		return "No folder yet. Choose one: ground-control folder <path>"
 	}
-	a.journal().Write("Added the folder %s for %s", settings.Show(folder), product.Name)
-	tied, _ := now.Product(product.ID)
-	fmt.Fprintf(a.Out, "%s works in:\n", product.Name)
-	for _, one := range tied.Folders {
-		fmt.Fprintf(a.Out, "  %s\n", settings.Show(one))
+	line := "Folder: " + settings.Show(s.Folder)
+	if info, err := os.Stat(s.Folder); err != nil || !info.IsDir() {
+		line += " (it isn't there any more)"
 	}
-	if err := a.poke(); err != nil {
-		return err
-	}
-	return a.offer(ctx, now, []settings.Product{tied})
+	return line
 }
 
 // client speaks as this computer.
@@ -415,45 +490,6 @@ func (a App) client() (settings.Settings, *link.Client, error) {
 		err = errors.New("this computer isn't logged in. Run: ground-control login")
 	}
 	return now, link.NewClient(now.Server, credential, a.Version), err
-}
-
-// which product something is for: the one that was named, the only one that a chat waits for, the only one there is, or the one that the person picks.
-func (a App) which(ctx context.Context, all []protocol.ProductThere, named, question string) (protocol.Product, error) {
-	var found, waiting []protocol.Product
-	var names []string
-	for _, p := range all {
-		product := protocol.Product{ID: p.ID, Name: p.Name}
-		if named == "" || named == p.ID || strings.EqualFold(named, p.Name) {
-			found = append(found, product)
-			names = append(names, p.Name)
-		}
-		if p.Wanted {
-			waiting = append(waiting, product)
-		}
-	}
-	switch {
-	case len(all) == 0:
-		return protocol.Product{}, errors.New("there is no product in your account yet")
-	case len(found) == 0:
-		return protocol.Product{}, fmt.Errorf("there is no product %q in your account", named)
-	case len(found) == 1:
-		return found[0], nil
-	case named != "":
-		return protocol.Product{}, fmt.Errorf("there are %d products with that name. Use the id of one", len(found))
-	case len(waiting) == 1:
-		return waiting[0], nil
-	}
-	i, err := a.Terminal.Choose(ctx, question, names)
-	if errors.Is(err, ask.ErrNobody) {
-		return protocol.Product{}, fmt.Errorf("say which product with --product. There are: %s", strings.Join(names, ", "))
-	}
-	if err == nil && i < 0 {
-		err = errors.New("nothing was chosen, so nothing was added")
-	}
-	if err != nil {
-		return protocol.Product{}, err
-	}
-	return found[i], nil
 }
 
 // poke tells the Ground Control that runs that something is different. When none runs, the next one reads it anyway.
@@ -496,7 +532,7 @@ func (a App) permissions(ctx context.Context, arguments []string) error {
 	if before.NeedsLogins() && before.Permissions.Deploy == now.Permissions.Deploy {
 		return nil
 	}
-	return a.offer(ctx, now, now.Products)
+	return a.offer(ctx, now)
 }
 
 // ---- websites
@@ -558,7 +594,7 @@ func (a App) show(s settings.Settings) {
 	} else if s.Sandbox == protocol.SandboxOff {
 		on = "Off, so the ones below don't count"
 	}
-	line("Keep agents in the folder of their product", on)
+	line("Keep agents in the folder of Ground Control", on)
 	for _, c := range settings.Choices {
 		if c.InSandbox() {
 			line(c.Label, c.Word(c.Get(s)))
@@ -661,13 +697,7 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			fmt.Fprintf(a.Out, "  %s, %s in %s: %s\n", name, one.Product, one.Folder, state)
 		}
 	}
-	fmt.Fprintln(a.Out, "\nFolders:")
-	for _, p := range now.Products {
-		for _, folder := range p.Folders {
-			fmt.Fprintf(a.Out, "  %s: %s\n", p.Name, settings.Show(folder))
-		}
-	}
-	fmt.Fprintln(a.Out)
+	fmt.Fprintf(a.Out, "\n%s\n\n", folderLine(now))
 	a.show(now)
 	fmt.Fprintf(a.Out, "\nSettings: %s\nLog:      %s\n", a.Store.File(), a.Store.Log())
 	a.lacking(ctx, now)
@@ -774,7 +804,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	defer unlock()
 	c, err := control.New(control.Config{
 		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox(), Store: a.Store, Journal: a.journal(), Runner: a.Runner,
-		Desktop: a.Desktop, Times: a.Times,
+		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories,
 	})
 	if err != nil {
 		return err

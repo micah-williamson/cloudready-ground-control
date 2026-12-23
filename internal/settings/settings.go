@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -19,10 +18,8 @@ import (
 const Server = "https://cloudready.dev"
 
 const (
-	version      = 1
+	version      = 2
 	usualAgents  = 6
-	mostProducts = 200
-	mostFolders  = 20
 	mostWebsites = 1000
 )
 
@@ -44,8 +41,11 @@ type Settings struct {
 	// Websites are what agents reach with "Only these websites", as filter.Entry gives them. CloudReady isn't told.
 	Websites []string `json:"websites"`
 	// MostAgents is how many can be there at the same time.
-	MostAgents int       `json:"mostAgents"`
-	Products   []Product `json:"products"`
+	MostAgents int `json:"mostAgents"`
+	// Folder is the one that all agents work in, as Store.Usable gives it. Empty while none is chosen.
+	Folder string `json:"folder"`
+	// Logins are files or folders that agents may read for deploying, as Store.Login gives them. CloudReady isn't told.
+	Logins []string `json:"logins"`
 }
 
 // Only for BrowserLocalhost: the ports of the agent itself, or those of everything on this computer, such as a database.
@@ -53,15 +53,6 @@ const (
 	OwnPorts protocol.Permission = "own-ports"
 	AllPorts protocol.Permission = "all"
 )
-
-// Product has the folders that its agents get at. They start in the first.
-type Product struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Folders []string `json:"folders"`
-	// Logins are files or folders that agents of this product may read for deploying, as Store.Login gives them. CloudReady isn't told.
-	Logins []string `json:"logins,omitempty"`
-}
 
 // Choice is one permission: how the person sets it, and what it can be.
 type Choice struct {
@@ -81,7 +72,7 @@ var all = []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never}
 var Choices = []Choice{
 	{"new-chat", "Start an agent for a new chat", "Start an agent for a new chat", []protocol.Permission{protocol.Allow, protocol.Ask}, protocol.Allow,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.NewChat }},
-	{"edit", "Read and edit files in the project folder", "Read and edit files in the folder", all, protocol.Allow,
+	{"edit", "Read and edit files in the folder", "Read and edit files in the folder", all, protocol.Allow,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Edit }},
 	{"commit", "Create branches and commits", "Create branches and commits", all, protocol.Allow,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Commit }},
@@ -156,7 +147,7 @@ func (s *Settings) SetSandbox(value string) error {
 
 // Defaults are the settings when nobody chose anything.
 func Defaults() Settings {
-	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, MostAgents: usualAgents, Products: []Product{},
+	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, MostAgents: usualAgents, Logins: []string{},
 		Websites: slices.Clone(filter.Start)}
 	for _, c := range Choices {
 		*c.of(&s) = c.Default
@@ -191,51 +182,6 @@ func (s *Settings) RemoveWebsite(text string) (string, error) {
 	return entry, nil
 }
 
-// Product finds one by its id.
-func (s Settings) Product(id string) (Product, bool) {
-	i := slices.IndexFunc(s.Products, func(p Product) bool { return p.ID == id })
-	if i < 0 {
-		return Product{}, false
-	}
-	return s.Products[i], true
-}
-
-// At finds the product that a folder belongs to.
-func (s Settings) At(folder string) (Product, bool) {
-	folder = resolved(folder)
-	i := slices.IndexFunc(s.Products, func(p Product) bool {
-		return slices.ContainsFunc(p.Folders, func(one string) bool { return inside(one, folder) })
-	})
-	if i < 0 {
-		return Product{}, false
-	}
-	return s.Products[i], true
-}
-
-// Tie adds a folder to a product.
-func (s *Settings) Tie(product protocol.Product, folder string) error {
-	i := slices.IndexFunc(s.Products, func(p Product) bool { return p.ID == product.ID })
-	if i < 0 {
-		if len(s.Products) == mostProducts {
-			return fmt.Errorf("there can't be more than %d products", mostProducts)
-		}
-		s.Products = append(s.Products, Product{ID: product.ID})
-		i = len(s.Products) - 1
-	}
-	p := &s.Products[i]
-	p.Name = product.Name
-	if slices.Contains(p.Folders, folder) {
-		return nil
-	}
-	if len(p.Folders) == mostFolders {
-		return fmt.Errorf("a product can't have more than %d folders", mostFolders)
-	}
-	p.Folders = append(p.Folders, folder)
-	return nil
-}
-
-var idForm = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
-
 func (s Settings) check() error {
 	if s.Version != version {
 		return fmt.Errorf("version is %d, and this Ground Control knows %d", s.Version, version)
@@ -264,29 +210,10 @@ func (s Settings) check() error {
 	if s.MostAgents < 1 || s.MostAgents > MostAgents {
 		return fmt.Errorf("mostAgents has to be from 1 to %d", MostAgents)
 	}
-	if len(s.Products) > mostProducts {
-		return errors.New("there are too many products")
+	if s.Folder != "" && !filepath.IsAbs(s.Folder) {
+		return fmt.Errorf("the folder %q has to be a full path", s.Folder)
 	}
-	for i, p := range s.Products {
-		if !idForm.MatchString(p.ID) {
-			return errors.New("the id of a product doesn't fit")
-		}
-		if slices.ContainsFunc(s.Products[:i], func(other Product) bool { return other.ID == p.ID }) {
-			return fmt.Errorf("product %s is there twice", p.ID)
-		}
-		if len(p.Folders) < 1 || len(p.Folders) > mostFolders {
-			return fmt.Errorf("product %s has to have 1 to %d folders", p.ID, mostFolders)
-		}
-		for _, folder := range p.Folders {
-			if !filepath.IsAbs(folder) {
-				return fmt.Errorf("%q has to be a full path", folder)
-			}
-		}
-		if err := checkLogins(p); err != nil {
-			return err
-		}
-	}
-	return nil
+	return checkLogins(s.Logins)
 }
 
 // CheckServer refuses an address that would send the credential without encryption, except to this computer.

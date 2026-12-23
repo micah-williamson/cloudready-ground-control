@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // secret puts a made-up login in the home folder of the test.
@@ -24,15 +22,14 @@ func (r *trial) secret(name string) string {
 	return path
 }
 
-func (r *trial) open(product string) []string {
+func (r *trial) open() []string {
 	r.t.Helper()
 	now, err := r.Store.Load()
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	p, _ := now.Product(product)
 	names := []string{}
-	for _, path := range p.Logins {
+	for _, path := range now.Logins {
 		names = append(names, filepath.Base(path))
 	}
 	return names
@@ -40,7 +37,7 @@ func (r *trial) open(product string) []string {
 
 func (r *trial) opens(want ...string) {
 	r.t.Helper()
-	if got := r.open(fake.Product.ID); !slices.Equal(got, want) {
+	if got := r.open(); !slices.Equal(got, want) {
 		r.t.Errorf("open are %v, and not %v", got, want)
 	}
 }
@@ -56,7 +53,7 @@ func TestLogins(t *testing.T) {
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	has(t, r.must("logins"), "Shop: nothing", ".aws", "AWS")
+	has(t, r.must("logins"), "read for deploying:\n  nothing", ".aws", "AWS")
 	r.opens()
 
 	// Nothing is opened without a yes.
@@ -82,8 +79,8 @@ func TestLogins(t *testing.T) {
 			t.Errorf("%q was opened", bad)
 		}
 	}
-	if _, err := r.do("logins", "--product", "Blog", "--add", "~/.aws"); err == nil {
-		t.Error("opened for a product that isn't here")
+	if _, err := r.do("logins", "--product", "Shop", "--add", "~/.aws"); err == nil {
+		t.Error("opened with a flag that there isn't")
 	}
 	if len(r.person.Asked()) != asked {
 		t.Error("asked about something that can't be done")
@@ -92,7 +89,7 @@ func TestLogins(t *testing.T) {
 	r.person.Answers <- ask.Yes
 	has(t, r.must("logins", "--add", "~/.aws"), ".aws", "from now on")
 	q := r.person.Asked()[asked]
-	has(t, q.Text, "Agents of Shop", filepath.Join("~", ".aws"))
+	has(t, q.Text, "Agents can then read", filepath.Join("~", ".aws"))
 	if strings.Contains(q.Text, "Git") {
 		t.Error(q.Text)
 	}
@@ -109,7 +106,7 @@ func TestLogins(t *testing.T) {
 	r.opens()
 
 	log, _ := os.ReadFile(r.Store.Log())
-	has(t, string(log), "Opened "+filepath.Join("~", ".aws")+" for deploying, for agents of Shop", "Closed ")
+	has(t, string(log), "Opened "+filepath.Join("~", ".aws")+" for deploying", "Closed ")
 	if strings.Contains(string(log), "MADE-UP-SECRET") {
 		t.Error("what is in a login is in the log")
 	}
@@ -155,33 +152,21 @@ func TestLoginsAreAskedForWithDeploy(t *testing.T) {
 	has(t, r.must("permissions", "--deploy", "allow"), "Every command of an agent can read the logins")
 	r.opens(".aws")
 
-	// Another product has none of them.
-	r.server.SetProducts(protocol.ProductThere{ID: fake.Product.ID, Name: "Shop"}, protocol.ProductThere{ID: "prod_blog", Name: "Blog", Wanted: true})
-	r.Terminal = noTerminal
-	r.Folder = filepath.Join(filepath.Dir(r.Folder), "blog")
-	os.Mkdir(r.Folder, 0o700)
-	has(t, r.must("add"), "Logins are closed")
-	if got := r.open("prod_blog"); len(got) != 0 {
-		t.Error(got)
-	}
+	// They belong to the computer, so they stay when the folder changes. One that is in the new folder can be read at any time, which is said.
+	deploy := r.secret("keys/deploy")
 	r.person.Answers <- ask.Yes
-	r.must("logins", "--add", "~/.npmrc") // for the product of this folder
-	if got := r.open("prod_blog"); !slices.Equal(got, []string{".npmrc"}) {
-		t.Error(got)
-	}
-	r.opens(".aws")
-	if said := r.must("logins", "--product", "shop"); strings.Contains(said, "Blog") {
-		t.Error(said)
-	}
+	r.must("logins", "--add", deploy)
+	r.person.Answers <- ask.Yes
+	r.must("folder", "~/keys")
+	asked := r.person.Asked()
+	has(t, asked[len(asked)-1].Text, "agents can read them at any time: "+filepath.Join("~", "keys", "deploy"))
+	r.opens(".aws", "deploy")
+	has(t, r.must("logins"), "stays closed")
 
 	// CloudReady hears nothing of it.
 	for _, h := range r.server.Hellos() {
-		for _, p := range h.Products {
-			for _, f := range p.Folders {
-				if strings.Contains(f, ".aws") || strings.Contains(f, ".npmrc") {
-					t.Error("CloudReady was told", f)
-				}
-			}
+		if strings.Contains(h.Folder, ".aws") || strings.Contains(h.Folder, ".npmrc") {
+			t.Error("CloudReady was told", h.Folder)
 		}
 	}
 }

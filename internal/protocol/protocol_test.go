@@ -164,11 +164,18 @@ func TestSetup(t *testing.T) {
 	plain[LogIn](t, all["login"]["asks"])
 	plain[LogInCode](t, all["login"]["gets"])
 	plain[LoggedInAs](t, all["loggedIn"]["gets"])
-	plain[Products](t, all["products"]["gets"])
 	plain[Speaks](t, all["protocol"]["gets"])
 
-	if _, err := ReadPlain[Looked]([]byte(`{"account":"sam@example.com"}`)); err == nil {
-		t.Error("read an answer without the product")
+	if _, err := ReadPlain[Looked]([]byte(`{"account":"sam@example.com","product":{"id":"prod_1","name":"Shop"}}`)); err == nil {
+		t.Error("read an answer with a product")
+	}
+	for why, look := range map[string]string{
+		"without the protocol": `{"key":"7f3ab81c04d94e65a2c7f90b13e8d652"}`,
+		"with another one":     `{"key":"7f3ab81c04d94e65a2c7f90b13e8d652","protocol":1}`,
+	} {
+		if _, err := ReadPlain[Look]([]byte(look)); err == nil {
+			t.Errorf("read a look %s", why)
+		}
 	}
 	for _, bad := range []string{`{"login":"../account","code":"KDRT-4821","lasts":1}`, `{"login":"login_1","code":"KDRT 4821","lasts":1}`} {
 		if _, err := ReadPlain[LogInCode]([]byte(bad)); err == nil {

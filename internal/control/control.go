@@ -1,4 +1,4 @@
-// Package control decides. It takes what CloudReady asks for, looks up folders and permissions on this computer, and keeps track of the agents.
+// Package control decides. It takes what CloudReady asks for, looks up the folder and the permissions on this computer, and keeps track of the agents.
 package control
 
 import (
@@ -35,6 +35,10 @@ type Config struct {
 	// Desktop asks whether a new chat may start. Where it can't, the chat waits for Decide.
 	Desktop ask.Person
 	Times   link.Times
+	// Programs are those that run outside of the sandbox. A folder with one of them in it can't be chosen.
+	Programs []string
+	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
+	Repositories func(ctx context.Context, folder string) ([]string, error)
 }
 
 // Control is Ground Control while it runs.
@@ -47,6 +51,8 @@ type Control struct {
 	settings settings.Settings // the last ones that could be read
 	broken   error             // why they can't be read now
 	starts   *memory
+	projects *projects
+	choosing bool     // the folder is being asked for
 	live     []*agent // in the order in which they came
 	link     *link.Link
 	linked   string             // the credential of the link
@@ -81,6 +87,9 @@ func New(config Config) (*Control, error) {
 	}
 	if c.starts, err = recall(config.Store.Starts()); err != nil {
 		c.log("The list of starts was broken, so this one is new: %v", err)
+	}
+	if c.projects, err = recallProjects(config.Store.Projects()); err != nil {
+		c.log("The list of projects was broken, so this one is new: %v", err)
 	}
 	return c, nil
 }
@@ -296,24 +305,20 @@ func (c *Control) Look() State {
 	}
 	for _, a := range c.live {
 		s.Agents = append(s.Agents, Agent{
-			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.folders[0]), State: a.state, Since: a.since,
+			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.project), State: a.state, Since: a.since,
 			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
-			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings, a.product.ID),
+			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings),
 		})
 	}
 	return s
 }
 
 // others says whether an agent with these settings may do something else than one that starts now.
-func others(a, b settings.Settings, product string) bool {
-	if a.NeedsLogins() {
-		was, _ := a.Product(product)
-		now, _ := b.Product(product)
-		if !slices.Equal(was.Logins, now.Logins) {
-			return true
-		}
+func others(a, b settings.Settings) bool {
+	if a.NeedsLogins() && !slices.Equal(a.Logins, b.Logins) {
+		return true
 	}
-	return a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
+	return a.Folder != b.Folder || a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
 }
 
 // Watch gives a channel that closes when Look is different. Get it before you call Look.
@@ -423,14 +428,10 @@ func (c *Control) Hello() protocol.Hello {
 	defer c.mu.Unlock()
 	h := protocol.Hello{
 		Protocol: protocol.Version, Version: c.config.Version, Name: c.config.Computer, System: c.config.System,
-		Products: []protocol.Folders{}, Permissions: c.settings.Permissions, Sandbox: c.sandbox(c.settings), Agents: []protocol.AgentState{},
+		Permissions: c.settings.Permissions, Sandbox: c.sandbox(c.settings), Agents: []protocol.AgentState{},
 	}
-	for _, p := range c.settings.Products {
-		folders := protocol.Folders{ID: p.ID}
-		for _, folder := range p.Folders {
-			folders.Folders = append(folders.Folders, settings.Show(folder))
-		}
-		h.Products = append(h.Products, folders)
+	if c.settings.Folder != "" {
+		h.Folder = settings.Show(c.settings.Folder)
 	}
 	var open []protocol.FromComputer
 	for _, a := range c.live {
@@ -507,7 +508,8 @@ func (c *Control) Received(m protocol.FromServer) {
 type agent struct {
 	start, chat, name string
 	product           protocol.Product
-	folders           []string
+	folder            string // all that it can open
+	project           string // where it works, in folder
 	settings          settings.Settings
 	state             protocol.State
 	since             time.Time
@@ -543,7 +545,7 @@ type request struct {
 }
 
 func (a *agent) about() string {
-	return fmt.Sprintf("the agent for chat %s about %s, in %s", a.chat, a.product.Name, settings.Show(a.folders[0]))
+	return fmt.Sprintf("the agent for chat %s about %s, in %s", a.chat, a.product.Name, settings.Show(a.project))
 }
 
 func (a *agent) take(key string, lasts int) {
@@ -594,7 +596,7 @@ func (c *Control) begin(m protocol.Start) {
 		c.saved(c.starts.set(state))
 		c.out.Put(protocol.Agent(state))
 	}
-	folders, failure := c.suits(m.Product.ID)
+	folder, failure := c.suits()
 	switch {
 	case failure != nil:
 		refuse(failure.Reason, failure.Err.Error())
@@ -607,7 +609,7 @@ func (c *Control) begin(m protocol.Start) {
 		return
 	}
 	a := &agent{
-		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folders: folders, settings: c.settings,
+		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folder: folder, project: folder, settings: c.settings,
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
 		places: make(chan struct{}, protocol.MaxAsks),
 	}
@@ -628,19 +630,18 @@ func (c *Control) begin(m protocol.Start) {
 	c.working.Go(func() { c.run(a) })
 }
 
-// suits reads the settings, so that a change by hand counts too, and gives the folders of the product. Without a failure, an agent can start with them.
-func (c *Control) suits(product string) ([]string, *agents.Failure) {
+// suits reads the settings, so that a change by hand counts too, and gives the folder of the agents. Without a failure, an agent can start with them.
+func (c *Control) suits() (string, *agents.Failure) {
 	c.read()
 	c.tell()
 	if c.broken != nil {
-		return nil, &agents.Failure{Reason: protocol.Other, Err: errors.New("the settings are broken")}
+		return "", &agents.Failure{Reason: protocol.Other, Err: errors.New("the settings are broken")}
 	}
-	found, tied := c.settings.Product(product)
-	if !tied {
-		return nil, &agents.Failure{Reason: protocol.NoFolder,
-			Err: errors.New("the product has no folder on this computer. Run \"ground-control add\" in its folder")}
+	if c.settings.Folder == "" {
+		return "", &agents.Failure{Reason: protocol.NoFolder,
+			Err: errors.New("no folder is chosen on this computer. Run \"ground-control folder <path>\"")}
 	}
-	return slices.Clone(found.Folders), nil
+	return c.settings.Folder, nil
 }
 
 // run is the life of an agent, from the approval to the end.
@@ -698,7 +699,7 @@ var errDeclined = errors.New("the person said no")
 
 // approved waits for the person when new chats are set to Ask. Only a yes goes on.
 func (c *Control) approved(a *agent) error {
-	if err := there(a.folders); err != nil {
+	if err := there(a.folder); err != nil {
 		return err
 	}
 	if a.settings.Permissions.NewChat == protocol.Allow {
@@ -707,7 +708,7 @@ func (c *Control) approved(a *agent) error {
 	c.log("Waiting to be approved on this computer: %s", a.about())
 	question := ask.Question{
 		Title: "Start an agent for a new chat?",
-		Text:  fmt.Sprintf("%s, in %s", a.product.Name, settings.Show(a.folders[0])),
+		Text:  fmt.Sprintf("%s, in %s", a.product.Name, settings.Show(a.folder)),
 		Yes:   "Start", No: "Not now",
 	}
 	asking, answered := context.WithCancel(a.ctx)
@@ -724,11 +725,11 @@ func (c *Control) approved(a *agent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// The person can have changed something while the chat waited. That counts, because the agent only starts now.
-	folders, failure := c.suits(a.product.ID)
+	folder, failure := c.suits()
 	if failure != nil {
 		return failure
 	}
-	a.folders, a.settings = folders, c.settings
+	a.folder, a.project, a.settings = folder, folder, c.settings
 	a.state, a.since = protocol.Starting, time.Now()
 	c.saved(c.starts.set(protocol.AgentState{Start: a.start, State: a.state}))
 	c.out.Put(protocol.Agent{Start: a.start, State: a.state})
@@ -761,11 +762,9 @@ func (c *Control) question(ctx context.Context, a *agent, q ask.Question) {
 	}
 }
 
-func there(folders []string) error {
-	for _, folder := range folders {
-		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-			return &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s isn't there any more", settings.Show(folder))}
-		}
+func there(folder string) error {
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s isn't there any more", settings.Show(folder))}
 	}
 	return nil
 }
@@ -782,19 +781,22 @@ func (c *Control) work(a *agent) error {
 			return err
 		}
 	}
+	if err := there(a.folder); err != nil {
+		return err
+	}
+	project := c.startsIn(a.ctx, a.folder, a.product)
 	c.mu.Lock()
+	a.project = project
 	job := agents.Job{
-		Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Address: address, Folders: a.folders, Settings: a.settings,
+		Start: a.start, Chat: a.chat, Name: a.name, Product: a.product, Address: address, Folder: a.folder, Project: project, Settings: a.settings,
 		Sandbox: c.sandbox(a.settings),
 	}
+	c.tell()
 	c.mu.Unlock()
 	if job.Settings.NeedsLogins() {
-		job.Logins = c.config.Store.OpenLogins(job.Settings, a.product.ID, func(path string, why error) {
+		job.Logins = c.config.Store.OpenLogins(job.Settings, func(path string, why error) {
 			c.log("The login %s stays closed for %s: %v", settings.Show(path), a.about(), why)
 		})
-	}
-	if err := there(job.Folders); err != nil {
-		return err
 	}
 	c.log("Starting %s", a.about())
 	return c.config.Runner.Run(a.ctx, job, h)
@@ -848,6 +850,28 @@ func (c *Control) answer(m protocol.Answer) {
 type host struct {
 	c *Control
 	a *agent
+}
+
+// Project is where the agent says that it works now.
+func (h host) Project(folder string) error {
+	found, err := within(h.a.folder, folder)
+	if err != nil {
+		return err
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if err := h.a.ctx.Err(); err != nil {
+		return err
+	}
+	if h.a.project != found {
+		h.a.project = found
+		h.c.log("Chat %s works in %s now", h.a.chat, settings.Show(found))
+		h.c.tell()
+	}
+	if err := h.c.projects.set(h.a.product.ID, found); err != nil {
+		h.c.log("The list of projects couldn't be saved: %v", err)
+	}
+	return nil
 }
 
 func (h host) Log(format string, values ...any) {

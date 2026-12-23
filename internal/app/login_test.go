@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 	first := r.server.Known()
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	agent := r.Runner.(*fake.Runner).Agent(t, 1)
-	has(t, r.must("logout"), "is logged out", "folders and permissions stay")
+	has(t, r.must("logout"), "is logged out", "folder and permissions stay")
 	r.loggedOut()
 	if agent.Ctx.Err() == nil {
 		t.Error("the agent still runs")
@@ -43,7 +44,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 	if r.server.Known() != "" {
 		t.Error("the login still counts in CloudReady")
 	}
-	has(t, r.must("status"), "Not logged in", "ground-control login", "Shop: ")
+	has(t, r.must("status"), "Not logged in", "ground-control login", "Folder: "+filepath.Join("~", "shop"))
 	has(t, r.must("logout"), "isn't logged in")
 
 	go r.server.Answer("sam@example.com")
@@ -52,7 +53,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 		t.Errorf("opened %v", r.opened)
 	}
 	hello := r.server.Connected(2)
-	if len(hello.Products) != 1 || hello.Permissions.Deploy != protocol.Ask {
+	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	if now := r.server.Known(); now == first || now == "" {
@@ -63,21 +64,23 @@ func TestLogOutAndInAgain(t *testing.T) {
 	}
 }
 
-func TestAnotherAccountHasNoFolders(t *testing.T) {
+func TestAnotherAccountKeepsTheFolder(t *testing.T) {
 	r := installed(t)
 	r.must("logout")
 	go r.server.Answer("kim@example.com")
-	has(t, r.must("login"), "as kim@example.com", "another account", "ground-control add")
+	has(t, r.must("login"), "as kim@example.com", "that it had")
 	hello := r.server.Connected(2)
-	if len(hello.Products) != 0 || hello.Permissions.Deploy != protocol.Ask {
+	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	now, err := r.Store.Load()
-	if err != nil || now.Account != "kim@example.com" || len(now.Products) != 0 {
+	if err != nil || now.Account != "kim@example.com" || filepath.Base(now.Folder) != "shop" {
 		t.Errorf("%+v, %v", now, err)
 	}
 	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
-	fake.Eventually(t, "no folder", func() bool { return r.server.States("start_9") == "failed:no-folder" })
+	fake.Eventually(t, "it runs", func() bool {
+		return r.server.States("start_9") == "starting running"
+	})
 }
 
 func TestLogOutWithoutAConnection(t *testing.T) {

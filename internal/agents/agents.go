@@ -25,13 +25,16 @@ type Job struct {
 	Start string
 	Chat  string
 	// What CloudReady calls them. Only for showing: never put them in a command or a path.
-	Name    string
-	Product string
+	Name string
+	// Product that the chat is about. Its id is what the project is remembered under.
+	Product protocol.Product
 	// Address is that of the MCP server for this chat. It has the key in it, which connects one agent, once. It never goes in a log, nor in the
 	// arguments of a program, where others on this computer can see it.
 	Address string
-	// Folders of the product, as full paths. The agent starts in the first. All of them are there.
-	Folders []string
+	// Folder is all that the agent can open, as a full path. It is there.
+	Folder string
+	// Project is where it starts: a folder in Folder, or Folder itself when none is known.
+	Project string
 	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
 	Settings settings.Settings
 	// Logins that the person opened for deploying, as full paths. They only count with the sandbox: with Ask, only for a command that was allowed.
@@ -60,6 +63,9 @@ type Host interface {
 	Page(open func() error)
 	// Refused tells of a website that isn't on the list of the person, so that they can add it. An agent chooses these names.
 	Refused(website string)
+	// Project says that the agent works in this folder now, which has to be in Job.Folder. It is remembered for the product, so that the next
+	// agent for it starts there.
+	Project(folder string) error
 	// Log writes a line in the log on this computer.
 	Log(format string, values ...any)
 }

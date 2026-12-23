@@ -12,7 +12,7 @@ import (
 )
 
 // Version is the number of the protocol. Every change of a message is a new number.
-const Version = 1
+const Version = 2
 
 // The most bytes that one message can have.
 const (
@@ -28,14 +28,12 @@ const MaxExact = 16_000
 const MaxAsks = 20
 
 const (
-	maxName     = 200
-	maxAccount  = 320
-	maxFolder   = 400
-	maxVersion  = 40
-	maxProducts = 200
-	maxFolders  = 20
-	maxAgents   = 100
-	maxLasts    = 60 * 60 * 1000
+	maxName    = 200
+	maxAccount = 320
+	maxFolder  = 400
+	maxVersion = 40
+	maxAgents  = 100
+	maxLasts   = 60 * 60 * 1000
 )
 
 // FromServer is a message that CloudReady sends.
@@ -76,7 +74,7 @@ type Start struct {
 	Lasts int `json:"lasts"`
 }
 
-// Product says which one, and what to call it. Which folder that is, only this computer knows.
+// Product says which one, and what to call it. Where on this computer its project is, only the computer knows.
 type Product struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -115,18 +113,12 @@ type Hello struct {
 	Version string `json:"version"`
 	Name    string `json:"name"`
 	System  System `json:"system"`
-	// The products that have a folder here.
-	Products    []Folders   `json:"products"`
+	// The folder that all agents work in, as the person sees it, such as "~/dev". Empty while none is chosen.
+	Folder      string      `json:"folder"`
 	Permissions Permissions `json:"permissions"`
 	Sandbox     Sandbox     `json:"sandbox"`
 	// The agents that are here, and those that ended without CloudReady having heard it.
 	Agents []AgentState `json:"agents"`
-}
-
-// Folders are those of one product, as the person sees them, such as "~/dev/shop". An agent starts in the first.
-type Folders struct {
-	ID      string   `json:"id"`
-	Folders []string `json:"folders"`
 }
 
 // Permissions are what the person chose, only to show it. They change on this computer and nowhere else.
@@ -200,8 +192,8 @@ func (s State) Ends() bool { return s == Declined || s == Stopped || s == Failed
 type Reason string
 
 const (
-	NoFolder     Reason = "no-folder"     // the product has no folder on this computer
-	FolderGone   Reason = "folder-gone"   // it has one, but that isn't there any more
+	NoFolder     Reason = "no-folder"     // no folder is chosen on this computer
+	FolderGone   Reason = "folder-gone"   // one is chosen, but it isn't there any more
 	NotInstalled Reason = "not-installed" // Claude Code isn't on this computer
 	Outdated     Reason = "outdated"      // Claude Code is too old
 	NotLoggedIn  Reason = "not-logged-in" // Claude Code isn't logged in
@@ -255,12 +247,13 @@ type Alive struct{}
 // Look asks whose setup key this is. The key can still be used after that.
 type Look struct {
 	Key string `json:"key"`
+	// That of the Ground Control that asks, so that CloudReady answers in its words.
+	Protocol int `json:"protocol"`
 }
 
 // Looked is what the person has to see before this computer connects.
 type Looked struct {
-	Account string  `json:"account"`
-	Product Product `json:"product"`
+	Account string `json:"account"`
 }
 
 // Connect uses the setup key up. This computer makes its credential by itself, see NewCredential.
@@ -292,18 +285,6 @@ type LogInCode struct {
 type LoggedInAs struct {
 	Account  string `json:"account"`
 	Computer string `json:"computer"`
-}
-
-// Products are those of the account that can have a folder here.
-type Products struct {
-	Products []ProductThere `json:"products"`
-}
-
-type ProductThere struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// A chat about it failed on this computer because it has no folder.
-	Wanted bool `json:"wanted"`
 }
 
 // Speaks is what CloudReady answers when it doesn't speak the protocol of a Hello.
@@ -441,9 +422,7 @@ func (m Hello) check() error {
 		line("version", m.Version, 1, maxVersion),
 		line("name", m.Name, 1, maxName),
 		m.System.check(),
-		each("products", m.Products, 0, maxProducts, func(p Folders) error {
-			return first(id("product", p.ID), each("folders", p.Folders, 1, maxFolders, func(f string) error { return line("folder", f, 1, maxFolder) }))
-		}),
+		line("folder", m.Folder, 0, maxFolder),
 		m.Permissions.Check(),
 		oneOf("sandbox", m.Sandbox, SandboxOn, SandboxOff, SandboxNone),
 		each("agents", m.Agents, 0, maxAgents, AgentState.check),
@@ -491,10 +470,10 @@ func (m Withdraw) check() error { return id("request", m.Request) }
 func (m NewKey) check() error   { return id("start", m.Start) }
 func (Alive) check() error      { return nil }
 
-func (m Look) check() error { return matches("key", keyForm, m.Key) }
-func (m Looked) check() error {
-	return first(line("account", m.Account, 1, maxAccount), m.Product.check())
+func (m Look) check() error {
+	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Version, Version))
 }
+func (m Looked) check() error { return line("account", m.Account, 1, maxAccount) }
 func (m Connect) check() error {
 	return first(matches("key", keyForm, m.Key), matches("credential", credentialForm, m.Credential), line("name", m.Name, 1, maxName), m.System.check())
 }
@@ -507,9 +486,6 @@ func (m LogInCode) check() error {
 }
 func (m LoggedInAs) check() error {
 	return first(line("account", m.Account, 1, maxAccount), id("computer", m.Computer))
-}
-func (m Products) check() error {
-	return each("products", m.Products, 0, 1000, func(p ProductThere) error { return Product{p.ID, p.Name}.check() })
 }
 func (m Speaks) check() error {
 	return each("speaks", m.Speaks, 1, 100, func(n int) error { return between("speaks", n, 1, 1_000_000) })

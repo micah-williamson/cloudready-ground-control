@@ -48,8 +48,17 @@ func (s Settings) NeedsLogins() bool {
 }
 
 // Login gives the full path of a login that agents may read for deploying, without links in it. It only looks at where it is, and never opens it. It
-// refuses what has more in it than a login: the home folder, the settings of Ground Control, the login of the agent itself, and folders of products.
-func (s Store) Login(path string, products []Product) (string, error) {
+// refuses what has more in it than a login: the home folder, the settings of Ground Control, the login of the agent itself, and the folder of the
+// agents.
+func (s Store) Login(path string) (string, error) {
+	now, err := s.Load()
+	if err != nil && !errors.Is(err, ErrNone) {
+		return "", err
+	}
+	return s.login(path, now.Folder)
+}
+
+func (s Store) login(path, agents string) (string, error) {
 	full, err := filepath.Abs(path)
 	if err == nil {
 		full, err = filepath.EvalSymlinks(full)
@@ -80,25 +89,32 @@ func (s Store) Login(path string, products []Product) (string, error) {
 			return "", fmt.Errorf("%s can't be opened, because the login of the agent itself is there", Show(full))
 		}
 	}
-	for _, p := range products {
-		for _, folder := range p.Folders {
-			if inside(folder, full) {
-				return "", fmt.Errorf("%s is in a folder of %s, where agents of %s can read and change it anyway. Keep the login outside of it", Show(full), p.Name, p.Name)
-			}
-			if inside(full, folder) {
-				return "", fmt.Errorf("%s has a folder of %s in it", Show(full), p.Name)
-			}
+	if agents != "" {
+		if inside(agents, full) {
+			return "", fmt.Errorf("%s is in %s, where agents can read and change it anyway. Keep the login outside of it", Show(full), Show(agents))
+		}
+		if inside(full, agents) {
+			return "", fmt.Errorf("%s has the folder of the agents in it", Show(full))
 		}
 	}
 	return full, nil
 }
 
-// OpenLogins are those that an agent of this product gets now. One that isn't there any more, or that leads elsewhere since the person agreed to it,
-// stays closed, and `closed` hears why. One that programs look for at a link is there twice.
-func (s Store) OpenLogins(now Settings, product string, closed func(path string, why error)) (open []string) {
-	p, _ := now.Product(product)
-	for _, path := range p.Logins {
-		found, err := s.Login(path, now.Products)
+// LoginsIn are the opened logins that are in a folder. Agents that work there can read those, whatever Deploy is set to.
+func (s Settings) LoginsIn(folder string) (in []string) {
+	for _, path := range s.Logins {
+		if inside(folder, path) {
+			in = append(in, path)
+		}
+	}
+	return in
+}
+
+// OpenLogins are those that an agent gets now. One that isn't there any more, or that leads elsewhere since the person agreed to it, stays closed,
+// and `closed` hears why. One that programs look for at a link is there twice.
+func (s Store) OpenLogins(now Settings, closed func(path string, why error)) (open []string) {
+	for _, path := range now.Logins {
+		found, err := s.login(path, now.Folder)
 		if err == nil && found != path {
 			err = errors.New("it leads somewhere else now")
 		}
@@ -137,17 +153,16 @@ func linked(open []string) (places []string) {
 	return places
 }
 
-// Found are the usual places of logins that are on this computer and that this product doesn't have yet.
-func (s Store) Found(now Settings, product string) (found []LoginPlace) {
+// Found are the usual places of logins that are on this computer and that aren't open yet.
+func (s Store) Found(now Settings) (found []LoginPlace) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
-	p, _ := now.Product(product)
 	for _, place := range loginPlaces {
 		place.Path = filepath.Join(home, filepath.FromSlash(place.Path))
-		full, err := s.Login(place.Path, now.Products)
-		if err == nil && !slices.ContainsFunc(p.Logins, func(has string) bool { return inside(has, full) }) {
+		full, err := s.login(place.Path, now.Folder)
+		if err == nil && !slices.ContainsFunc(now.Logins, func(has string) bool { return inside(has, full) }) {
 			found = append(found, place)
 		}
 	}
@@ -163,62 +178,46 @@ func ForGit(path string) bool {
 	})
 }
 
-// AddLogin opens one for a product, as Login gave it. What was open inside of it is part of it then.
-func (s *Settings) AddLogin(product, path string) error {
-	p, err := s.product(product)
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(p.Logins, func(has string) bool { return inside(has, path) }) {
+// AddLogin opens one, as Login gave it. What was open inside of it is part of it then.
+func (s *Settings) AddLogin(path string) error {
+	if slices.ContainsFunc(s.Logins, func(has string) bool { return inside(has, path) }) {
 		return nil
 	}
-	p.Logins = slices.DeleteFunc(p.Logins, func(has string) bool { return inside(path, has) })
-	if len(p.Logins) >= mostLogins {
-		return fmt.Errorf("a product can't have more than %d logins", mostLogins)
+	rest := slices.DeleteFunc(slices.Clone(s.Logins), func(has string) bool { return inside(path, has) })
+	if len(rest) >= mostLogins {
+		return fmt.Errorf("there can't be more than %d logins", mostLogins)
 	}
-	p.Logins = append(p.Logins, path)
+	s.Logins = append(rest, path)
 	return nil
 }
 
 // RemoveLogin closes one, and gives it as it was in the settings. It doesn't have to be there any more.
-func (s *Settings) RemoveLogin(product, path string) (string, error) {
-	p, err := s.product(product)
-	if err != nil {
-		return "", err
-	}
+func (s *Settings) RemoveLogin(path string) (string, error) {
 	full, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	i := slices.Index(p.Logins, full) // first as it is written: the path can be a link by now
+	i := slices.Index(s.Logins, full) // first as it is written: the path can be a link by now
 	if i < 0 {
-		i = slices.Index(p.Logins, resolved(full))
+		i = slices.Index(s.Logins, resolved(full))
 	}
 	if i < 0 {
-		return "", fmt.Errorf("%s isn't open for %s", Show(full), p.Name)
+		return "", fmt.Errorf("%s isn't open", Show(full))
 	}
-	full = p.Logins[i]
-	p.Logins = slices.Delete(p.Logins, i, i+1)
+	full = s.Logins[i]
+	s.Logins = slices.Delete(slices.Clone(s.Logins), i, i+1)
 	return full, nil
 }
 
-func (s *Settings) product(id string) (*Product, error) {
-	i := slices.IndexFunc(s.Products, func(p Product) bool { return p.ID == id })
-	if i < 0 {
-		return nil, errors.New("this product has no folder on this computer")
+func checkLogins(logins []string) error {
+	if len(logins) > mostLogins {
+		return fmt.Errorf("there can't be more than %d logins", mostLogins)
 	}
-	return &s.Products[i], nil
-}
-
-func checkLogins(p Product) error {
-	if len(p.Logins) > mostLogins {
-		return fmt.Errorf("product %s can't have more than %d logins", p.ID, mostLogins)
-	}
-	for i, path := range p.Logins {
+	for i, path := range logins {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return fmt.Errorf("the login %q has to be a full path", path)
 		}
-		for j, other := range p.Logins {
+		for j, other := range logins {
 			if i != j && inside(other, path) {
 				return fmt.Errorf("the login %q is a part of %q", path, other)
 			}

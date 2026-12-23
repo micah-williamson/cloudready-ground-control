@@ -24,7 +24,7 @@ func (a App) login(ctx context.Context, arguments []string) error {
 	}
 	waiting, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	now, same, err := a.here().In(waiting, func(code, address string) {
+	now, err := a.here().In(waiting, func(code, address string) {
 		if err := a.Open(address); err == nil {
 			fmt.Fprint(a.Out, "CloudReady opens in your browser. If it doesn't, go to:\n")
 		} else {
@@ -44,11 +44,7 @@ func (a App) login(ctx context.Context, arguments []string) error {
 	stop()
 	a.journal().Write("Logged in as %s", now.Account)
 	fmt.Fprintf(a.Out, "This computer is logged in as %s.\n", now.Account)
-	if same {
-		fmt.Fprintln(a.Out, "It has the folders and permissions that it had.")
-	} else {
-		fmt.Fprintln(a.Out, "That is another account than before, so its products have no folders here yet. Run \"ground-control add\" in the folder of each.\nThe permissions stay as they were.")
-	}
+	fmt.Fprintln(a.Out, "It has the folder and permissions that it had.")
 	return a.start(ctx, nil)
 }
 
@@ -71,7 +67,7 @@ func (a App) logout(ctx context.Context, arguments []string) error {
 	}
 	a.journal().Write("Logged out")
 	stopped := !running || a.quiet(ctx)
-	fmt.Fprintln(a.Out, "This computer is logged out. Its folders and permissions stay. Log in again with: ground-control login")
+	fmt.Fprintln(a.Out, "This computer is logged out. Its folder and permissions stay. Log in again with: ground-control login")
 	if untold {
 		fmt.Fprintln(a.Out, "CloudReady couldn't be told. Press \"Disconnect\" at this computer in your account settings too.")
 	}

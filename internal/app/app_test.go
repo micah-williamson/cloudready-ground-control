@@ -123,7 +123,10 @@ func TestFromInstallToUninstall(t *testing.T) {
 	}
 	has(t, said, "sam@example.com", "including keys", sandbox, "Connected to CloudReady")
 	want := ask.Question{Title: "Connect this computer?", Yes: "Connect", No: "Cancel", Text: "The CloudReady account sam@example.com at " + r.server.URL +
-		" can then start agents here, in " + filepath.Join("~", "shop") + ", with the permissions you chose."}
+		" can then start agents here, with the permissions you chose. They can open everything in " + filepath.Join("~", "shop") + "."}
+	if noSandbox() {
+		want.Text += " There is no sandbox on this system, so they can open whatever you can."
+	}
 	if got := r.person.Asked()[0]; got != want {
 		t.Errorf("asked %+v", got)
 	}
@@ -139,13 +142,11 @@ func TestFromInstallToUninstall(t *testing.T) {
 	}
 
 	// Another folder.
-	r.server.SetProducts(protocol.ProductThere{ID: fake.Product.ID, Name: "Shop"}, protocol.ProductThere{ID: "prod_blog", Name: "Blog", Wanted: true},
-		protocol.ProductThere{ID: "prod_docs", Name: "Docs"})
-	r.Folder = filepath.Join(filepath.Dir(r.Folder), "blog")
-	os.Mkdir(r.Folder, 0o700)
-	has(t, r.must("add"), "Blog works in", "blog")
-	if hello := r.server.Connected(2); len(hello.Products) != 2 || hello.Products[1].ID != "prod_blog" {
-		t.Errorf("%+v", hello.Products)
+	os.Mkdir(filepath.Join(filepath.Dir(r.Folder), "blog"), 0o700)
+	r.person.Answers <- ask.Yes
+	has(t, r.must("folder", "~/blog"), "Agents work in "+filepath.Join("~", "blog"), "from now on")
+	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "blog") {
+		t.Errorf("%q", hello.Folder)
 	}
 
 	has(t, r.must("permissions", "--deploy", "never"), "from now on")
@@ -160,7 +161,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "ground-control approve", "Blog: ", "Never", "Restricted ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "ground-control approve", "Folder: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
@@ -270,6 +271,9 @@ func TestInstallThatDoesNotGoOn(t *testing.T) {
 	bad("never for new chats", "--new-chat", "never")
 	bad("an unknown flag", "--skip-permissions")
 	bad("something extra", "now")
+	bad("a folder that isn't there", "--folder", "nowhere")
+	bad("the home folder as --folder", "--folder", "~")
+	bad("no path", "--folder", "")
 	r.Administrator = true
 	bad("as root")
 	r.Administrator = false
@@ -336,21 +340,21 @@ func TestLoggedInAgain(t *testing.T) {
 	r.server.Know("")
 	r.server.Drop()
 	fake.Eventually(t, "logged out", func() bool { found, _ := r.Store.Credential(); return found == "" })
-	has(t, r.must("status"), "Not logged in", "Shop: ")
-	if _, err := r.do("add"); err == nil {
-		t.Error("added without a login")
-	}
-	// The same account keeps its folders. The one that runs takes the new login.
+	has(t, r.must("status"), "Not logged in", "Folder: "+filepath.Join("~", "shop"))
+	// Set up again, from another folder. The one that runs takes the new login.
 	r.Folder = filepath.Join(filepath.Dir(r.Folder), "second")
 	os.Mkdir(r.Folder, 0o700)
 	r.person.Answers <- ask.Yes
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	if hello := r.server.Connected(2); len(hello.Products[0].Folders) != 2 || hello.Permissions.Deploy != protocol.Ask {
+	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "second") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
-	// Another account doesn't get them.
+	// Logins are of the computer, so another account finds them too, and is told about them.
+	r.secret(".npmrc")
+	r.person.Answers <- ask.Yes
+	r.must("logins", "--add", "~/.npmrc")
 	r.server.Know("")
 	r.server.Drop()
 	fake.Eventually(t, "logged out", func() bool { found, _ := r.Store.Credential(); return found == "" })
@@ -359,9 +363,124 @@ func TestLoggedInAgain(t *testing.T) {
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	if hello := r.server.Connected(3); len(hello.Products[0].Folders) != 1 {
-		t.Errorf("%+v", hello)
+	r.server.Connected(3)
+	if asked := r.person.Asked(); !noSandbox() && !strings.Contains(asked[len(asked)-1].Text, "stay open: "+filepath.Join("~", ".npmrc")) {
+		t.Error("the question doesn't say which logins are open:", asked[len(asked)-1].Text)
 	}
+	r.opens(".npmrc")
+}
+
+func TestInstallWithAFolder(t *testing.T) {
+	r := set(t)
+	home, _ := os.UserHomeDir()
+	os.MkdirAll(filepath.Join(home, "dev", "app"), 0o700)
+	var asked []string
+	r.Repositories = func(_ context.Context, folder string) ([]string, error) {
+		asked = append(asked, folder)
+		return []string{filepath.Join(folder, "app")}, nil
+	}
+	r.person.Answers <- ask.Yes
+	said, err := r.install("--folder", "~/dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, said, "Agents work in "+filepath.Join("~", "dev")+". There is 1 Git repository in it.")
+	has(t, r.person.Asked()[0].Text, "everything in "+filepath.Join("~", "dev")+".")
+	if hello := r.server.Connected(1); hello.Folder != filepath.Join("~", "dev") {
+		t.Errorf("%q", hello.Folder)
+	}
+	if now, _ := r.Store.Load(); len(asked) == 0 || now.Folder != asked[0] {
+		t.Errorf("%q, %v", now.Folder, asked)
+	}
+
+	// A folder that can't be used is refused before the key is used up.
+	r = set(t)
+	r.Repositories = func(context.Context, string) ([]string, error) {
+		return nil, errors.New("there are too many repositories in it")
+	}
+	if _, err := r.install(); err == nil || !strings.Contains(err.Error(), "too many") || r.server.Known() != "" || len(r.person.Asked()) != 0 {
+		t.Error(err)
+	}
+}
+
+func TestFolder(t *testing.T) {
+	r := set(t)
+	home, _ := os.UserHomeDir()
+	dev := filepath.Join(home, "dev")
+	os.MkdirAll(filepath.Join(dev, "app"), 0o700)
+	if _, err := r.do("folder"); err == nil {
+		t.Error("there are no settings yet")
+	}
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(1)
+	shop := filepath.Join("~", "shop")
+	kept := func(want string) {
+		t.Helper()
+		has(t, r.must("folder"), "Folder: "+want)
+	}
+	kept(shop)
+
+	// Nothing changes without a yes: an agent can run this.
+	for _, answer := range []ask.Answer{ask.No, ask.None} {
+		r.person.Answers <- answer
+		if _, err := r.do("folder", "~/dev"); err == nil {
+			t.Error("changed after", answer)
+		}
+	}
+	desktop := r.Desktop
+	r.Desktop = ask.Nobody{}
+	if _, err := r.do("folder", "~/dev"); err == nil {
+		t.Error("changed with nobody there")
+	}
+	r.Terminal = typing("")
+	if _, err := r.do("folder", "~/dev"); err == nil {
+		t.Error("changed without an answer in the terminal")
+	}
+	r.Desktop, r.Terminal = desktop, noTerminal
+	kept(shop)
+
+	asked := len(r.person.Asked())
+	for _, bad := range [][]string{{"~"}, {""}, {"nowhere"}, {"~/settings"}, {dev, "more"}, {"--all"}} {
+		if _, err := r.do(append([]string{"folder"}, bad...)...); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+	has(t, r.must("folder", "."), "already")
+	if len(r.person.Asked()) != asked {
+		t.Error("asked about something that can't be done, or that is so")
+	}
+	kept(shop)
+
+	r.Repositories = func(context.Context, string) ([]string, error) { return []string{"a", "b"}, nil }
+	r.person.Answers <- ask.Yes
+	has(t, r.must("folder", "../dev"), "Agents work in "+filepath.Join("~", "dev"), "There are 2 Git repositories in it.")
+	q := r.person.Asked()[asked]
+	want := ask.Question{Title: "Change the folder?", Yes: "Change", No: "Cancel", Text: "Agents for all of your products can then open everything in " +
+		filepath.Join("~", "dev") + ", including keys in files such as .env."}
+	if noSandbox() {
+		want.Text += " There is no sandbox on this system, so they can open whatever you can."
+	}
+	if q != want {
+		t.Errorf("asked %+v", q)
+	}
+	kept(filepath.Join("~", "dev"))
+	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "dev") {
+		t.Errorf("%q", hello.Folder)
+	}
+
+	// Gone
+	os.RemoveAll(dev)
+	has(t, r.must("folder"), "isn't there any more")
+
+	// Without a folder, such as after an update from a version with several of them, no agent starts.
+	r.Store.Change(func(s *settings.Settings) error { s.Folder = ""; return nil })
+	has(t, r.must("folder"), "No folder yet. Choose one: ground-control folder <path>")
+	has(t, r.must("status"), "No folder yet. Choose one: ground-control folder <path>")
+	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
+	fake.Eventually(t, "no folder", func() bool { return r.server.States("start_9") == "failed:no-folder" })
 }
 
 func TestUninstallWithoutAConnection(t *testing.T) {
@@ -374,32 +493,6 @@ func TestUninstallWithoutAConnection(t *testing.T) {
 	has(t, r.must("uninstall"), "Disconnect")
 	if _, err := os.Stat(r.Store.Folder); err == nil {
 		t.Error("the folder is still there")
-	}
-}
-
-func TestWhichProduct(t *testing.T) {
-	one, two, three := protocol.ProductThere{ID: "p1", Name: "Shop"}, protocol.ProductThere{ID: "p2", Name: "Blog"}, protocol.ProductThere{ID: "p3", Name: "Shop"}
-	waits := protocol.ProductThere{ID: "p4", Name: "Docs", Wanted: true}
-	for _, c := range []struct {
-		all        []protocol.ProductThere
-		named, say string
-		want       string
-	}{
-		{nil, "", "1\n", ""},
-		{[]protocol.ProductThere{one}, "", "", "p1"},
-		{[]protocol.ProductThere{one, two}, "", "2\n", "p2"},
-		{[]protocol.ProductThere{one, two}, "", "", ""},
-		{[]protocol.ProductThere{one, two}, "blog", "", "p2"},
-		{[]protocol.ProductThere{one, two}, "other", "1\n", ""},
-		{[]protocol.ProductThere{one, two, three}, "Shop", "", ""},
-		{[]protocol.ProductThere{one, two, three}, "p3", "", "p3"},
-		{[]protocol.ProductThere{one, two, waits}, "", "", "p4"},
-		{[]protocol.ProductThere{one, two, waits}, "Blog", "", "p2"},
-	} {
-		got, err := App{Terminal: typing(c.say)}.which(t.Context(), c.all, c.named, "Which?")
-		if got.ID != c.want || (err == nil) != (c.want != "") {
-			t.Errorf("%+v: %+v, %v", c, got, err)
-		}
 	}
 }
 

@@ -4,11 +4,15 @@ package desktop
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/oknormal/cloudready-ground-control/internal/ask"
 )
 
 const name = "Ground Control"
+
+// folderPrompt is what the folder question of the system says.
+const folderPrompt = "Choose the folder that agents of all your products work in"
 
 // Desktop is the one of the person who is logged in to this computer.
 type Desktop struct{}
@@ -29,6 +33,19 @@ func (Desktop) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
 		return ask.None, errors.Join(ask.ErrNobody, err)
 	}
 	return answer, nil
+}
+
+// ChooseFolder has the person choose a folder, starting at `from`. It gives nothing when they closed it, and when the system has no such question,
+// after it said how to change the folder instead.
+func (Desktop) ChooseFolder(ctx context.Context, from string) (string, error) {
+	if from == "" {
+		from, _ = os.UserHomeDir()
+	}
+	chosen, err := chooseFolder(ctx, from)
+	if ctx.Err() != nil {
+		return "", nil
+	}
+	return chosen, err
 }
 
 // Open shows an address in the browser of the person.

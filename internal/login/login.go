@@ -27,20 +27,20 @@ var ErrUntold = errors.New("CloudReady couldn't be told")
 
 // In waits until the person said yes in the browser. show gets the code, which the page shows too, and the address of the page.
 //
-// The same account finds its folders again. With another one there are none: they belong to products of the account before. The permissions stay.
-func (l Login) In(ctx context.Context, show func(code, address string)) (now settings.Settings, same bool, err error) {
+// The folder, the logins and the permissions belong to the computer, so they stay, also with another account.
+func (l Login) In(ctx context.Context, show func(code, address string)) (now settings.Settings, err error) {
 	before, err := l.Store.Load()
 	if err != nil {
-		return before, false, err
+		return before, err
 	}
 	if err := l.nobody(before); err != nil {
-		return before, false, err
+		return before, err
 	}
 	credential := protocol.NewCredential()
 	client := link.NewClient(before.Server, credential, l.Version)
 	asked, err := client.AskLogin(ctx, l.Computer, l.System)
 	if err != nil {
-		return before, false, err
+		return before, err
 	}
 	defer func() {
 		if err != nil { // nothing that CloudReady takes for logged in stays behind
@@ -50,9 +50,9 @@ func (l Login) In(ctx context.Context, show func(code, address string)) (now set
 	show(asked.Code, before.Server+"/app/login/"+asked.Login)
 	as, err := client.LoggedIn(ctx, time.Duration(asked.Lasts)*time.Millisecond, l.Every)
 	if err != nil {
-		return before, false, err
+		return before, err
 	}
-	// Before the credential, so that no connection of the new account ever starts with the folders of the one before.
+	// Before the credential, so that no connection of the new account ever goes with the name of the one before.
 	now, err = l.Store.Change(func(s *settings.Settings) error {
 		if s.Server != before.Server { // it was set up anew meanwhile
 			return errors.New("the settings changed meanwhile. Log in again")
@@ -60,15 +60,13 @@ func (l Login) In(ctx context.Context, show func(code, address string)) (now set
 		if err := l.nobody(*s); err != nil {
 			return err
 		}
-		if same = s.Account == as.Account; !same {
-			s.Account, s.Products = as.Account, settings.Defaults().Products
-		}
+		s.Account = as.Account
 		return nil
 	})
 	if err == nil {
 		err = l.Store.LogIn(credential)
 	}
-	return now, same, err
+	return now, err
 }
 
 // nobody makes sure that no one is logged in.
@@ -81,7 +79,7 @@ func (l Login) nobody(s settings.Settings) error {
 }
 
 // Out deletes the credential here and then ends it in CloudReady. In between, gone tells the Ground Control that runs, which stops its agents. Without
-// a connection it gives ErrUntold. Folders and permissions stay.
+// a connection it gives ErrUntold. The folder and the permissions stay.
 func (l Login) Out(ctx context.Context, gone func()) error {
 	credential, unreadable := l.Store.Credential()
 	now, broken := l.Store.Load()

@@ -9,6 +9,7 @@ import (
 	"html"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -202,6 +203,57 @@ func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
 		return ask.No, nil // also when it was closed: it doesn't say which
 	}
 	return ask.None, err
+}
+
+// chooseFolder asks with the folder dialog of zenity or kdialog. Without them, a notification says how to change the folder instead.
+func chooseFolder(ctx context.Context, from string) (string, error) {
+	if here := screen(); here != nil {
+		for _, dialog := range [][]string{
+			{"zenity", "--file-selection", "--directory", "--title=" + folderPrompt, "--filename=" + from + "/"},
+			{"kdialog", "--title", folderPrompt, "--getexistingdirectory", from},
+		} {
+			program, err := exec.LookPath(dialog[0])
+			if err != nil {
+				continue
+			}
+			command := exec.CommandContext(ctx, program, dialog[1:]...)
+			command.Env = here
+			var failed strings.Builder
+			command.Stderr = &failed
+			out, err := command.Output()
+			var exit *exec.ExitError
+			switch {
+			case err == nil:
+				return strings.TrimSuffix(string(out), "\n"), nil
+			case ctx.Err() != nil:
+				return "", nil
+			case errors.As(err, &exit) && exit.ExitCode() == 1 && !strings.Contains(failed.String(), "cannot open display"):
+				return "", nil // it was closed
+			}
+		}
+	}
+	return "", tell(ctx, "To change the folder", "Run: ground-control folder <path>")
+}
+
+// tell shows a notification without buttons.
+func tell(ctx context.Context, title, text string) error {
+	c, err := bus()
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ctx, done := context.WithTimeout(ctx, 10*time.Second)
+	defer done()
+	const service, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+	var can []string
+	if err := c.Object(service, path).CallWithContext(ctx, service+".GetCapabilities", 0).Store(&can); err != nil {
+		return err
+	}
+	if slices.Contains(can, "body-markup") {
+		text = html.EscapeString(text)
+	}
+	return c.Object(service, path).CallWithContext(ctx, service+".Notify", 0, name, uint32(0), "dialog-information", title, text,
+		[]string{}, map[string]dbus.Variant{}, int32(-1)).Err
 }
 
 // screen gives the variables for a program that shows something, or nil when there is no screen. Ground Control can have started before the desktop,

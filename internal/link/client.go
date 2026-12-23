@@ -73,7 +73,7 @@ const setupTime = 30 * time.Second
 
 // Look says whose setup key this is.
 func (c *Client) Look(ctx context.Context, key string) (protocol.Looked, error) {
-	return plain[protocol.Look, protocol.Looked](ctx, c, http.MethodPost, "/setup/look", &protocol.Look{Key: key})
+	return plain[protocol.Look, protocol.Looked](ctx, c, http.MethodPost, "/setup/look", &protocol.Look{Key: key, Protocol: protocol.Version})
 }
 
 // Connect uses the setup key up. When the answer gets lost, it sends the same again, and CloudReady gives the same answer.
@@ -127,11 +127,6 @@ func (c *Client) CancelLogin(ctx context.Context) {
 	}
 }
 
-// Products are those of the account that can have a folder here.
-func (c *Client) Products(ctx context.Context) (protocol.Products, error) {
-	return plain[protocol.Look, protocol.Products](ctx, c, http.MethodGet, "/products", nil)
-}
-
 // LogOut ends the credential. It is fine when that had happened before.
 func (c *Client) LogOut(ctx context.Context) error {
 	ctx, done := context.WithTimeout(ctx, setupTime)
@@ -149,7 +144,12 @@ func (c *Client) LogOut(ctx context.Context) error {
 
 type refused struct{ status int }
 
-func (r *refused) Error() string { return fmt.Sprintf("CloudReady answered with %d", r.status) }
+func (r *refused) Error() string {
+	if r.status == http.StatusConflict {
+		return "CloudReady needs another version of Ground Control"
+	}
+	return fmt.Sprintf("CloudReady answered with %d", r.status)
+}
 
 func plain[Asks, Gets protocol.Plain](ctx context.Context, c *Client, method, path string, asks *Asks) (Gets, error) {
 	var none Gets

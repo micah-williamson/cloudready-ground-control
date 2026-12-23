@@ -10,7 +10,7 @@ This document describes all messages between CloudReady and Ground Control. Clou
 | [`key`](#key) | Give an agent that is here a new key for its chat |
 | [`name`](#name) | Call the chat something else in the menu |
 
-**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, and names to show. Folders and permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
+**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, and names to show. The folder and the permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
 
 This doesn't make an agent harmless. An agent acts on what is said in its chat, and that comes through CloudReady. Whoever controls the account or the server can have it do what its permissions allow, and can answer its permission requests.
 
@@ -48,7 +48,7 @@ The computer sends its messages one after another, in the order in which things 
 
 When someone presses "Disconnect" in CloudReady, the server closes the connection. The computer tries to connect again about a second later, gets 401, and stops its agents. There is no message for it. A computer that is offline then hears it when it is back, and until then its agents have only lost their chats.
 
-**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as a folder or a permission, Ground Control connects anew with another `hello`. Its agents don't notice.
+**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as the folder or a permission, Ground Control connects anew with another `hello`. Its agents don't notice.
 
 ## What is refused
 
@@ -107,7 +107,7 @@ Start an agent for a chat.
 | `start` | Id of this start. Every later message about the agent has it |
 | `chat` | Id of the chat, to open it in the browser |
 | `name` | What the menu calls the chat. Line, 0 to 200 characters. Empty while nothing was said in it |
-| `product` | `id`, which the computer looks up its folder with, and `name`, a line of 1 to 200 characters |
+| `product` | `id` and `name`, a line of 1 to 200 characters. With them the computer picks where in its folder the agent starts |
 | `key` | Connects one agent to this chat, once. Ground Control makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
 | `lasts` | How long the key works when nobody uses it |
 
@@ -164,14 +164,11 @@ Opens a connection, and says all that CloudReady knows about the computer.
 ```json
 {
   "type": "hello",
-  "protocol": 1,
-  "version": "0.1.0",
+  "protocol": 2,
+  "version": "0.2.0",
   "name": "office-desktop",
   "system": "linux",
-  "products": [
-    { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "folders": ["~/dev/cloudready"] },
-    { "id": "prod_c8tm2zv6kq4xn9wb3hdf", "folders": ["~/dev/shop", "~/dev/shop-app"] }
-  ],
+  "folder": "~/dev",
   "permissions": {
     "newChat": "allow",
     "edit": "allow",
@@ -196,12 +193,12 @@ Opens a connection, and says all that CloudReady knows about the computer.
 | `version` | Of Ground Control. Line, 1 to 40 characters |
 | `name` | Of the computer. Line, 1 to 200 characters |
 | `system` | `linux`, `macos` or `windows` |
-| `products` | At most 200 that have a folder here. `folders` has 1 to 20 lines of up to 400 characters, with `~` for the home folder. An agent starts in the first |
+| `folder` | The one that all agents work in. Line, 0 to 400 characters, with `~` for the home folder. Empty while none is chosen |
 | `permissions` | What the person chose. All eight are always there |
 | `sandbox` | `on`, `off`, or `none` on a system that has none |
 | `agents` | At most 100: `start`, `state` and `reason` as in [`agent`](#agent). Those that are here, and those that ended without a message about it having arrived |
 
-**The names of folders and the permissions are sent so that CloudReady can show them**, such as "On office-desktop, in ~/dev/cloudready". It can't change them. Nothing else about the files is in a message, apart from what an [`ask`](#ask) shows. What isn't sent: the lists of websites, what the browser that agents can open may reach, and which logins were opened for deploying.
+**The name of the folder and the permissions are sent so that CloudReady can show them**, such as "On office-desktop, in ~/dev". It can't change them. Nothing else about the files is in a message, apart from what an [`ask`](#ask) shows. What isn't sent: the lists of websites, what the browser that agents can open may reach, and which logins were opened for deploying.
 
 | Permission | Can be | About |
 | --- | --- | --- |
@@ -239,8 +236,8 @@ Nothing comes after `declined`, `stopped` and `failed`. "Try again" is a new `st
 
 | `reason` | |
 | --- | --- |
-| `no-folder` | The product has no folder on this computer |
-| `folder-gone` | It has one, but that isn't there any more |
+| `no-folder` | No folder is chosen on this computer |
+| `folder-gone` | One is chosen, but it isn't there any more |
 | `not-installed` | Claude Code isn't on this computer |
 | `outdated` | Claude Code is too old |
 | `not-logged-in` | Claude Code isn't logged in |
@@ -332,7 +329,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Versions
 
-`protocol` is one number for all of this, now 1. It isn't the version of Ground Control.
+`protocol` is one number for all of this, now 2. It isn't the version of Ground Control.
 
 - **Every change is a new number**, also a new field or a new reason, because both sides refuse what they don't know.
 - **CloudReady speaks several at once**, and to each computer only the one that its `hello` has. Someone who doesn't update keeps what they have.
@@ -344,21 +341,21 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Setting up
 
-These are plain requests with one answer, for `ground-control install`, `add`, `login`, `logout` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
+These are plain requests with one answer, for `ground-control install`, `login`, `logout` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
 
 ### `POST /api/ground-control/setup/look`
 
 Whose setup key is this? The person sees that on the desktop and has to agree before the computer connects.
 
 ```json
-{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652" }
+{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 2 }
 ```
 
 ```json
-{ "account": "sam@example.com", "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" } }
+{ "account": "sam@example.com" }
 ```
 
-It doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
+`protocol` is that of the Ground Control that asks, and 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions). The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
 
 ### `POST /api/ground-control/setup`
 
@@ -381,28 +378,13 @@ Uses the key up, and connects this computer to the account.
 - So when the answer got lost, the computer sends the same again and gets the same answer, for as long as the key lasts. With another credential, a used key gets 404.
 - The credential only opens the addresses in this document. It can't open the account.
 
-### `GET /api/ground-control/products`
-
-With the credential. The products of the account that can have a folder here, for `ground-control add`.
-
-```json
-{
-  "products": [
-    { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady", "wanted": false },
-    { "id": "prod_c8tm2zv6kq4xn9wb3hdf", "name": "Shop", "wanted": true }
-  ]
-}
-```
-
-`wanted` says that the last start of a chat about it failed on this computer with `no-folder`. When that is one product, `add` doesn't have to ask which.
-
 ### `DELETE /api/ground-control/computer`
 
 With the credential. Logs this computer out: the credential ends. 204, and 401 when it had ended before.
 
 ## Logging in again
 
-A computer that was logged out keeps its folders and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Ground Control never asks for a password or a code from an email.
+A computer that was logged out keeps its folder and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Ground Control never asks for a password or a code from an email.
 
 ### `POST /api/ground-control/login`
 
@@ -435,7 +417,7 @@ With the new credential, every 2 seconds. 204 until the person said yes, and the
 
 From then on the credential counts. 404 says that the person said no, or that the time is over. With any other answer, or none, the computer goes on asking until `lasts` is over.
 
-When `account` is another one than before, Ground Control forgets the folders before it connects: they belong to products of the other account. The permissions stay.
+The folder and the permissions belong to the computer, so they stay, also when `account` is another one than before.
 
 ### `DELETE /api/ground-control/login`
 

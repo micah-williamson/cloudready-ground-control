@@ -59,7 +59,6 @@ type Server struct {
 
 	mu         sync.Mutex
 	credential string // of the one computer that it knows
-	products   []protocol.ProductThere
 	refuse     func(*http.Request) int
 	mute       bool
 	hellos     []protocol.Hello
@@ -72,11 +71,11 @@ type Server struct {
 	account    string          // who said yes to that
 }
 
-// Product is the one of the setup key.
+// Product is one of the account.
 var Product = protocol.Product{ID: "prod_shop", Name: "Shop"}
 
 func NewServer(t *testing.T) *Server {
-	s := &Server{t: t, products: []protocol.ProductThere{{ID: Product.ID, Name: Product.Name}}}
+	s := &Server{t: t}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(func() {
 		s.Drop()
@@ -97,12 +96,6 @@ func (s *Server) Known() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.credential
-}
-
-func (s *Server) SetProducts(all ...protocol.ProductThere) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.products = all
 }
 
 // Refuse gives a status for a request, or 0 to answer it as usual. nil is as usual for all.
@@ -260,13 +253,13 @@ func (s *Server) Connected(n int) protocol.Hello {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	refuse, known, products := s.refuse, s.credential, s.products
+	refuse, known := s.refuse, s.credential
 	s.mu.Unlock()
 	if refuse != nil {
 		if status := refuse(r); status != 0 {
 			w.WriteHeader(status)
 			if status == http.StatusConflict {
-				io.WriteString(w, `{"speaks":[2]}`)
+				io.WriteString(w, `{"speaks":[3]}`)
 			}
 			return
 		}
@@ -279,7 +272,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/setup/look":
 		m, err := protocol.ReadPlain[protocol.Look](body)
-		reply(w, protocol.Looked{Account: "sam@example.com", Product: Product}, err, m.Key == Key)
+		reply(w, protocol.Looked{Account: "sam@example.com"}, err, m.Key == Key)
 		return
 	case "/setup":
 		m, err := protocol.ReadPlain[protocol.Connect](body)
@@ -298,8 +291,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case path == "/products":
-		reply(w, protocol.Products{Products: products}, nil, true)
 	case path == "/computer" && r.Method == http.MethodDelete:
 		s.Know("")
 		w.WriteHeader(http.StatusNoContent)

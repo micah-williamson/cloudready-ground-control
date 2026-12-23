@@ -79,7 +79,7 @@ func (c *Control) logIn(open func(string) error, again <-chan struct{}) bool {
 	defer cancel()
 	var shown sync.WaitGroup
 	c.say("")
-	now, _, err := c.login().In(ctx, func(code, address string) {
+	now, err := c.login().In(ctx, func(code, address string) {
 		c.say("The code is " + code)
 		c.browse(open, address)
 		shown.Go(func() {

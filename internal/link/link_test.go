@@ -28,7 +28,7 @@ type side struct {
 
 func (s *side) Hello() protocol.Hello {
 	s.out.Restart()
-	return protocol.Hello{Protocol: 1, Version: "0.1.0", Name: "desk", System: "linux", Products: []protocol.Folders{}, Sandbox: "on",
+	return protocol.Hello{Protocol: 2, Version: "0.2.0", Name: "desk", System: "linux", Folder: "~/dev", Sandbox: "on",
 		Permissions: protocol.Permissions{NewChat: "allow", Edit: "allow", Commands: "allow", Internet: "allow", Commit: "allow",
 			PullRequest: "allow", PushMain: "never", Deploy: "never"},
 		Agents: []protocol.AgentState{}}
@@ -257,8 +257,8 @@ func TestTheCredentialOnlyGoesToTheServer(t *testing.T) {
 	elsewhere := fake.NewServer(t)
 	elsewhere.Refuse(func(*http.Request) int { t.Error("followed it"); return 500 })
 	server := fake.NewServer(t)
-	server.Config.Handler = http.RedirectHandler(elsewhere.URL+"/api/ground-control/products", http.StatusTemporaryRedirect)
-	if _, err := link.NewClient(server.URL, credential, "0.1.0").Products(context.Background()); err == nil {
+	server.Config.Handler = http.RedirectHandler(elsewhere.URL+"/api/ground-control/setup/look", http.StatusTemporaryRedirect)
+	if _, err := link.NewClient(server.URL, credential, "0.1.0").Look(context.Background(), fake.Key); err == nil {
 		t.Error("no error")
 	}
 }

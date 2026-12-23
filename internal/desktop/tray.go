@@ -213,6 +213,8 @@ func (t *tray) press(p menu.Press) {
 		if err := browser(menu.Address(t.c.Look().Settings.Server, p.Chat)); err != nil {
 			t.c.Log("Chat %s couldn't be opened in the browser: %v", p.Chat, err)
 		}
+	case menu.ChooseFolder:
+		t.c.ChooseFolder(Desktop{}.ChooseFolder)
 	case menu.AskAgain:
 		t.c.AskAgain(p.Start)
 	case menu.OpenPage:

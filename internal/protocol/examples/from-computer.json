@@ -1,14 +1,11 @@
 [
   {
     "type": "hello",
-    "protocol": 1,
-    "version": "0.1.0",
+    "protocol": 2,
+    "version": "0.2.0",
     "name": "office-desktop",
     "system": "linux",
-    "products": [
-      { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "folders": ["~/dev/cloudready"] },
-      { "id": "prod_c8tm2zv6kq4xn9wb3hdf", "folders": ["~/dev/shop", "~/dev/shop-app"] }
-    ],
+    "folder": "~/dev",
     "permissions": {
       "newChat": "allow",
       "edit": "allow",
@@ -27,11 +24,11 @@
   },
   {
     "type": "hello",
-    "protocol": 1,
-    "version": "0.1.0",
+    "protocol": 2,
+    "version": "0.2.0",
     "name": "Büro 💻",
     "system": "windows",
-    "products": [],
+    "folder": "",
     "permissions": {
       "newChat": "ask",
       "edit": "ask",

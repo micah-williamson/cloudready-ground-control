@@ -5,10 +5,12 @@ package desktop
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -140,6 +142,68 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 		return ask.No, nil
 	}
 	return ask.None, nil
+}
+
+var (
+	browseForFolder = windows.NewLazySystemDLL("shell32.dll").NewProc("SHBrowseForFolderW")
+	pathFromList    = windows.NewLazySystemDLL("shell32.dll").NewProc("SHGetPathFromIDListW")
+)
+
+// browseInfo is BROWSEINFOW of shlobj_core.h.
+type browseInfo struct {
+	owner       uintptr
+	root        uintptr
+	displayName *uint16
+	title       *uint16
+	flags       uint32
+	callback    uintptr
+	parameter   uintptr
+	image       int32
+}
+
+// chooseFolder shows the folder dialog of the shell. It can't be taken away from outside, so when ctx ends, nobody waits for it any more, and it
+// goes with the program. It always starts at the top, and not at `from`.
+func chooseFolder(ctx context.Context, _ string) (string, error) {
+	if err := browseForFolder.Find(); err != nil {
+		return "", err
+	}
+	title, err := windows.UTF16PtrFromString(folderPrompt)
+	if err != nil {
+		return "", err
+	}
+	type result struct {
+		folder string
+		err    error
+	}
+	chosen := make(chan result, 1)
+	go func() {
+		runtime.LockOSThread()                                                                                         // never unlocked: the thread was set up for the shell, and ends with this
+		if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != syscall.Errno(1) { // 1 says that it was done before
+			chosen <- result{err: err}
+			return
+		}
+		defer windows.CoUninitialize()
+		var shown [windows.MAX_PATH]uint16
+		info := browseInfo{displayName: &shown[0], title: title, flags: 0x0001 | 0x0040} // BIF_RETURNONLYFSDIRS, BIF_NEWDIALOGSTYLE
+		list, _, _ := browseForFolder.Call(uintptr(unsafe.Pointer(&info)))
+		if list == 0 {
+			chosen <- result{} // it was closed
+			return
+		}
+		defer windows.CoTaskMemFree(*(*unsafe.Pointer)(unsafe.Pointer(&list)))
+		var path [windows.MAX_PATH]uint16
+		if ok, _, _ := pathFromList.Call(list, uintptr(unsafe.Pointer(&path[0]))); ok == 0 {
+			chosen <- result{err: errors.New("what was chosen has no path")}
+			return
+		}
+		chosen <- result{folder: windows.UTF16ToString(path[:])}
+	}()
+	select {
+	case one := <-chosen:
+		return one.folder, one.err
+	case <-ctx.Done():
+		return "", nil
+	}
 }
 
 func screen() []string { return os.Environ() }

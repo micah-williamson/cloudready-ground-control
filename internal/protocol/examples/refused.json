@@ -312,11 +312,11 @@
       "why": "New chats that never start",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "never",
           "edit": "ask",
@@ -335,11 +335,11 @@
       "why": "Asking about the internet",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
@@ -358,11 +358,11 @@
       "why": "A permission is missing",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
@@ -377,17 +377,18 @@
       }
     },
     {
-      "why": "A product without a folder",
+      "why": "Folders for products",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
+        "folder": "~/dev",
         "products": [
           {
             "id": "prod_w5h9kx3nq7tb2mdz8vfr",
-            "folders": []
+            "folders": ["~/dev/cloudready"]
           }
         ],
         "permissions": {
@@ -405,14 +406,65 @@
       }
     },
     {
+      "why": "No word about the folder",
+      "message": {
+        "type": "hello",
+        "protocol": 2,
+        "version": "0.2.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A folder with a line break",
+      "message": {
+        "type": "hello",
+        "protocol": 2,
+        "version": "0.2.0",
+        "name": "B\u00fcro \ud83d\udcbb",
+        "system": "windows",
+        "folder": "~/dev\nConnect this computer?",
+        "permissions": {
+          "newChat": "ask",
+          "edit": "ask",
+          "commands": "never",
+          "internet": "never",
+          "commit": "ask",
+          "pullRequest": "ask",
+          "pushMain": "ask",
+          "deploy": "never"
+        },
+        "sandbox": "none",
+        "agents": []
+      }
+    },
+    {
+      "why": "A look without the protocol",
+      "message": {
+        "key": "7f3ab81c04d94e65a2c7f90b13e8d652"
+      }
+    },
+    {
       "why": "A system that there isn't",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "beos",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
@@ -431,11 +483,11 @@
       "why": "Another protocol",
       "message": {
         "type": "hello",
-        "protocol": 2,
-        "version": "0.1.0",
+        "protocol": 3,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
@@ -454,11 +506,11 @@
       "why": "A computer without a name",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
@@ -477,11 +529,11 @@
       "why": "More than was asked for",
       "message": {
         "type": "hello",
-        "protocol": 1,
-        "version": "0.1.0",
+        "protocol": 2,
+        "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
-        "products": [],
+        "folder": "~/dev",
         "permissions": {
           "newChat": "ask",
           "edit": "ask",
