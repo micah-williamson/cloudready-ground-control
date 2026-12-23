@@ -1,8 +1,8 @@
 name: Windows sandbox
-# windows-latest has no sandbox for agents, so its tests run on Windows 11.
+# windows-latest has no sandbox for agents, so what needs one is tested on Windows 11.
 on:
   push:
-    paths: ['internal/sandbox/**', 'internal/filter/**', '.github/workflows/windows-sandbox.yml']
+    paths: ['internal/sandbox/**', 'internal/filter/**', 'internal/claude/**', 'internal/commands/**', 'internal/remote/**', 'internal/app/**', 'internal/hold/**', '.github/workflows/windows-sandbox.yml']
 concurrency:
   group: windows-sandbox-${{ github.ref }}
   cancel-in-progress: true
@@ -11,12 +11,13 @@ permissions:
 jobs:
   test:
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
     env:
       GROUND_CONTROL_TEST_HELPER: C:\gc\helper\helper.exe
+      GROUND_CONTROL_TEST_BUILT: C:\gc\built
       GROUND_CONTROL_TEST_REQUIRE: 1
       GROUND_CONTROL_TEST_PLAYWRIGHT: C:\gc\node_modules
       GROUND_CONTROL_TEST_CLAUDE: C:\gc\node_modules\@anthropic-ai\claude-code-win32-arm64\claude.exe
@@ -29,10 +30,14 @@ jobs:
           cache: false
       - name: Build
         run: |
-          New-Item -ItemType Directory C:\gc | Out-Null
+          New-Item -ItemType Directory C:\gc, C:\gc\built | Out-Null
           $env:CGO_ENABLED = 0
           go build -o C:\gc\helper\helper.exe ./internal/sandbox/testdata/helper
-          go test -c -o C:\gc\sandbox.test.exe ./internal/sandbox
+          go build -o C:\gc\built\self.exe ./internal/claude/testdata/self
+          go build -o C:\gc\built\claude.exe ./internal/claude/testdata/claude
+          foreach ($package in 'sandbox', 'claude', 'app') {
+            go test -c -o "C:\gc\$package.test.exe" "./internal/$package"
+          }
           Copy-Item -Recurse internal\sandbox\testdata C:\gc\testdata
       - name: Get Git, a browser and Claude Code
         run: |
@@ -44,24 +49,36 @@ jobs:
           npx playwright-core install chromium
       - name: Test as a user without administrator rights
         run: |
-          $names = 'HELPER', 'REQUIRE', 'PLAYWRIGHT', 'CLAUDE' | ForEach-Object { "GROUND_CONTROL_TEST_$_" }
+          $names = 'HELPER', 'BUILT', 'REQUIRE', 'PLAYWRIGHT', 'CLAUDE' | ForEach-Object { "GROUND_CONTROL_TEST_$_" }
           $set = $names + 'PLAYWRIGHT_BROWSERS_PATH' | ForEach-Object { "`$env:$_ = '$([Environment]::GetEnvironmentVariable($_))'" }
           $set + @'
           $env:PATH = 'C:\gc\git\cmd;' + $env:PATH
           Set-Location C:\gc
-          .\sandbox.test.exe '-test.v' '-test.timeout=15m' *> out.txt
-          $LASTEXITCODE > finished
+          .\sandbox.test.exe '-test.v' '-test.timeout=15m' *> sandbox.txt
+          $LASTEXITCODE > sandbox.code
+          # The others start commands as Claude Code does without a sandbox: with the bash of Git
+          $env:PATH = 'C:\gc\git\bin;' + $env:PATH
+          foreach ($package in 'claude', 'app') {
+            & ".\$package.test.exe" '-test.timeout=15m' *> "$package.txt"
+            $LASTEXITCODE > "$package.code"
+          }
+          1 > finished
           '@ > C:\gc\test.ps1
           icacls C:\gc /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
           $password = ConvertTo-SecureString "Gc-$(New-Guid)" -AsPlainText -Force
           New-LocalUser person -Password $password | Out-Null
           Add-LocalGroupMember -SID S-1-5-32-545 -Member person
           Start-Process pwsh -Credential ([pscredential]::new('person', $password)) -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\gc -ArgumentList '-NoProfile', '-File', 'C:\gc\test.ps1'
-          for ($i = 0; $i -lt 200 -and -not (Test-Path C:\gc\finished); $i++) { Start-Sleep 5 }
-          Get-Content C:\gc\out.txt
-          if ((Get-Content C:\gc\finished) -ne '0') {
-            # An annotation can be read without logging in. It has room for 4096 bytes
-            $text = (Get-Content C:\gc\out.txt | Select-String -NotMatch '=== RUN|--- PASS|--- SKIP|started in|this one has it') -join "`n"
-            "::error title=Sandbox on Windows 11::$($text.Substring(0, [Math]::Min(3800, $text.Length)).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
-            exit 1
+          for ($i = 0; $i -lt 480 -and -not (Test-Path C:\gc\finished); $i++) { Start-Sleep 5 }
+          $failed = $false
+          foreach ($package in 'sandbox', 'claude', 'app') {
+            $out = Get-Content "C:\gc\$package.txt" -ErrorAction SilentlyContinue
+            "--- $package"; $out
+            if ((Get-Content "C:\gc\$package.code" -ErrorAction SilentlyContinue) -ne '0') {
+              # An annotation can be read without logging in. It has room for 4096 bytes
+              $text = ($out | Select-String -NotMatch '=== RUN|--- PASS|--- SKIP|started in|this one has it') -join "`n"
+              "::error title=$package on Windows 11::$($text.Substring(0, [Math]::Min(3800, $text.Length)).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+              $failed = $true
+            }
           }
+          if ($failed) { exit 1 }
