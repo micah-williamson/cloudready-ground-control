@@ -24,6 +24,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 - Claude Code 2.1.356 or later, installed and logged in
 - On Linux: `bubblewrap` and `passt`. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
 - On Ubuntu 24.04 and later: an AppArmor profile for Ground Control. `ground-control status` shows the command that installs it, which needs `sudo` once
+- On Windows, for the sandbox: Windows 11 24H2 or later with current updates, and PowerShell 7 or Git for Windows 2.98 or later. See [The sandbox on Windows](docs/building.md#the-sandbox-on-windows)
 - On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
 - For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
@@ -68,7 +69,7 @@ The sandbox is on by default.
 | Browser, localhost | Never, Its own ports, All | Its own ports |
 | Browser, public internet | Never, Ask, Allow | Never |
 
-It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https://passt.top) on Linux, and Seatbelt on macOS. A sandbox for Windows is in development.
+It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https://passt.top) on Linux, Seatbelt on macOS, and the process sandbox of Windows 11. Older versions of Windows and Windows Server have no sandbox, and agents run without one there.
 
 ### Guarded browser
 
