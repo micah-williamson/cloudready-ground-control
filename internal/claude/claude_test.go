@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 	}
 	if fake.InWorld() { // see TestAnAgentShowsAPage
 		dir := os.Getenv("GROUND_CONTROL_TEST_BUILT")
-		self, pretend = filepath.Join(dir, "self"), filepath.Join(dir, "claude")
+		self, pretend = os.Getenv("GROUND_CONTROL_TEST_SELF"), filepath.Join(dir, "claude")
 		os.Exit(fake.Live(m.Run))
 	}
 	dir, err := os.MkdirTemp("", "gc-claude-")

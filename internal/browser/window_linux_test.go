@@ -39,7 +39,7 @@ func screen(t *testing.T) []string {
 		fake.LeaveOut(t, err.Error())
 	}
 	if !fake.InWorld() {
-		fake.LeaveOut(t, "bwrap doesn't work here")
+		fake.LeaveOut(t, "bwrap or unshare doesn't work here")
 	}
 	return fake.Screen(t)
 }

@@ -962,6 +962,9 @@ profile ground-control ` + quoted(program) + ` flags=(attach_disconnected,mediat
 `
 }
 
+// Installer gives the start of the command that installs a package, from the content of /etc/os-release, or "" when it isn't known.
+func Installer(release string) string { return installer(release) }
+
 func installer(release string) string {
 	ids := ""
 	for line := range strings.Lines(release) {

@@ -28,7 +28,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 - For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
 
-`ground-control status` shows what the sandbox is missing.
+`ground-control status` shows what is missing for the sandbox and the guarded browser.
 
 ## How it works
 

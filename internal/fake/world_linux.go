@@ -88,9 +88,15 @@ unshare --user --mount --map-user="$u" --map-group="$g" env -i "$@" || code=$?
 exit $code
 `
 
-// World runs this program again in there, with these arguments. `dir` is a folder with what it needs besides the folder of its tests, and `env` has further
+// Possible says whether such a world can be made. AppArmor of Ubuntu doesn't let unshare mount anything, unless there is a profile for it.
+func Possible() bool {
+	return exec.Command("unshare", "--user", "--map-root-user", "--mount", "mount", "-t", "tmpfs", "none", "/mnt").Run() == nil &&
+		exec.Command("bwrap", "--unshare-all", "--ro-bind", "/", "/", "true").Run() == nil
+}
+
+// World runs this program again in there, with these arguments. `dirs` are folders with what it needs besides the folder of its tests, and `env` has further
 // variables. It gives the exit code.
-func World(dir string, env map[string]string, arguments ...string) int {
+func World(dirs []string, env map[string]string, arguments ...string) int {
 	fail := func(err error) int { fmt.Fprintln(os.Stderr, "the world of the tests:", err); return 1 }
 	stands, err := os.MkdirTemp("", "gc-world-")
 	if err != nil {
@@ -110,7 +116,7 @@ func World(dir string, env map[string]string, arguments ...string) int {
 	}
 	home := homeOf()
 	run := fmt.Sprintf("/run/user/%d", os.Getuid())
-	keep := []string{here, dir, stands, filepath.Dir(program)} // what is there of the folders that are empty otherwise
+	keep := append([]string{here, stands, filepath.Dir(program)}, dirs...) // what is there of the folders that are empty otherwise
 	path := "/usr/local/bin:/usr/bin:/bin"
 	if tools := os.Getenv("GROUND_CONTROL_TEST_TOOLS"); tools != "" {
 		path = tools + ":" + path

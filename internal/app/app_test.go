@@ -219,6 +219,13 @@ func TestWhatTheSandboxLacks(t *testing.T) {
 	if said := r.must("status"); strings.Contains(said, why) {
 		t.Errorf("nothing is missing, and it says:\n%s", said)
 	}
+	r.PageProblems = func() []sandbox.Problem {
+		return []sandbox.Problem{{What: "xauth missing", Fix: "sudo apt install xauth"}}
+	}
+	said = r.must("status")
+	if has(t, said, "Agents can't show you pages", "\nsudo apt install xauth\n"); strings.Contains(said, why) {
+		t.Errorf("only the window lacks something, and it says:\n%s", said)
+	}
 }
 
 func TestInstallThatDoesNotGoOn(t *testing.T) {

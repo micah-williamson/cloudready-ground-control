@@ -101,6 +101,9 @@ func (w *guarded) run(ctx context.Context, cmd *exec.Cmd) error {
 		}
 		w.kill()
 		<-w.ended
+		if p := unboxed(w.last.String()); p != "" {
+			return p
+		}
 		return fmt.Errorf("the sandbox of the window doesn't work: %s (%v)", strings.TrimSpace(w.last.String()), err)
 	}
 	w.pages = newPages(us, ours)
@@ -124,7 +127,23 @@ func (w *guarded) opened(port int) error {
 	}
 	w.kill()
 	<-w.ended
+	if p := unboxed(w.last.String()); p != "" {
+		return p
+	}
 	return fmt.Errorf("%w. The browser said: %q", err, strings.TrimSpace(w.last.String()))
+}
+
+// unboxed finds out from what was said whether the system doesn't let bwrap or the browser make a sandbox. The browser ends by itself then.
+func unboxed(said string) Problem {
+	const status = ". \"ground-control status\" says what is missing"
+	switch {
+	case strings.HasPrefix(said, "bwrap: "):
+		said, _, _ = strings.Cut(said, "\n")
+		return Problem("the system doesn't let Ground Control make the sandbox of the window (" + said + ")" + status)
+	case strings.Contains(said, "No usable sandbox"), strings.Contains(said, "run without sandboxing"):
+		return Problem("the system doesn't let the browser make its own sandbox, and without that no window opens" + status)
+	}
+	return ""
 }
 
 // first keeps the beginning of what a program says.

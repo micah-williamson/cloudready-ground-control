@@ -38,6 +38,12 @@ Fetches, forms, links, redirects, popups, WebSocket, WebRTC, DNS prefetching, do
 - **X11:** the window connects through a relay as an untrusted client, so it can't see other windows or type into them. This needs `xauth` and the X11 SECURITY extension. Without them, no window opens.
 - **Wayland:** a relay only passes on the interfaces that a window needs. Screenshots, virtual keyboards, clipboard managers and activation aren't among them.
 
+## Ubuntu
+
+Ubuntu restricts sandboxes with AppArmor. The profile that [sandbox](../sandbox/README.md) suggests also covers the window and the sandbox of the browser in it. Without the profile, no window opens. The browser is never started without its own sandbox on Linux.
+
+The package `chromium` of Ubuntu is the Snap version, so Google Chrome is needed there. `ground-control status` lists what the window lacks, with the commands to install it.
+
 ## Limitations
 
 - What the person types into the page reaches the agent, because it is the agent's page.
@@ -58,7 +64,7 @@ go test ./internal/browser
 
 All tests that start a browser run in a sandbox of their own, without the network, the session bus, the home folder and the screen of the computer. Stand-ins for `xdg-open`, `gio` and the desktop portal write down what they are asked for. See `internal/fake/world_linux.go`.
 
-The tests with a window require Linux, bubblewrap, xauth, Xvfb and one of the browsers, and are skipped otherwise.
+The tests with a window require Linux, bubblewrap, xauth, Xvfb, D-Bus and one of the browsers, and are skipped otherwise. On Ubuntu they also need an AppArmor profile for `unshare`, which makes their sandbox. `.github/workflows/test.yml` has one.
 
 | Variable | Description |
 | --- | --- |

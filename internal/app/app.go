@@ -48,6 +48,8 @@ type App struct {
 	Open func(address string) error
 	// Problems says what the sandbox needs on this computer and doesn't have. Without it, nothing is checked here.
 	Problems func(context.Context) []sandbox.Problem
+	// PageProblems is the same for the window in which agents show pages.
+	PageProblems func() []sandbox.Problem
 }
 
 // Icon is the one in the taskbar.
@@ -260,7 +262,8 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	return a.offer(ctx, now, []settings.Product{tied})
 }
 
-// lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for. It only says it, and
+// lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for, and before they can
+// show a page. It only says it, and
 // installs nothing.
 func (a App) lacking(ctx context.Context, s settings.Settings) {
 	if a.Problems == nil || noSandbox || s.Sandbox == protocol.SandboxOff {
@@ -269,16 +272,27 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 	ctx, done := context.WithTimeout(ctx, 20*time.Second)
 	defer done()
 	problems := a.Problems(ctx)
-	if len(problems) == 0 {
+	var pages []sandbox.Problem
+	if a.PageProblems != nil && (s.BrowserLocalhost == settings.OwnPorts || s.BrowserLocalhost == settings.AllPorts) {
+		pages = a.PageProblems()
+	}
+	if len(problems)+len(pages) == 0 {
 		return
 	}
-	fmt.Fprintln(a.Out, "\nNo agent can start yet, because the sandbox doesn't work on this computer:")
-	for _, p := range problems {
-		fmt.Fprintf(a.Out, "\n- %s\n", p.What)
-		if p.Fix != "" {
-			fmt.Fprintf(a.Out, "  To fix it, run:\n\n%s\n", p.Fix)
+	say := func(title string, list []sandbox.Problem) {
+		if len(list) == 0 {
+			return
+		}
+		fmt.Fprintln(a.Out, "\n"+title)
+		for _, p := range list {
+			fmt.Fprintf(a.Out, "\n- %s\n", p.What)
+			if p.Fix != "" {
+				fmt.Fprintf(a.Out, "  To fix it, run:\n\n%s\n", p.Fix)
+			}
 		}
 	}
+	say("No agent can start yet, because the sandbox doesn't work on this computer:", problems)
+	say("Agents can't show you pages in a window yet:", pages)
 	fmt.Fprintln(a.Out, "\nGround Control doesn't change the system by itself. To check again: ground-control status")
 }
 
@@ -756,12 +770,14 @@ func (a App) end(ctx context.Context) (bool, error) {
 	if _, err := os.Stat(a.Store.Folder); err != nil {
 		return false, nil
 	}
-	if _, err := local.Ask(a.Store.Socket(), local.Quit, "", false); err != nil && !errors.Is(err, local.ErrNotRunning) {
+	_, err := local.Ask(a.Store.Socket(), local.Quit, "", false)
+	if err != nil && !errors.Is(err, local.ErrNotRunning) {
 		return false, err
-	} else if err == nil {
+	}
+	was := err == nil // it can be gone before the first look at the lock
+	if was {
 		fmt.Fprintln(a.Out, "Stopping…")
 	}
-	was := false
 	for end := time.Now().Add(30 * time.Second); ; {
 		unlock, err := private.TryLock(a.Store.Running())
 		if err == nil {

@@ -27,17 +27,30 @@ jobs:
         # that makes one in the tests. A profile is for a path, so they are all in one folder.
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq bubblewrap passt
+          sudo apt-get install -yq bubblewrap passt xvfb xauth dbus
           export CGO_ENABLED=0
           box="$HOME/box"
           go build -o "$box/helper" ./internal/sandbox/testdata/helper
           go build -o "$box/self" ./internal/claude/testdata/self
           "$box/helper" problems > fix.sh
-          for name in helper self sandbox.test claude.test; do
+          for name in helper self sandbox.test claude.test browser.test; do
             sed "s|ground-control|ground-control-$name|g; s|$box/helper|$box/$name|" fix.sh | bash
           done
-          printf '%s\n' '#!/bin/bash' 'name=$(basename "$1")' 'if [[ $name == sandbox.test || $name == claude.test ]]; then cp "$1" "$HOME/box/$name"; shift; set -- "$HOME/box/$name" "$@"; fi' 'exec "$@"' > "$box/run"
+          printf '%s\n' '#!/bin/bash' 'name=$(basename "$1")' 'if [[ $name == sandbox.test || $name == claude.test || $name == browser.test ]]; then cp "$1" "$HOME/box/$name"; shift; set -- "$HOME/box/$name" "$@"; fi' 'exec "$@"' > "$box/run"
           chmod +x "$box/run"
+          # The tests with a browser make a world of their own with unshare, see internal/fake/world_linux.go. This is only for them: Ground Control
+          # doesn't use unshare. A program with a profile of its own gets that one again in there.
+          grep -lE '^profile .*/usr/bin/unshare' /etc/apparmor.d/* 2>/dev/null | while read -r other; do sudo apparmor_parser -R "$other"; done
+          sudo tee /etc/apparmor.d/ground-control-test-world >/dev/null <<'END'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile ground-control-test-world /usr/bin/unshare flags=(attach_disconnected,mediate_deleted) {
+            capability, network, mount, remount, umount, pivot_root, signal, ptrace, dbus, unix, mqueue, io_uring, userns, change_profile,
+            /{,**} rwlkm,
+            /** pix,
+          }
+          END
+          sudo apparmor_parser -r /etc/apparmor.d/ground-control-test-world
           echo "GOFLAGS=-exec=$box/run" >> "$GITHUB_ENV"
           echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
           echo "GROUND_CONTROL_TEST_HELPER=$box/helper" >> "$GITHUB_ENV"
@@ -47,13 +60,19 @@ jobs:
         shell: bash
         env:
           GROUND_CONTROL_TEST_LOGIN: 1 # also starts it with the real systemd, launchd and task scheduler
-        # What fails is also an annotation, which can be read without logging in.
+        # What fails and what was skipped are also annotations, which can be read without logging in.
         run: |
-          set -o pipefail
-          go test ./... 2>&1 | tee test.log || {
-            failed=$(awk '/^goroutine /{skip=1} /^(ok|FAIL|---|panic)/{skip=0} !skip' test.log | grep -vE '^(ok|\?) ' | head -c 3500)
-            failed=${failed//'%'/'%25'}; failed=${failed//$'\r'/}; failed=${failed//$'\n'/'%0A'}
-            echo "::error title=go test on ${{ runner.os }}::$failed"
+          annotate() { text=$(head -c 3500); text=${text//\%/%25}; text=${text//$'\r'/}; text=${text//$'\n'/%0A}; echo "::$1::$text"; }
+          result=0
+          go test -json ./... > test.json || result=$?
+          jq -r 'select(.Action == "output" and .Test == null and (.Output | test("^(ok|FAIL|[?]) "))) | .Output | rtrimstr("\n")' test.json
+          jq -r 'select(.Action == "skip" and .Test) | (.Package | split("/") | last) + ": " + .Test' test.json | annotate "notice title=Skipped on ${{ matrix.os }}"
+          if [ $result != 0 ]; then
+            jq -rjs 'map(select(.Action == "fail") | [.Package, .Test]) as $failed | .[]
+              | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] as $one | any($failed[]; . == $one))))
+              | .Output' test.json > failed.log
+            cat failed.log
+            grep -vE '^(ok|[?]|=== RUN|=== PAUSE|=== CONT|PASS)' failed.log | annotate "error title=go test on ${{ matrix.os }}"
             exit 1
-          }
+          fi
       - run: go build ./cmd/ground-control

@@ -20,7 +20,7 @@ func TestMain(m *testing.M) {
 	if fake.InWorld() {
 		os.Exit(fake.Live(m.Run))
 	}
-	if exec.Command("bwrap", "--unshare-all", "--ro-bind", "/", "/", "true").Run() != nil {
+	if !fake.Possible() {
 		os.Exit(m.Run())
 	}
 	dir, err := os.MkdirTemp("", "gc-window-")
@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	if out, err := build.CombinedOutput(); err != nil {
 		panic(string(out))
 	}
-	code := fake.World(dir, map[string]string{"GROUND_CONTROL_TEST_HELPER": helper}, os.Args[1:]...)
+	code := fake.World([]string{dir}, map[string]string{"GROUND_CONTROL_TEST_HELPER": helper}, os.Args[1:]...)
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 // The stand-ins notice what they are there for, and nothing of the real desktop is here.
 func TestTheWorld(t *testing.T) {
 	if !fake.InWorld() {
-		fake.LeaveOut(t, "bwrap doesn't work here")
+		fake.LeaveOut(t, "bwrap or unshare doesn't work here")
 	}
 	before, busBefore := fake.Desktop(t)
 	for _, command := range []string{"xdg-open mailto:one", "gio open mailto:two", "gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop " +

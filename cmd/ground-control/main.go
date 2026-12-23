@@ -48,5 +48,6 @@ func run() error {
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
 		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
+		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
 	}.Do(context.Background(), os.Args[1:])
 }
