@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -179,7 +180,10 @@ func TestOldSettingsAreConverted(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, _ := os.UserHomeDir()
-	q := func(path string) string { return `"` + filepath.ToSlash(filepath.Join(home, path)) + `"` }
+	q := func(path string) string { // as the old Ground Control wrote it, so with \ on Windows
+		text, _ := json.Marshal(filepath.Join(home, path))
+		return string(text)
+	}
 	shop := func(folders, logins string) string {
 		return `{"id":"prod_1","name":"Shop","folders":[` + folders + `]` + logins + `}`
 	}
@@ -205,12 +209,12 @@ func TestOldSettingsAreConverted(t *testing.T) {
 		}
 		folder, logins := "", []string{}
 		if one.folder != "" {
-			folder = filepath.ToSlash(filepath.Join(home, one.folder))
+			folder = filepath.Join(home, one.folder)
 		}
 		for _, l := range one.logins {
-			logins = append(logins, filepath.ToSlash(filepath.Join(home, l)))
+			logins = append(logins, filepath.Join(home, l))
 		}
-		if found.Version != 2 || filepath.ToSlash(found.Folder) != folder || !slices.Equal(found.Logins, logins) && runtime.GOOS != "windows" ||
+		if found.Version != 2 || found.Folder != folder || !slices.Equal(found.Logins, logins) ||
 			found.Account != "sam@example.com" || found.Permissions.Deploy != protocol.Never || found.Permissions.Commands != protocol.Allow || found.MostAgents != 3 {
 			t.Errorf("%s: %+v", what, found)
 		}

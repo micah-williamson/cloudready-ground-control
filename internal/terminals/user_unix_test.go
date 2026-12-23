@@ -4,6 +4,7 @@ package terminals
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
@@ -21,7 +22,11 @@ func TestAnotherUser(t *testing.T) {
 	if len(w.look()) != 0 {
 		t.Error("found one of another user")
 	}
-	if how, _ := w.f.End(t.Context(), found[0]); how == protocol.Closed || !Runs(cmd) {
-		t.Error("ended one of another user")
+	how, err := w.f.End(t.Context(), found[0])
+	user = os.Getuid // Runs needs that too: a Mac only lists the programs of one user
+	if how != protocol.NotClosed || err == nil || !strings.Contains(err.Error(), "another user") || !Runs(cmd) {
+		t.Errorf("one of another user: %s, %v, and it runs: %v", how, err, Runs(cmd))
 	}
+	// Nothing but the user was in the way, and it got no signal
+	w.ends(found[0], protocol.Closed)
 }
