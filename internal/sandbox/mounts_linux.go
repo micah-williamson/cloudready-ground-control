@@ -22,7 +22,7 @@ import (
 )
 
 // Folders of a Git folder that are used a lot, and have nothing in them that runs.
-var quick = []string{"objects", "lfs"}
+var quick = []string{"objects", "lfs", "refs"}
 
 // planned works out which mounts protect the projects.
 func (b *box) planned() (m mounts, err error) {
@@ -33,13 +33,13 @@ func (b *box) planned() (m mounts, err error) {
 	// The Git folder of a submodule is in that of its repository
 	all := b.gitFolders()
 	for _, git := range all { // The outer ones come first
-		top := slices.IndexFunc(m.Fences, func(f fence.Folder) bool { return within(git, f.Path) })
-		if top < 0 {
-			top = len(m.Fences)
+		outer := slices.IndexFunc(m.Fences, func(f fence.Folder) bool { return within(git, f.Path) })
+		if outer < 0 {
+			outer = len(m.Fences)
 			m.Fences = append(m.Fences, fence.Folder{Path: git})
-			add(step{behind, git, top})
+			add(step{behind, git, outer})
 		}
-		f := &m.Fences[top]
+		f := &m.Fences[outer]
 		for _, name := range gitNames {
 			f.Keep = append(f.Keep, slashed(f.Path, filepath.Join(git, name)))
 		}
@@ -52,6 +52,11 @@ func (b *box) planned() (m mounts, err error) {
 			}
 		}
 	}
+	for _, s := range b.inGitNow() {
+		for _, name := range s.names {
+			b.closed(filepath.Join(s.dir, name))
+		}
+	}
 	b.fixed = map[string]os.FileInfo{}
 	for _, s := range b.inRoots() {
 		if s.dir == s.base { // Files beside the code
@@ -61,8 +66,11 @@ func (b *box) planned() (m mounts, err error) {
 				if err != nil {
 					b.risky = append(b.risky, p)
 				} else if info.Mode().IsRegular() {
+					b.closed(p)
 					b.fixed[p] = info
 					add(step{fixed, p, 0})
+				} else {
+					b.closed(p)
 				}
 			}
 			continue
@@ -84,6 +92,7 @@ func (b *box) planned() (m mounts, err error) {
 		}
 		for _, name := range s.names {
 			m.Fences[i].Keep = append(m.Fences[i].Keep, slashed(at, filepath.Join(s.dir, name)))
+			b.closed(filepath.Join(s.dir, name))
 		}
 	}
 	// Whole projects can be in .claude/worktrees
@@ -98,6 +107,7 @@ func (b *box) planned() (m mounts, err error) {
 			}
 		}
 	}
+	m.Files = b.Mounts.Files
 	// A mount can't be renamed, but what it is in can. A fence takes care of that by itself
 	fenced := func(p string) bool {
 		for ; within(p, b.Folder); p = filepath.Dir(p) {
@@ -108,7 +118,7 @@ func (b *box) planned() (m mounts, err error) {
 		return false
 	}
 	for _, s := range slices.Collect(maps.Values(steps)) {
-		base := m.top(s.Path)
+		base := top(m.Shared, s.Path)
 		for up := filepath.Dir(s.Path); up != base && within(up, base); up = filepath.Dir(up) {
 			if _, ok := steps[up]; !ok && !fenced(up) {
 				steps[up] = step{stay, up, 0}
@@ -131,17 +141,6 @@ func (b *box) planned() (m mounts, err error) {
 
 func through(fd int) string { return "/proc/self/fd/" + strconv.Itoa(fd) }
 
-// top is the shared folder that a path is in. From there on, no link is followed: another agent could have made one in this moment.
-func (m mounts) top(p string) string {
-	top := ""
-	for _, s := range m.Shared {
-		if within(p, s) && len(s) > len(top) {
-			top = s
-		}
-	}
-	return top
-}
-
 // make protects everything. The end of `keeper` closes when what answers for it has ended.
 func (m mounts) make(dir string) (keeper *os.File, err error) {
 	sources := map[string]int{}
@@ -152,7 +151,7 @@ func (m mounts) make(dir string) (keeper *os.File, err error) {
 	}()
 	for _, s := range m.Steps {
 		if s.Kind == direct {
-			if sources[s.Path], err = fence.Open(m.top(s.Path), s.Path); err != nil {
+			if sources[s.Path], err = fence.Open(top(m.Shared, s.Path), s.Path); err != nil {
 				delete(sources, s.Path)
 				return nil, err
 			}
@@ -209,7 +208,7 @@ func (m mounts) step(dir string, s step, sources map[string]int) error {
 	if s.Kind == fixed {
 		return m.fix(dir, s.Path)
 	}
-	at, err := fence.Open(m.top(s.Path), s.Path)
+	at, err := fence.Open(top(m.Shared, s.Path), s.Path)
 	if err != nil {
 		return err
 	}
@@ -225,7 +224,7 @@ func (m mounts) step(dir string, s step, sources map[string]int) error {
 		return err
 	}
 	// A copy of a shared mount belongs to it: what is mounted in one goes into the other too. Each has its own boxes only, which are made later
-	now, err := fence.Open(m.top(s.Path), s.Path)
+	now, err := fence.Open(top(m.Shared, s.Path), s.Path)
 	if err != nil {
 		return err
 	}
@@ -235,7 +234,7 @@ func (m mounts) step(dir string, s step, sources map[string]int) error {
 
 // fix makes a file read-only, in all boxes at once. It is read-only before it gets there, because a change of the options stays in one box.
 func (m mounts) fix(dir, p string) error {
-	at, err := fence.Open(m.top(p), p)
+	at, err := fence.Open(top(m.Shared, p), p)
 	if err != nil {
 		return err
 	}

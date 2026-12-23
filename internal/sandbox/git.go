@@ -95,6 +95,12 @@ func keys(m map[string][]string) func(func(string) bool) {
 func (b *box) inGit() (list []spot) {
 	for _, git := range b.gitFolders() {
 		os.Mkdir(filepath.Join(git, "hooks"), 0o755) // Mostly it is there. A rule for a folder is simpler than one for what could become one
+	}
+	return b.inGitNow()
+}
+
+func (b *box) inGitNow() (list []spot) {
+	for _, git := range b.gitFolders() {
 		list = append(list, spot{git, git, gitNames, true})
 		trees, _ := os.ReadDir(filepath.Join(git, "worktrees"))
 		for _, tree := range trees {
@@ -104,18 +110,53 @@ func (b *box) inGit() (list []spot) {
 	return list
 }
 
-// protected gives full paths, and notes for Appeared what isn't there yet.
-func (b *box) protected(spots []spot) (paths []string) {
-	for _, s := range spots {
-		for _, name := range s.names {
-			if p := filepath.Join(s.dir, name); real(s.base, p) {
-				paths = append(paths, p)
-			} else {
-				b.risky = append(b.risky, p)
+// closable is what is protected, for systems whose rules are about names in folders. In `missing` are folders that have to be there first,
+// with the files that would be in them.
+func (b *box) closable() (spots []spot, missing map[string][]string) {
+	missing = map[string][]string{}
+	for _, s := range slices.Concat(b.inRoots(), b.inGit()) {
+		if !real(s.base, s.dir) {
+			first := s.dir
+			for up := filepath.Dir(first); up != s.base && !exists(up); up = filepath.Dir(up) {
+				first = up
 			}
+			for _, name := range s.names {
+				p := filepath.Join(s.dir, name)
+				if exists(first) { // A link: what it leads to can't be protected here
+					b.risky = append(b.risky, p)
+				} else {
+					missing[first] = append(missing[first], p)
+				}
+			}
+			continue
+		}
+		spots = append(spots, s)
+		for _, name := range s.names {
+			b.closed(filepath.Join(s.dir, name))
 		}
 	}
-	return paths
+	return spots, missing
+}
+
+// closed notes that something has a rule. The check at the start tries whether it counts.
+func (b *box) closed(p string) {
+	if info, err := os.Lstat(p); err != nil {
+		return
+	} else if info.Mode().IsRegular() {
+		b.Mounts.Files = append(b.Mounts.Files, p)
+	} else if info.Mode()&os.ModeSymlink != 0 {
+		b.risky = append(b.risky, p) // The link stays as it is, but what it leads to can be a file of the project
+	}
+}
+
+// top is the folder that is opened and has p in it.
+func top(opened []string, p string) (top string) {
+	for _, o := range opened {
+		if within(p, o) && len(o) > len(top) {
+			top = o
+		}
+	}
+	return top
 }
 
 // modules finds the Git folders of submodules. The name of one can have slashes in it, and one can have others in it.
