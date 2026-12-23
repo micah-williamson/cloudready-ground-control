@@ -108,6 +108,11 @@ func (b *box) planned() (m mounts, err error) {
 		}
 	}
 	m.Files = b.Mounts.Files
+	for _, f := range m.Fences {
+		if b.fixed[f.Path], err = os.Lstat(f.Path); err != nil {
+			return m, err
+		}
+	}
 	// A mount can't be renamed, but what it is in can. A fence takes care of that by itself
 	fenced := func(p string) bool {
 		for ; within(p, b.Folder); p = filepath.Dir(p) {

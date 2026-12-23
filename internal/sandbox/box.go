@@ -46,7 +46,7 @@ type box struct {
 	env     []string
 	ports   []int
 	risky   []string               // Files for Appeared that aren't there yet
-	fixed   map[string]os.FileInfo // Linux: files for Appeared that somebody outside could replace, and what they were
+	fixed   map[string]os.FileInfo // Linux: what somebody outside could replace, and what it was. For Appeared
 	links   map[string][]string    // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
 	ways    []net.Listener
@@ -244,8 +244,21 @@ func (b *box) Appeared() (found []string) {
 		}
 	}
 	for p, was := range b.fixed {
-		if is, err := os.Lstat(p); err == nil && !os.SameFile(was, is) {
+		is, err := os.Lstat(p)
+		if err != nil || os.SameFile(was, is) {
+			continue
+		}
+		if !was.IsDir() {
 			found = append(found, p)
+			continue
+		}
+		// Somebody outside deleted the folder and made it again. The new one has no fence
+		for _, f := range b.Mounts.Fences {
+			for _, keep := range f.Keep {
+				if in := filepath.Join(p, keep); f.Path == p && exists(in) {
+					found = append(found, in)
+				}
+			}
 		}
 	}
 	slices.Sort(found)

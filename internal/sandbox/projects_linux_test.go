@@ -181,6 +181,25 @@ func TestFileReplacedFromOutside(t *testing.T) {
 	}
 }
 
+// A mount doesn't come back with a folder that is deleted and made again, such as by switching branches. Appeared has to say so.
+func TestFolderReplacedFromOutside(t *testing.T) {
+	home, c := projects(t)
+	file := write(t, home+"/dev/api/.claude/settings.json", "{}")
+	a := start(t, c)
+	if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+		t.Fatal(err)
+	}
+	a.works("true")
+	if got := a.box.Appeared(); len(got) != 0 {
+		t.Error(got)
+	}
+	write(t, file, "{}")
+	if got := a.box.Appeared(); len(got) != 1 || got[0] != file {
+		t.Error(got)
+	}
+	a.fails("echo x > " + home + "/dev/shop/.git/config")
+}
+
 // What the person has after some years.
 func TestManyProjects(t *testing.T) {
 	home, c := computer(t)
