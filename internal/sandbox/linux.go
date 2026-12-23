@@ -32,8 +32,9 @@ const dns = "169.254.1.1" // pasta answers here, and asks the computer
 // How it fits together. Each line runs in the one above it:
 //
 //	pasta                          a network for this agent
-//	  sandbox-net                  closes the addresses of this computer, as the only one with rights on that network
-//	    bwrap: the outer box       the folders of the product, programs, and what only the agent may have
+//	  sandbox-net                  closes the addresses of this computer, as the only one with rights on that network, and protects the projects
+//	    sandbox-keep               answers for that as long as the agent runs. See mounts.go
+//	    bwrap: the outer box       the folder with the projects, programs, and what only the agent may have
 //	      sandbox-outer            starts the inner box, checks it, and then starts the agent
 //	        bwrap: the inner box   the same without what only the agent may have. It stays for as long as the agent does
 //	          sandbox-hold         keeps it open
@@ -166,18 +167,22 @@ func (b *box) build() (err error) {
 			shared = append(shared, mount{"--ro-bind", to, p})
 		}
 	}
-	protected, err := b.protected()
-	if err != nil {
+	if b.Mounts, err = b.planned(); err != nil {
 		return err
 	}
-	for _, f := range c.Folders {
-		shared = append(shared, bind("--bind", f)...)
-		// With a mount of its own, .git can't be swapped for another one
-		if git, _ := gitDir(f); git != "" {
-			shared = append(shared, bind("--bind", git)...)
+	for _, d := range []string{"fences", "again"} {
+		p := filepath.Join(b.Dir, d)
+		if d == "again" {
+			err = os.WriteFile(p, nil, 0o600)
+		} else {
+			err = os.Mkdir(p, 0o700)
+		}
+		if err != nil {
+			return err
 		}
 	}
-	shared = append(shared, bind("--ro-bind", protected...)...)
+	// With all that sandbox-net has mounted in them
+	shared = append(shared, bind("--bind", b.Mounts.Shared...)...)
 	shared = append(append(shared, extra("--ro-bind", c.Open.Read...)...), extra("--bind", c.Open.Write...)...)
 	once := append(extra("--ro-bind", c.Once.Read...), extra("--bind", c.Once.Write...)...)
 
@@ -485,7 +490,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 		cmd.Wait()
 		return err
 	}
-	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(40 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		data, err := os.ReadFile(state)
 		if err == nil && string(data) == "ok" {
 			b.started = append(b.started, cmd)
@@ -561,6 +566,8 @@ func runInside(mode string, args []string) error {
 		return insideNet(args[0], args[1:])
 	case "sandbox-outer":
 		return insideOuter(args[0], args[1:])
+	case "sandbox-keep":
+		return insideKeep(args[0])
 	case "sandbox-hold":
 		return insideHold()
 	case "sandbox-enter":
@@ -577,6 +584,9 @@ func runInside(mode string, args []string) error {
 
 // clean is for what starts between the agent and a box. None of what a project set may have a say there.
 var clean = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
+
+// keeperFile is a number for a file that nothing else has at that point.
+const keeperFile = 100
 
 func insideNet(dir string, argv []string) error {
 	in, err := load(filepath.Join(dir, "box.json"))
@@ -597,11 +607,20 @@ func insideNet(dir string, argv []string) error {
 			return fmt.Errorf("can't close %s: %s", a, bytes.TrimSpace(out))
 		}
 	}
+	args := slices.Concat([]string{in.Bwrap}, in.Outer, []string{"--chdir", in.Start, "--", self, "sandbox-outer", dir}, argv)
+	keeper, err := in.Mounts.make(dir)
+	if err != nil {
+		return err
+	}
+	// sandbox-outer gets it with this number
+	if err := unix.Dup3(int(keeper.Fd()), keeperFile, 0); err != nil && int(keeper.Fd()) != keeperFile {
+		return err
+	}
+	unix.FcntlInt(keeperFile, unix.F_SETFD, 0)
 	// The keys that the person's session keeps in Linux, such as a login of Kerberos, aren't for the agent. From here on there is an empty place for them.
 	// Where Linux has none or doesn't allow this, nothing is there
 	runtime.LockOSThread() // it counts for the thread that becomes the next program
 	unix.KeyctlInt(unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0, 0, 0)
-	args := slices.Concat([]string{in.Bwrap}, in.Outer, []string{"--chdir", in.Folders[0], "--", self, "sandbox-outer", dir}, argv)
 	return syscall.Exec(in.Bwrap, args, os.Environ())
 }
 
@@ -613,6 +632,8 @@ func insideOuter(dir string, argv []string) error {
 	if len(argv) == 0 {
 		return errors.New("no agent")
 	}
+	syscall.CloseOnExec(keeperFile)
+	go lost(os.NewFile(keeperFile, "keeper"))
 	for _, p := range in.Settings {
 		if exists(p) {
 			return fmt.Errorf("the agent could open %s. So it isn't started", p)
@@ -865,6 +886,13 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 			list = append(list, refused(setting, cmp.Or(bwrap, "/usr/bin/bwrap"), cmp.Or(pasta, "/usr/bin/pasta"), program, ""))
 		}
 		return list
+	}
+	if f, err := os.OpenFile("/dev/fuse", os.O_RDWR, 0); err == nil {
+		f.Close()
+	} else if errors.Is(err, os.ErrPermission) {
+		return append(list, Problem{What: "Only the administrator can use /dev/fuse, which protects the Git folders", Fix: "echo 'KERNEL==\"fuse\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-ground-control.rules && sudo chmod 666 /dev/fuse"})
+	} else {
+		return append(list, Problem{What: "/dev/fuse is missing, which protects the Git folders", Fix: "echo fuse | sudo tee /etc/modules-load.d/ground-control.conf && sudo modprobe fuse"})
 	}
 	// From this program, as at a start: a profile of AppArmor can count for this program only
 	// Without Hook, it would do all that it does again, and that again

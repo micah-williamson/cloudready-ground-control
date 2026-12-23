@@ -94,3 +94,9 @@ func (n *names) made(name string) {
 		n.in[fold(name)] = nil
 	}
 }
+
+// Touches says whether something is kept that has this name in the folder, or is in it.
+func (f Folder) Touches(name string) bool {
+	n := newNames(f.Keep)
+	return n.keeps(name) || n.on(name) != nil
+}

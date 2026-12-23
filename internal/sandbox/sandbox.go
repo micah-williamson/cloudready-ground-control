@@ -1,4 +1,4 @@
-// Package sandbox keeps an agent, and each command that it runs, in the folders of one product.
+// Package sandbox keeps an agent, and each command that it runs, in one folder, with all of the person's projects in it.
 //
 // It is made with what the system has: bubblewrap and pasta on Linux, Seatbelt on macOS, and the process
 // security environments of Windows 11. Elsewhere there is none, and New
@@ -21,6 +21,8 @@ import (
 	"errors"
 	"net"
 	"os/exec"
+
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 )
 
 // ErrNone says that this system has no sandbox. The caller has to say so to the person.
@@ -44,8 +46,10 @@ type Way interface {
 
 // Config says what is open. All paths are full paths and have to exist, except Protect. The rest is closed.
 type Config struct {
-	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New, which makes "agent" in it for files that only the agent reads
-	Folders []string // The folders of the product. The first is where the agent starts
+	Dir    string             // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New, which makes "agent" in it for files that only the agent reads
+	Folder string             // All that the agent can open
+	Start  string             // Where it starts, in Folder. Without it, that is Folder itself
+	Found  repositories.Found // What repositories.Find gave for Folder. Without it, New looks by itself
 	Internet
 	Ports int // How many ports the agent gets for pages that the person looks at. See Box.Ports
 	// Local is a port of this computer that the agent and its commands reach, with Allow on Linux. Only for a CloudReady of the person's own. Nothing else
@@ -62,7 +66,7 @@ type Config struct {
 
 	Programs []string // Outside of the usual folders of the system, for reading. See Programs
 	Env      []string // NAME=value, for the agent and its commands. Without it, only names such as PATH and LANG are passed on
-	Protect  []string // In each folder, what nobody may change because it runs outside of the sandbox later, such as ".mcp.json"
+	Protect  []string // In Folder and in each project, what nobody may change because it runs outside of the sandbox later, such as ".mcp.json"
 
 	Open Extra // What the person opened for every command of this agent, such as a login for deploying
 	Once Extra // The same, but only for a command that Box.Once was called for
@@ -99,7 +103,8 @@ type Box interface {
 	Ports() []int
 	// Dial connects to one of Ports, and to nothing else.
 	Dial(ctx context.Context, port int) (net.Conn, error)
-	// Appeared lists files that run something outside of the sandbox and were not there at New. The person should hear about them.
+	// Appeared lists files that run something outside of the sandbox and were not there at New, or were replaced since where that leaves a moment
+	// without protection. The person should hear about them.
 	Appeared() []string
 	Limits() Limits
 	// Close kills what still runs and removes Dir.
