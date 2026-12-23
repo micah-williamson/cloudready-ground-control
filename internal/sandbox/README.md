@@ -35,7 +35,7 @@ Git doesn't write to `config`: it writes to `config.lock` and renames it. A read
 - On Linux, `.git` and `.claude` are shown through a small file system, [fence](fence), which refuses changes by name. It is always between the agent and these files, so there is no moment without protection when somebody changes the settings outside of the sandbox. `objects`, `lfs` and `refs` are mounted directly, because they are used the most.
 - On macOS and Windows, the rules are for paths, and include these names.
 
-On Linux, single files in the folder of a project, such as `.mcp.json` and the `.git` file of a worktree, are read-only mounts. Linux removes such a mount when somebody outside of the sandbox replaces the file. The mount is made again right away, usually in less than a millisecond, but a process that waits for this moment can open the file. `Box.Appeared` lists files that were replaced.
+On Linux, single files in the folder of a project, such as `.mcp.json` and the `.git` file of a worktree, are read-only mounts. Linux removes such a mount when somebody outside of the sandbox replaces the file. The mount is made again right away, which took up to 2 milliseconds in tests. A process that waits for this moment can open the file and write to it, also later. `Box.Appeared` lists files that were replaced.
 
 ## Network
 
