@@ -989,7 +989,7 @@ func TestItNeverGetsIntoItsChat(t *testing.T) {
 		r.says(turn(false))
 		r.eventually("a new key", func() bool { return strings.Count(r.file("heard"), "You have a new connection") == i+1 })
 	}
-	r.says(turn(false))
+	r.begin(map[string]any{"line": turn(false)}) // not waited for: it can be stopped before it notes that it said this
 	if err := r.ends(); reason(t, err) != protocol.Crashed || strings.Contains(r.file("heard"), "Call listen again.\"\n") && r.keys != 3 {
 		t.Error(err, r.keys)
 	}

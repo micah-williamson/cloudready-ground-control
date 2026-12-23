@@ -39,9 +39,12 @@ func portOf(t *testing.T, s *httptest.Server) int {
 func TestWhatTheGateLetsThrough(t *testing.T) {
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "page for %s %s", r.Host, r.RequestURI) }))
 	defer page.Close()
-	database := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "database") }))
-	defer database.Close()
-	own, other := portOf(t, page), portOf(t, database)
+	own, other := portOf(t, page), 0
+	for other == 0 || slices.Contains(one{own}.Ports(), other) { // some systems give out ports one after the other
+		database := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "database") }))
+		defer database.Close()
+		other = portOf(t, database)
+	}
 	for _, test := range []struct {
 		localhost, internet protocol.Permission
 		own, other          bool
