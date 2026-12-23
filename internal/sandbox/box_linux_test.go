@@ -873,6 +873,65 @@ func TestWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestReasonWhenTheSandboxFails(t *testing.T) {
+	restrictedOn := func(name string) string {
+		if name == restricted {
+			return "1"
+		}
+		return ""
+	}
+	const bwrap, pasta, program = "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/ground-control"
+	there := filepath.Join(t.TempDir(), "ground-control")
+	write(t, there, profile(bwrap, pasta, program))
+	before := ownInstalled
+	t.Cleanup(func() { ownInstalled = before })
+	for _, installed := range []string{there, there + "-not"} {
+		ownInstalled = installed
+		for _, why := range []string{"bwrap didn't end", "bwrap: Creating new namespace failed: Resource temporarily unavailable"} {
+			p := refused(restrictedOn, bwrap, pasta, program, why)
+			if p.What != "The sandbox didn't work when it was tried: "+why || p.Fix != "" {
+				t.Error(installed, p)
+			}
+		}
+		const why = "bwrap: setting up uid map: Permission denied"
+		p := refused(restrictedOn, bwrap, pasta, program, why)
+		if !strings.HasPrefix(p.What, "AppArmor ") || !strings.HasSuffix(p.What, ": "+why) || p.Fix == "" {
+			t.Error(installed, p)
+		}
+		if got := strings.Contains(p.What, "its profile is there"); got != (installed == there) {
+			t.Error(installed, p)
+		}
+	}
+}
+
+// What goes wrong only for a moment isn't a problem. What goes wrong twice is told, with its reason.
+func TestSandboxIsTriedAgain(t *testing.T) {
+	dir := t.TempDir()
+	tries := filepath.Join(dir, "tries")
+	for name, script := range map[string]string{
+		"bwrap": "echo x >> '" + tries + "'\n[ $(wc -l < '" + tries + "') -gt \"$(cat '" + dir + "/fails')\" ] && exit 0\necho 'bwrap: Resource temporarily unavailable' >&2\nexit 1\n",
+		"pasta": "exit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	write(t, dir+"/fails", "1")
+	if p := problems(t.Context(), "", false); len(p) > 0 {
+		t.Error(p)
+	}
+	os.Remove(tries)
+	write(t, dir+"/fails", "100")
+	p := problems(t.Context(), "", false)
+	if len(p) != 1 || !strings.HasSuffix(p[0].What, "when it was tried: bwrap: Resource temporarily unavailable") || p[0].Fix != "" {
+		t.Error(p)
+	}
+	if data, _ := os.ReadFile(tries); string(data) != "x\nx\n" {
+		t.Errorf("tried %q", data)
+	}
+}
+
 func TestProfileForAppArmor(t *testing.T) {
 	parser, err := exec.LookPath("apparmor_parser")
 	if err != nil {

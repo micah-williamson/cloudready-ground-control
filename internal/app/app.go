@@ -280,7 +280,7 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 	if a.Problems == nil || s.Sandbox == protocol.SandboxOff {
 		return
 	}
-	ctx, done := context.WithTimeout(ctx, 20*time.Second)
+	ctx, done := context.WithTimeout(ctx, time.Minute) // one try of the sandbox alone can take 40 s
 	defer done()
 	problems := a.Problems(ctx)
 	var pages []sandbox.Problem

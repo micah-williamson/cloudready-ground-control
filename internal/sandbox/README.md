@@ -85,7 +85,7 @@ The agent and its commands are in two separate environments. The agent finds thi
 
 ## Ubuntu
 
-Ubuntu restricts sandboxes with AppArmor. `Problems` detects this and returns the command that installs a profile for the path of the running program. Don't turn off the restriction for the whole system instead: that isn't sufficient on versions with a profile for bubblewrap.
+Ubuntu restricts sandboxes with AppArmor. `Problems` detects this and returns the command that installs a profile for the path of the running program. It only blames AppArmor when the try was refused a permission. A try that failed in another way is made once more, and then `Problems` gives what it said, without a command. Don't turn off the restriction for the whole system instead: that isn't sufficient on versions with a profile for bubblewrap.
 
 The profile of the `passt` package only lets pasta start programs in `/usr/bin` and `/bin`, so pasta starts Ground Control through `bash`.
 

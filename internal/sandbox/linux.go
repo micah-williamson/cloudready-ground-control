@@ -903,12 +903,24 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 		cmd := exec.CommandContext(ctx, program, "sandbox-try", bwrap, pasta)
 		cmd.Env, cmd.WaitDelay = append(os.Environ(), trying+"=1"), time.Second
 		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			return errors.New("the try didn't end in time")
+		}
 		if err != nil {
 			return errors.New(cmp.Or(strings.TrimPrefix(string(bytes.TrimSpace(out)), said), err.Error()))
 		}
 		return nil
 	}
-	if err := try(); err != nil {
+	err := try()
+	// A missing permission stays. Other things can be over in a moment, such as when the computer is out of processes
+	if err != nil && !denied(err.Error()) {
+		select {
+		case <-time.After(time.Second):
+			err = try()
+		case <-ctx.Done():
+		}
+	}
+	if err != nil {
 		return append(list, refused(setting, bwrap, pasta, program, err.Error()))
 	}
 	return list
@@ -932,7 +944,10 @@ func insideTry(ctx context.Context, bwrap, pasta string) error {
 			return fmt.Errorf("%s didn't end", filepath.Base(argv[0]))
 		}
 		if err != nil {
-			return errors.New(cmp.Or(string(bytes.TrimSpace(out)), err.Error()))
+			if text := bytes.TrimSpace(out); len(text) > 0 {
+				return errors.New(string(text))
+			}
+			return fmt.Errorf("%s: %w", filepath.Base(argv[0]), err)
 		}
 	}
 	return nil
@@ -948,25 +963,45 @@ func setting(name string) string {
 // ownProfile is what newer versions of Ubuntu have for bwrap. It allows a box, but not a second one in it, also when the setting is off.
 const ownProfile = "/etc/apparmor.d/bwrap-userns-restrict"
 
+// ownInstalled is where the command that refused suggests puts the profile.
+var ownInstalled = "/etc/apparmor.d/ground-control"
+
+// denied is whether what bwrap or pasta said means that a permission is missing, and not that something else went wrong.
+func denied(why string) bool {
+	why = strings.ToLower(why)
+	return slices.ContainsFunc([]string{"permission denied", "operation not permitted", "no permissions to create"}, func(s string) bool { return strings.Contains(why, s) })
+}
+
+// refused says why no sandbox can be made. why is what the try said, or "" when nothing was tried. The settings of the system are only
+// blamed when they can be the reason: AppArmor forbids, so only when a permission is missing.
 func refused(setting func(string) string, bwrap, pasta, program, why string) Problem {
+	because := ""
+	if why != "" {
+		because = ": " + why
+	}
 	text := profile(bwrap, pasta, program)
 	appArmor := Problem{"AppArmor doesn't let Ground Control make a sandbox",
 		"sudo tee /etc/apparmor.d/ground-control >/dev/null <<'END' && sudo apparmor_parser -r /etc/apparmor.d/ground-control\n" + text + "END"}
-	if data, _ := os.ReadFile("/etc/apparmor.d/ground-control"); string(data) == text {
-		appArmor.What += ", although its profile is there: " + why
+	if data, _ := os.ReadFile(ownInstalled); string(data) == text {
+		appArmor.What += ", although its profile is there"
 	}
+	appArmor.What += because
+	forbidden := why == "" || denied(why)
+	const system = "This system doesn't let programs make a sandbox"
 	switch {
-	case setting(restricted) == "1":
+	case forbidden && setting(restricted) == "1":
 		return appArmor
 	case setting("kernel/unprivileged_userns_clone") == "0":
-		return Problem{"This system doesn't let programs make a sandbox", "echo kernel.unprivileged_userns_clone=1 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
+		return Problem{system + because, "echo kernel.unprivileged_userns_clone=1 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
 	case setting("user/max_user_namespaces") == "0":
-		return Problem{"This system doesn't let programs make a sandbox", "echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
+		return Problem{system + because, "echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
+	case !denied(why):
+		return Problem{"The sandbox didn't work when it was tried" + because, ""}
 	}
 	if enabled, _ := os.ReadFile("/sys/module/apparmor/parameters/enabled"); strings.HasPrefix(string(enabled), "Y") && exists(ownProfile) {
 		return appArmor
 	}
-	return Problem{"The sandbox doesn't work here: " + why, ""}
+	return Problem{"The sandbox doesn't work here" + because, ""}
 }
 
 // profile is for AppArmor of Ubuntu, which only lets programs with a profile make a sandbox. The one that newer versions have for
