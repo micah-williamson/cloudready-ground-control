@@ -18,6 +18,7 @@ const (
 	prefixName = "run-command"
 	said       = "Ground Control's sandbox: "
 	self       = "/run/ground-control"      // Linux: this program, in both boxes
+	pipeFile   = "ground-control-pipe"      // Windows: beside this program, where it stands in for a shell
 	boxFile    = "/run/ground-control.json" // Linux: box.json, only in the outer box
 )
 
@@ -28,6 +29,8 @@ func Hook() {
 	var err error
 	program, _ := os.Executable()
 	switch {
+	case runtime.GOOS == "windows" && (filepath.Base(program) == prefixName+".exe" || exists(filepath.Join(filepath.Dir(program), pipeFile))): // It is where a shell or git would be. See windows.go
+		err = runInside("sandbox-pass", nil)
 	case runtime.GOOS == "linux" && filepath.Dir(program) == filepath.Dir(self) && filepath.Base(program) == prefixName:
 		err = runCommand(boxFile, "", os.Args[1:])
 	case runtime.GOOS == "linux" && program != self && exists(boxFile): // It is where a shell or git was. See stand
@@ -100,23 +103,28 @@ func runCommand(file, program string, args []string) error {
 	if m == nil {
 		return in.enter(p, false)
 	}
-	from := filepath.Join(in.Dir, "once", m[1])
-	// Only one can rename it, so it runs once
-	if err := os.Rename(from, from+".used"); err != nil {
-		return errors.New("this command was allowed once, and has run")
-	}
-	data, err := os.ReadFile(from + ".used")
-	os.Remove(from + ".used")
+	g, err := in.granted(m[1])
 	if err != nil {
-		return err
-	}
-	var g grant
-	if err := json.Unmarshal(data, &g); err != nil {
 		return err
 	}
 	p.Program, p.Argv = "", []string{"/bin/bash", "-c", g.Command}
 	p.Env = append(p.Env, g.Env...)
 	return in.enter(p, true)
+}
+
+// granted takes what Box.Once wrote down under a name.
+func (in *inside) granted(name string) (g grant, err error) {
+	from := filepath.Join(in.Dir, "once", name)
+	// Only one can rename it, so it runs once
+	if err := os.Rename(from, from+".used"); err != nil {
+		return g, errors.New("this command was allowed once, and has run")
+	}
+	data, err := os.ReadFile(from + ".used")
+	os.Remove(from + ".used")
+	if err == nil {
+		err = json.Unmarshal(data, &g)
+	}
+	return g, err
 }
 
 // check runs in the box of a command, and says what is open that shouldn't be.
@@ -129,6 +137,10 @@ func check(args []string) error {
 	if err != nil {
 		return err
 	}
+	return in.check()
+}
+
+func (in *inside) check() error {
 	open := []string{}
 	for _, p := range in.Closed {
 		if visible(p) {

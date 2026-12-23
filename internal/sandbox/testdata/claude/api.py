@@ -2,6 +2,7 @@
 import http.server, json, os, subprocess, sys, threading
 here = os.path.dirname(os.path.abspath(__file__))
 commands = json.load(open(here + '/commands.json'))
+shell = os.environ.get('TEST_SHELL', 'Bash')
 
 class API(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -13,13 +14,13 @@ class API(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.end_headers(); self.wfile.write(b'{"input_tokens":1}'); return
         results = [c for m in body['messages'] if isinstance(m['content'], list) for c in m['content'] if c['type'] == 'tool_result']
         n = len(results)
-        agent = any(t['name'] == 'Bash' for t in body.get('tools', []))
+        agent = any(t['name'] == shell for t in body.get('tools', []))
         if agent and not results:
             with open(here + '/results.txt', 'a') as f: f.write(f"knows CLAUDE.md: {'TANGERINE' in json.dumps(body)}\n")
         if agent and results:
             with open(here + '/results.txt', 'a') as f: f.write(f"--- {n}: {json.dumps(results[-1]['content'])}\n")
         if agent and n < len(commands):
-            block, delta, why = {'type': 'tool_use', 'id': f'toolu_{n}', 'name': 'Bash', 'input': {}}, {'type': 'input_json_delta', 'partial_json': json.dumps({'command': commands[n], 'description': 'x'})}, 'tool_use'
+            block, delta, why = {'type': 'tool_use', 'id': f'toolu_{n}', 'name': shell, 'input': {}}, {'type': 'input_json_delta', 'partial_json': json.dumps({'command': commands[n], 'description': 'x'})}, 'tool_use'
         else:
             block, delta, why = {'type': 'text', 'text': ''}, {'type': 'text_delta', 'text': 'done'}, 'end_turn'
         events = [{'type': 'message_start', 'message': {'id': f'msg_{n}', 'type': 'message', 'role': 'assistant', 'model': body['model'], 'content': [], 'stop_reason': None, 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 1}}},

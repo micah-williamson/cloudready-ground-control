@@ -1,4 +1,4 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package sandbox
 
@@ -8,7 +8,7 @@ import (
 	"os/exec"
 )
 
-// There is no sandbox here yet. A native one for Windows implements Box, and New returns it.
+// There is no sandbox here.
 func New(Config) (Box, error) { return nil, ErrNone }
 
 func Problems(context.Context) []Problem {

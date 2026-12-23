@@ -1,6 +1,7 @@
 // Package sandbox keeps an agent, and each command that it runs, in the folders of one product.
 //
-// It is made with what the system has: bubblewrap and pasta on Linux, Seatbelt on macOS. Elsewhere there is none, and New
+// It is made with what the system has: bubblewrap and pasta on Linux, Seatbelt on macOS, and the process
+// security environments of Windows 11. Elsewhere there is none, and New
 // returns ErrNone. Nothing in it is only for one agent: what differs comes in through Config.
 //
 // It catches mistakes and most tricks. It isn't a guarantee: it shares the kernel with the computer. README.md says what holds.
@@ -45,7 +46,7 @@ type Config struct {
 	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New
 	Folders []string // The folders of the product. The first is where the agent starts
 	Internet
-	Ports int // On Linux, with Allow: how many ports of the agent open on 127.0.0.1 of this computer. See Box.Ports
+	Ports int // On Linux with Allow, and on Windows: how many ports of the agent open on this computer. See Box.Ports
 	// Local is a port of this computer that the agent and its commands reach, with Allow on Linux. Only for a CloudReady of the person's own. Nothing else
 	// on this computer is open to them.
 	Local int
@@ -104,7 +105,9 @@ type Box interface {
 // Limits is what the person has to be told, because it differs between systems.
 type Limits struct {
 	AgentOutside bool // Only the commands are in the sandbox. The agent itself, with its file tools, isn't
-	ServersOpen  bool // Commands reach other servers of this computer, and its browser reaches those of the agent
+	// Address is where Ports are open on this computer, when that isn't 127.0.0.1
+	Address     string
+	ServersOpen bool // Commands reach other servers of this computer, and its browser reaches those of the agent
 }
 
 // Problem is something that has to be done before a sandbox works here.

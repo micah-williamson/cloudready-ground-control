@@ -10,7 +10,8 @@ import (
 // Folders in the home folder that only have programs in them.
 var knownPrograms = []string{".nvm/versions", ".rustup", ".pyenv", ".asdf", ".volta/bin", ".volta/tools", ".sdkman/candidates", ".bun/bin", ".deno/bin",
 	".local/share/uv/python", ".local/share/uv/tools", ".local/share/mise/installs", ".local/share/pipx/venvs", ".local/pipx/venvs",
-	".cache/ms-playwright", "Library/Caches/ms-playwright"}
+	".cache/ms-playwright", "Library/Caches/ms-playwright",
+	"AppData/Local/Programs", "AppData/Local/ms-playwright", "AppData/Local/Microsoft/WinGet/Packages", "AppData/Roaming/npm", "AppData/Roaming/nvm", "scoop/apps"}
 
 // Programs finds the programs that the person has in the home folder, from PATH and the folders that are known, for Config.Programs.
 // It opens as little as it can: ~/.cargo has a login beside its programs, and ~/.local has all kinds of data.
