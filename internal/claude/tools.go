@@ -36,7 +36,7 @@ type tool struct {
 }
 
 func describe(name, about string, required []string, properties map[string]property) tool {
-	properties["folder"] = property{Type: "string", Description: "Full path of the folder with the repository. Leave it out for the first of your folders."}
+	properties["folder"] = property{Type: "string", Description: "Full path of any folder in the repository. Leave it out for the project you are in."}
 	properties["remote"] = property{Type: "string", Description: "Name of the remote. Leave it out for origin."}
 	t := tool{Name: name, Description: about}
 	t.Input.Type, t.Input.Properties, t.Input.Required = "object", properties, required
@@ -64,6 +64,7 @@ var ownTools = []tool{
 			"number": {Type: "integer", Description: "Number of the pull request."},
 			"how":    {Type: "string", Description: "How. Leave it out for merge.", Enum: []string{"merge", "squash", "rebase"}},
 		}),
+	projectTool,
 }
 
 // wanted is what any of them can be given.
@@ -90,6 +91,9 @@ func (s *session) check(ctx context.Context, name string, input jsontext.Value) 
 	if w.Remote == "" {
 		w.Remote = "origin"
 	}
+	if at := s.project.now(); w.Folder == "" && at != s.job.Folder {
+		w.Folder = at
+	}
 	switch name {
 	case "push":
 		a, err = s.remotes.Push(ctx, w.Folder, w.Remote, w.Branch, w.Replace)
@@ -112,25 +116,37 @@ func (s *session) allowTool(ctx context.Context, name string, input jsontext.Val
 		}
 		return verdict{allow: true} // the settings say what the window can reach, and that is all there is to allow
 	}
+	if name == projectTool.Name {
+		if _, err := s.wantedProject(input); err != nil {
+			return no("%v", err)
+		}
+		return verdict{allow: true} // the agent can open all of the folder anyway
+	}
 	_, a, err := s.check(ctx, name, input)
 	if err != nil {
 		return no("%v", err)
 	}
 	if a != nil {
-		if v := s.permitted(ctx, a.Permission, a.Exact); !v.allow {
+		if v := s.permitted(ctx, a.Permission, a.Exact, a.Folder); !v.allow {
 			return v
 		}
 		s.mu.Lock()
-		s.granted = append(s.granted, a.Exact)
+		s.granted = append(s.granted, grantFor(a))
 		s.mu.Unlock()
 	}
 	return verdict{allow: true}
 }
 
+// grantFor is what the person allowed. Two repositories can have the same address and branch, so which one it is belongs to it.
+func grantFor(a *remote.Action) string { return a.Folder + "\n" + a.Exact }
+
 // use runs a tool. It is checked once more: this doesn't rely on Claude Code having asked.
 func (s *session) use(ctx context.Context, name string, input jsontext.Value) (string, error) {
 	if name == showPage {
 		return s.show(input)
+	}
+	if name == projectTool.Name {
+		return s.goTo(input)
 	}
 	w, a, err := s.check(ctx, name, input)
 	if err != nil {
@@ -141,7 +157,7 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 		done, err = s.remotes.Fetch(ctx, w.Folder, w.Remote)
 	} else {
 		s.mu.Lock()
-		i := slices.Index(s.granted, a.Exact)
+		i := slices.Index(s.granted, grantFor(a))
 		if i >= 0 {
 			s.granted = slices.Delete(s.granted, i, i+1)
 		}
@@ -183,15 +199,11 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 		}
 	}
 	s.hand(then)
-	where := s.job.Folders[0]
-	if w.Folder != "" {
-		where = w.Folder
-	}
 	with := ""
 	if powershell {
 		with = " with the PowerShell tool"
 	}
-	return fmt.Sprintf("%s\n\nNow run exactly this%s in %s:\n%s", done.Text, with, where, then), nil
+	return fmt.Sprintf("%s\n\nNow run exactly this%s in %s:\n%s", done.Text, with, done.Folder, then), nil
 }
 
 // quotes writes what ends a string in single quotes twice, as PowerShell reads it.

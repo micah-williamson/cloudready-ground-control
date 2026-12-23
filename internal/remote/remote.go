@@ -1,8 +1,11 @@
 // Package remote pushes, fetches, and makes pull requests for an agent, with the login of the person. The sandbox hides that login from the agent.
 //
 // All of it runs outside of the sandbox, so nothing that an agent wrote may have a say in it. A repository can name programs that git then starts. So
-// git never runs in the folder of a product here. It works in a repository of its own, and only takes commits from a copy of the one in the folder, see
-// copy.go. The addresses are those that were in the folder before the agent started.
+// git never runs in the folder of the agent here. It works in a repository of its own, and only takes commits from a copy of the one in the folder, see
+// copy.go.
+//
+// The addresses are those that were in the folder before the agent started, and a repository that it makes itself can't be pushed. For the next agent
+// that one was there before, so an agent can still leave a repository with an address of its choice for a later one.
 package remote
 
 import (
@@ -25,25 +28,29 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 )
 
-// Remotes are those of the folders of one agent.
+// Remotes are those of the repositories in the folder of one agent.
 type Remotes struct {
-	own     string // a folder that the agent can't open
-	folders []folder
-	mu      sync.Mutex // one at a time: they share the repository
+	own          string // a folder that the agent can't open
+	found        repositories.Found
+	repositories []*repository
+	mu           sync.Mutex // one at a time: they share the folder
 }
 
-type folder struct {
-	path string
-	// odd says that the repository names a program for fetching. No git that is up to date runs it here, but there are older ones.
+type repository struct {
+	number int
+	path   string // the folder that belongs to it, or the first worktree when it is elsewhere
+	// broken is why it can't be used. Only who wants to use this one is told.
+	broken error
+	// odd says that it names a program for fetching. No git that is up to date runs it here, but there are older ones.
 	odd     bool
 	remotes map[string]addresses
-	// Where its repository is, which one that is, and how it names objects.
-	repository string
-	is         os.FileInfo
-	format     string
+	// Where it is, which one that is, and how it names objects.
+	git    string
+	is     os.FileInfo
+	format string
 }
 
 type addresses struct{ push, fetch string }
@@ -53,12 +60,15 @@ type Action struct {
 	// Permission is the one that counts for it, and Exact is what will run.
 	Permission protocol.Asked
 	Exact      string
+	Folder     string // of the repository
 	Do         func(context.Context) (Done, error)
 }
 
 // Done is what the agent hears.
 type Done struct {
 	Text string
+	// Folder is where it was done.
+	Folder string
 	// Then is a command that the agent has to run in its folder, because nobody else runs git there. It is for bash.
 	Then string
 	// PowerShell is the same command for PowerShell, where Then isn't one of that too.
@@ -67,58 +77,133 @@ type Done struct {
 	Files map[string]string
 }
 
-// Look finds the remotes of the folders, before the agent starts. `own` is an empty folder.
-func Look(ctx context.Context, own string, folders []string) (*Remotes, error) {
-	r := &Remotes{own: own}
-	for _, path := range folders {
-		f := folder{path: path, remotes: map[string]addresses{}}
-		repository, err := sandbox.Repository(path)
-		if err != nil {
-			return nil, err
+const (
+	atOnce = 8 // repositories that are looked at
+	// longest is how long that can take for one. An agent can have made it, with settings that lead to something that never ends.
+	longest       = 10 * time.Second
+	largestConfig = 1 << 20
+)
+
+// Look finds the remotes of the repositories, before the agent starts. `own` is an empty folder. What is wrong with one of them doesn't stop the others.
+func Look(ctx context.Context, own string, found repositories.Found) (*Remotes, error) {
+	r := &Remotes{own: own, found: found}
+	known := map[string]*repository{}
+	for _, p := range found.Places {
+		if p.Broken != nil || p.Common == "" {
+			continue // found.Of says so
 		}
-		if repository != "" && find("git") != "" {
-			f.repository = repository
-			if f.is, err = os.Lstat(repository); err != nil {
-				return nil, err
-			}
-			if !regular(filepath.Join(repository, "config")) {
-				return nil, fmt.Errorf("%s has no settings, so it isn't a repository of git", repository)
-			}
-			format, _ := r.git(ctx, "", "config", "--file", filepath.Join(repository, "config"), "--no-includes", "--get", "extensions.objectformat")
-			f.format = formatOf(format)
-			for _, file := range []string{"config", "config.worktree"} {
-				if !regular(filepath.Join(repository, file)) {
-					continue
-				}
-				out, _ := r.git(ctx, "", "config", "--file", filepath.Join(repository, file), "--includes", "--name-only", "--get-regexp", `^remote\..*\.(uploadpack|vcs)$`)
-				f.odd = f.odd || out != ""
-			}
-			// Only this one file, and no others that it names. Without a remote, git gives an error
-			out, _ := r.git(ctx, "", "config", "--file", filepath.Join(repository, "config"), "--no-includes", "--null", "--get-regexp", `^remote\..*\.(url|pushurl)$`)
-			for entry := range strings.SplitSeq(out, "\x00") {
-				key, address, _ := strings.Cut(entry, "\n")
-				name, pushes := strings.CutSuffix(strings.TrimPrefix(key, "remote."), ".pushurl")
-				name = strings.TrimSuffix(name, ".url")
-				a := f.remotes[name]
-				switch { // the first of several counts
-				case address == "":
-					continue
-				case pushes:
-					a.push = cmp.Or(a.push, address)
-				default:
-					a.fetch = cmp.Or(a.fetch, address)
-				}
-				f.remotes[name] = a
-			}
+		one := known[p.Common]
+		if one == nil { // its worktrees have the same remotes
+			one = &repository{number: len(r.repositories), path: p.Path, git: p.Common, remotes: map[string]addresses{}}
+			known[p.Common] = one
+			r.repositories = append(r.repositories, one)
 		}
-		r.folders = append(r.folders, f)
+		if !p.Worktree {
+			one.path = p.Path
+		}
 	}
-	return r, nil
+	var looking sync.WaitGroup
+	places := make(chan struct{}, atOnce)
+	for _, one := range r.repositories {
+		places <- struct{}{}
+		looking.Go(func() {
+			defer func() { <-places }()
+			ctx, done := context.WithTimeout(ctx, longest)
+			defer done()
+			if one.broken = r.look(ctx, one); ctx.Err() != nil {
+				one.broken = fmt.Errorf("looking at the settings of %s took too long", one.git)
+			}
+		})
+	}
+	looking.Wait()
+	return r, ctx.Err()
+}
+
+// look reads the settings of one repository.
+func (r *Remotes) look(ctx context.Context, one *repository) (err error) {
+	if find("git") == "" {
+		return errors.New("git isn't installed on this computer")
+	}
+	if one.is, err = os.Lstat(one.git); err != nil {
+		return err
+	}
+	if !one.is.IsDir() {
+		return fmt.Errorf("%s isn't a folder", one.git)
+	}
+	config := filepath.Join(one.git, "config")
+	if info, err := os.Stat(config); err != nil || !info.Mode().IsRegular() || info.Size() > largestConfig {
+		return fmt.Errorf("%s has no settings that git wrote", one.git)
+	}
+	// An agent can have made this repository before, and a link can lead to a file of the person that it can't open
+	if to, err := filepath.EvalSymlinks(config); err != nil || !within(to, one.git) && !within(to, r.found.Folder) {
+		return fmt.Errorf("the settings of %s are elsewhere", one.git)
+	}
+	// Only this one file, and no others that it names
+	out, err := r.git(ctx, "", "config", "--file", config, "--no-includes", "--null", "--list")
+	if err != nil {
+		return fmt.Errorf("git can't read the settings of %s", one.git)
+	}
+	more := false
+	one.format = "sha1"
+	for entry := range strings.SplitSeq(out, "\x00") {
+		key, value, _ := strings.Cut(entry, "\n")
+		more = more || strings.HasPrefix(key, "include")
+		if key == "extensions.objectformat" {
+			one.format = formatOf(value)
+		}
+		one.odd = one.odd || oddForm.MatchString(key)
+		rest, is := strings.CutPrefix(key, "remote.")
+		name, pushes := strings.CutSuffix(rest, ".pushurl")
+		if !pushes {
+			var fetches bool
+			name, fetches = strings.CutSuffix(rest, ".url")
+			is = is && fetches
+		}
+		// The agent gets a command with this name in it
+		if !is || value == "" || !branchFits(name) {
+			continue
+		}
+		a := one.remotes[name]
+		if pushes { // the first of several counts
+			a.push = cmp.Or(a.push, value)
+		} else {
+			a.fetch = cmp.Or(a.fetch, value)
+		}
+		one.remotes[name] = a
+	}
+	for _, file := range []string{"config", "config.worktree"} {
+		if file == "config" && !more || !regular(filepath.Join(one.git, file)) {
+			continue
+		}
+		out, _ := r.git(ctx, "", "config", "--file", filepath.Join(one.git, file), "--includes", "--name-only", "--get-regexp", oddForm.String())
+		one.odd = one.odd || out != ""
+	}
+	return nil
+}
+
+func within(path, folder string) bool {
+	rel, err := filepath.Rel(folder, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// Broken says which repositories can't be used, and why.
+func (r *Remotes) Broken() (why []error) {
+	for _, p := range r.found.Places {
+		if p.Broken != nil {
+			why = append(why, fmt.Errorf("%s: %w", p.Path, p.Broken))
+		}
+	}
+	for _, one := range r.repositories {
+		if one.broken != nil {
+			why = append(why, one.broken)
+		}
+	}
+	return why
 }
 
 // WithLogin gives the names of remotes that have a login in their address. Every command of an agent can read and use it.
 func (r *Remotes) WithLogin() (names []string) {
-	for _, f := range r.folders {
+	for _, f := range r.repositories {
 		for name, a := range f.remotes {
 			for _, address := range []string{a.push, a.fetch} {
 				if u, err := url.Parse(address); err == nil && u.User != nil && strings.HasPrefix(u.Scheme, "http") {
@@ -137,6 +222,7 @@ func (r *Remotes) WithLogin() (names []string) {
 var (
 	nameForm   = regexp.MustCompile(`^[A-Za-z0-9_][\w.-]*$`)
 	branchForm = regexp.MustCompile(`^[A-Za-z0-9_][\w./+#@=-]*$`)
+	oddForm    = regexp.MustCompile(`^remote\..*\.(uploadpack|vcs)$`)
 	hostForm   = regexp.MustCompile(`^([\w.-]+@)?([\w-][\w.-]+):[^:]`)
 	logins     = regexp.MustCompile(`://[^/@\s]+@`)
 )
@@ -161,15 +247,60 @@ func away(address string) bool {
 
 func shown(address string) string { return logins.ReplaceAllString(address, "://") }
 
-func (r *Remotes) find(path, name string) (folder, addresses, error) {
-	i := 0
-	if path != "" {
-		i = slices.IndexFunc(r.folders, func(f folder) bool { return f.path == filepath.Clean(path) })
+// repository gives the one that a folder is in. Without a folder, it is the only one that there is. Whatever an agent does to the folders meanwhile, this
+// can only give one that was there before it started.
+func (r *Remotes) repository(path string) (*repository, error) {
+	if path == "" {
+		if len(r.repositories) == 1 {
+			return r.repositories[0], r.repositories[0].broken
+		}
+		path = r.found.Folder
+		if !slices.ContainsFunc(r.found.Places, func(p repositories.Place) bool { return p.Path == path }) {
+			return nil, errors.New("say which repository this is about, with the full path of a folder in it")
+		}
 	}
-	if i < 0 {
-		return folder{}, addresses{}, errors.New("this isn't one of your folders. Give it as a full path, or leave it out for the first")
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("give the folder as a full path")
 	}
-	f := r.folders[i]
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, errors.New("this folder isn't there")
+	}
+	if !within(path, r.found.Folder) {
+		return nil, fmt.Errorf("this is outside of your folder, %s", r.found.Folder)
+	}
+	if place, err := r.found.Of(path); err == nil && place.Broken == nil {
+		// Which one it is counts, and not what it is called
+		is, err := os.Stat(place.Common)
+		if err != nil {
+			return nil, err
+		}
+		for _, one := range r.repositories {
+			if one.is != nil && os.SameFile(is, one.is) || one.is == nil && one.git == place.Common {
+				return one, one.broken
+			}
+		}
+	}
+	for at := path; within(at, r.found.Folder); at = filepath.Dir(at) {
+		if _, err := os.Lstat(filepath.Join(at, ".git")); err != nil {
+			continue
+		}
+		for _, p := range r.found.Places {
+			if p.Path == at && p.Broken != nil {
+				return nil, fmt.Errorf("the repository in %s can't be used: %w", at, p.Broken)
+			}
+		}
+		return nil, fmt.Errorf("the repository in %s wasn't there when you started, such as one that you cloned. Ground Control doesn't use the login of the person for it, "+
+			"because its addresses can come from you. Tell the person: they can push it themselves, and an agent of a new chat can too", at)
+	}
+	return nil, fmt.Errorf("%s isn't in a repository", path)
+}
+
+func (r *Remotes) find(path, name string) (*repository, addresses, error) {
+	f, err := r.repository(path)
+	if err != nil {
+		return nil, addresses{}, err
+	}
 	if f.odd {
 		return f, addresses{}, fmt.Errorf("the settings of git in %s have a program for a remote (uploadpack or vcs). Ground Control doesn't push from such a folder", f.path)
 	}
@@ -198,7 +329,7 @@ func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace b
 	if err != nil {
 		return nil, err
 	}
-	action := &Action{Permission: protocol.AskedPullRequest}
+	action := &Action{Permission: protocol.AskedPullRequest, Folder: f.path}
 	if isMain(branch) || branch == main {
 		action.Permission = protocol.AskedPushMain
 		if replace {
@@ -216,7 +347,7 @@ func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace b
 	action.Do = func(ctx context.Context) (Done, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		repository, err := r.repository(ctx, f)
+		repository, err := r.ownFor(ctx, f)
 		if err != nil {
 			return Done{}, err
 		}
@@ -246,8 +377,9 @@ func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace b
 			return Done{}, err
 		}
 		return Done{
-			Text: strings.TrimSpace(fmt.Sprintf("Pushed %s to %s, at %.12s.\n%s", branch, name, commit, said)),
-			Then: fmt.Sprintf("git update-ref refs/remotes/%s/%s %s", name, branch, commit),
+			Text:   strings.TrimSpace(fmt.Sprintf("Pushed %s to %s, at %.12s.\n%s", branch, name, commit, said)),
+			Folder: cmp.Or(path, f.path),
+			Then:   fmt.Sprintf("git update-ref refs/remotes/%s/%s %s", name, branch, commit),
 		}, nil
 	}
 	return action, nil
@@ -283,7 +415,7 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	repository, err := r.repository(ctx, f)
+	repository, err := r.ownFor(ctx, f)
 	if err != nil {
 		return Done{}, err
 	}
@@ -316,21 +448,22 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 		}
 	}
 	if len(updates) == 0 {
-		return Done{Text: fmt.Sprintf("Nothing is new on %s, which has %d branches.", name, count)}, nil
+		return Done{Folder: cmp.Or(path, f.path), Text: fmt.Sprintf("Nothing is new on %s, which has %d branches.", name, count)}, nil
 	}
 	slices.Sort(updates)
-	refs := filepath.Join(r.own, "fetched.refs")
+	refs := r.path(f) + ".refs"
 	if err := os.WriteFile(refs, []byte(strings.Join(updates, "")), 0o600); err != nil {
 		return Done{}, err
 	}
 	done := Done{
-		Text:  fmt.Sprintf("Fetched %s: %d branches and tags are new or different.", name, len(updates)),
-		Then:  "git update-ref --stdin < {}/refs",
-		Files: map[string]string{"refs": refs},
+		Folder: cmp.Or(path, f.path),
+		Text:   fmt.Sprintf("Fetched %s: %d branches and tags are new or different.", name, len(updates)),
+		Then:   "git update-ref --stdin < {}/refs",
+		Files:  map[string]string{"refs": refs},
 	}
 	// PowerShell can't give a file to a program as it is: it puts line ends of Windows on each line, which git takes for a part of the name
 	done.PowerShell = "Get-Content -LiteralPath {}/refs | ForEach-Object { $one = $_ -split ' '; git update-ref $one[1] $one[2] }"
-	bundle := filepath.Join(r.own, "fetched.bundle")
+	bundle := r.path(f) + ".bundle"
 	os.Remove(bundle)
 	news, err := r.git(ctx, repository, "rev-list", "--max-count=1", "--glob=refs/remote/*", "--not", "--glob=refs/folder/*")
 	if err != nil {
@@ -349,7 +482,7 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 
 // PullRequest checks one on GitHub, for a branch that was pushed.
 func (r *Remotes) PullRequest(path, name, branch, base, title, body string, draft bool) (*Action, error) {
-	_, a, err := r.find(path, name)
+	f, a, err := r.find(path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +503,7 @@ func (r *Remotes) PullRequest(path, name, branch, base, title, body string, draf
 	if draft {
 		args = append(args, "--draft")
 	}
-	return &Action{Permission: protocol.AskedPullRequest, Exact: quoted(append([]string{"gh"}, args...)), Do: func(ctx context.Context) (Done, error) {
+	return &Action{Permission: protocol.AskedPullRequest, Folder: f.path, Exact: quoted(append([]string{"gh"}, args...)), Do: func(ctx context.Context) (Done, error) {
 		if find("gh") == "" {
 			link := url.URL{Scheme: "https", Path: "/" + repository + "/compare/"}
 			link.Host, link.Path, _ = strings.Cut(repository, "/")
@@ -389,7 +522,7 @@ func (r *Remotes) PullRequest(path, name, branch, base, title, body string, draf
 
 // Merge checks merging a pull request. It is as much as a push to main.
 func (r *Remotes) Merge(path, name string, number int, how string) (*Action, error) {
-	_, a, err := r.find(path, name)
+	f, a, err := r.find(path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +535,7 @@ func (r *Remotes) Merge(path, name string, number int, how string) (*Action, err
 		return nil, err
 	}
 	args := []string{"pr", "merge", fmt.Sprint(number), "--repo", repository, "--" + how}
-	return &Action{Permission: protocol.AskedPushMain, Exact: quoted(append([]string{"gh"}, args...)), Do: func(ctx context.Context) (Done, error) {
+	return &Action{Permission: protocol.AskedPushMain, Folder: f.path, Exact: quoted(append([]string{"gh"}, args...)), Do: func(ctx context.Context) (Done, error) {
 		if find("gh") == "" {
 			return Done{}, errors.New("GitHub's program \"gh\" isn't installed on this computer, so the person has to merge it")
 		}
@@ -429,12 +562,12 @@ func onHub(address string) (string, error) {
 
 // ---- Running git
 
-func (r *Remotes) path(f folder) string {
-	return filepath.Join(r.own, fmt.Sprintf("repository-%d", slices.IndexFunc(r.folders, func(o folder) bool { return o.path == f.path })))
+func (r *Remotes) path(f *repository) string {
+	return filepath.Join(r.own, fmt.Sprintf("repository-%d", f.number))
 }
 
-// repository is the own one for a folder. It stays until the agent ends, so that the next push is quick.
-func (r *Remotes) repository(ctx context.Context, f folder) (string, error) {
+// ownFor is the own repository for one of the folder. It stays until the agent ends, so that the next push is quick.
+func (r *Remotes) ownFor(ctx context.Context, f *repository) (string, error) {
 	path := r.path(f)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
@@ -444,7 +577,7 @@ func (r *Remotes) repository(ctx context.Context, f folder) (string, error) {
 }
 
 // take gets commits from the folder, through a copy of its repository.
-func (r *Remotes) take(ctx context.Context, repository string, f folder, refs ...string) (string, error) {
+func (r *Remotes) take(ctx context.Context, repository string, f *repository, refs ...string) (string, error) {
 	args := []string{"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--update-shallow"}
 	if refs[0] == "--prune" {
 		args, refs = append(args, "--prune"), refs[1:]

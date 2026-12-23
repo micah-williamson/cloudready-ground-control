@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// A repository in the folder of a product can be written to by commands of the agent. A link in there can lead to any file of the person, and so can
+// A repository in the folder of an agent can be written to by commands of the agent. A link in there can lead to any file of the person, and so can
 // a list of other places with objects (objects/info/alternates). git follows both, and says in its errors what it found. So git never looks at it
 // outside of the sandbox. It looks at a copy, which has nothing but branches, tags and objects that really are in that repository.
 
@@ -26,8 +26,8 @@ var (
 const largestRef = 4 << 10
 
 // copied makes the copy, or brings it up to date, and says where it is. The lock has to be held.
-func (r *Remotes) copied(ctx context.Context, f folder) (string, error) {
-	from, err := os.OpenRoot(f.repository)
+func (r *Remotes) copied(ctx context.Context, f *repository) (string, error) {
+	from, err := os.OpenRoot(f.git)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +97,7 @@ func (r *Remotes) copied(ctx context.Context, f folder) (string, error) {
 				if _, err := os.Lstat(at); err == nil {
 					return nil // an object never changes
 				}
-				return r.share(from, f.repository, name, at)
+				return r.share(from, f.git, name, at)
 			}
 			return nil
 		})

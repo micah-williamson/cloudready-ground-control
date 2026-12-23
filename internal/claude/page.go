@@ -36,16 +36,16 @@ type page struct {
 }
 
 // newPage gives nil when the person doesn't want such a window, or when there can't be one.
-func (r *Runner) newPage(job agents.Job, host agents.Host, work string) *page {
+func (r *Runner) newPage(job agents.Job, host agents.Host, work string, at *project) *page {
 	s := job.Settings
 	if r.Screen == nil || !browser.Supported || job.Sandbox != protocol.SandboxOn || s.BrowserLocalhost != settings.OwnPorts && s.BrowserLocalhost != settings.AllPorts {
 		return nil
 	}
 	return &page{host: host, seen: map[string]bool{}, window: browser.New(browser.Config{
 		Dir: filepath.Join(work, "window"), Localhost: s.BrowserLocalhost, Internet: s.BrowserInternet, Log: host.Log, Screen: r.Screen, Helper: r.Self,
-		Closed: append([]string{r.Store.Folder}, job.Folders...),
+		Closed: []string{r.Store.Folder, job.Folder},
 		Ask: func(ctx context.Context, website string) (bool, error) {
-			return host.Ask(ctx, protocol.AskedBrowserInternet, website, job.Folders[0])
+			return host.Ask(ctx, protocol.AskedBrowserInternet, website, at.now())
 		},
 	})}
 }

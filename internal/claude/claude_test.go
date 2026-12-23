@@ -22,6 +22,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/fake"
 	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
@@ -81,12 +82,19 @@ type host struct {
 	withdrew int
 	page     func() error
 	refused  []string
+	projects []string
 	base     string // where CloudReady is, for the addresses with a new key
 }
 
 func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
 func (h *host) Working(is bool)        { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
 func (h *host) Page(open func() error) { h.mu.Lock(); defer h.mu.Unlock(); h.page = open }
+func (h *host) Project(folder string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.projects = append(h.projects, folder)
+	return nil
+}
 func (h *host) Refused(name string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -208,7 +216,7 @@ func computer(t *testing.T, boxed bool) *try {
 	r.write("bin/"+name, string(program))
 	os.Chmod(home+"/bin/"+name, 0o755)
 	t.Setenv("PATH", filepath.Join(home, "bin")+string(filepath.ListSeparator)+os.Getenv("PATH"))
-	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: "Shop", Address: cloudready + "/mcp/FIRSTKEY", Folders: []string{r.folder}, Settings: settings.Defaults(),
+	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: protocol.Product{ID: "prod_shop", Name: "Shop"}, Address: cloudready + "/mcp/FIRSTKEY", Folder: r.folder, Project: r.folder, Settings: settings.Defaults(),
 		Sandbox: protocol.SandboxOff}
 	if boxed {
 		r.job.Sandbox = protocol.SandboxOn
@@ -514,11 +522,21 @@ func TestHowItStarts(t *testing.T) {
 }
 
 func TestTheSettingsOfClaudeCode(t *testing.T) {
-	job := agents.Job{Folders: []string{"/home/sam/dev/shop", "/home/sam/a(b)"}, Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	job := agents.Job{Folder: "/home/sam/dev", Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
 	s := settingsFor(job)
-	if len(s.Permissions.Allow) != 3 || s.Permissions.Allow[0] != "Edit(//home/sam/dev/shop/**)" || !s.DisableAllHooks || !s.Permissions.BlockReads {
+	if slices.Contains(s.Permissions.Allow, "Edit(//home/sam/dev/**)") != (runtime.GOOS == "linux") || !s.DisableAllHooks || !s.Permissions.BlockReads {
 		t.Errorf("%+v", s)
 	}
+	for _, rule := range []string{"Edit(//home/sam/dev/**/.git)", "Edit(//home/sam/dev/**/.git/**)", "Edit(//home/sam/dev/**/.mcp.json)", "Edit(//home/sam/dev/**/.claude/settings.json)"} {
+		if !slices.Contains(s.Permissions.Deny, rule) {
+			t.Error("no rule", rule)
+		}
+	}
+	job.Folder = "/home/sam/a(b)"
+	if s := settingsFor(job); strings.Contains(fmt.Sprint(s.Permissions), "a(b)") {
+		t.Errorf("%+v", s)
+	}
+	job.Folder = "/home/sam/dev"
 	job.Settings.Permissions.Edit, job.Settings.Permissions.Internet = protocol.Ask, protocol.Never
 	s = settingsFor(job)
 	if len(s.Permissions.Allow) != 0 || !strings.Contains(strings.Join(s.Permissions.Deny, " "), "WebFetch") || strings.Contains(tools(job), "Web") {
@@ -631,7 +649,7 @@ func TestWhereALinkLeads(t *testing.T) {
 			t.Errorf("%s leads to %s, and not %s", path, got, want)
 		}
 	}
-	if got := project([]string{folder}); strings.Contains(got, "SECRET") {
+	if got := ofProject(home, folder); strings.Contains(got, "SECRET") {
 		t.Error("a link gave the agent a file from elsewhere:", got)
 	}
 }
@@ -800,9 +818,9 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		{protocol.Ask, []string{"/home/sam/.aws"}, "while a deploy command runs"},
 		{protocol.Allow, []string{"/home/sam/.aws"}, "Only use it to deploy"},
 	} {
-		job := agents.Job{Folders: []string{t.TempDir()}, Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
+		job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
 		job.Settings.Permissions.Deploy = c.is
-		got := instructions(job, noPorts{}, false)
+		got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false)
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}
@@ -1246,7 +1264,7 @@ func TestTheToolsAreListed(t *testing.T) {
 	r := computer(t, false)
 	r.start()
 	list := r.read(r.do(map[string]any{"request": map[string]any{"subtype": "mcp_message", "server_name": own, "message": map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}}))
-	if len(list.Response.Response.MCP.Result.Tools) != 4 {
+	if len(list.Response.Response.MCP.Result.Tools) != 5 {
 		t.Errorf("%+v", list)
 	}
 	if other := r.read(r.do(map[string]any{"request": map[string]any{"subtype": "hook_callback"}})); other.Response.Subtype != "error" {

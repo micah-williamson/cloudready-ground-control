@@ -56,7 +56,7 @@ func (s *session) decide(ctx context.Context, tool string, input jsontext.Value)
 }
 
 // permitted goes by one permission, and asks the person when that is Ask. The answer is for this one time.
-func (s *session) permitted(ctx context.Context, of protocol.Asked, exact string) verdict {
+func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folder string) verdict {
 	p := s.job.Settings.Permissions
 	is, name := map[protocol.Asked]protocol.Permission{
 		protocol.AskedEdit: p.Edit, protocol.AskedCommands: p.Commands, protocol.AskedCommit: p.Commit, protocol.AskedPullRequest: p.PullRequest,
@@ -66,7 +66,7 @@ func (s *session) permitted(ctx context.Context, of protocol.Asked, exact string
 	case protocol.Allow:
 		return verdict{allow: true}
 	case protocol.Ask:
-		allowed, err := s.host.Ask(ctx, of, exact, s.job.Folders[0])
+		allowed, err := s.host.Ask(ctx, of, exact, folder)
 		switch {
 		case errors.Is(err, agents.ErrTooLong):
 			return no("The person has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.")
@@ -143,7 +143,7 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	}
 	// One question for all of it, about what matters most: the person sees the whole command
 	if i := slices.IndexFunc(order, func(of protocol.Asked) bool { return is[of] == protocol.Ask }); i >= 0 {
-		if v := s.permitted(ctx, order[i], command); !v.allow {
+		if v := s.permitted(ctx, order[i], command, s.project.now()); !v.allow {
 			return v
 		}
 	}
@@ -166,7 +166,7 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	return verdict{allow: true}
 }
 
-// file is for the tools of the agent that open files. Those in the folders mostly don't come here: the settings allow them.
+// file is for the tools of the agent that open files. On Linux, those in the folder mostly don't come here: the settings allow them.
 func (s *session) file(ctx context.Context, input jsontext.Value, change bool) verdict {
 	var in struct {
 		File     string `json:"file_path"`
@@ -183,13 +183,13 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 		}
 	}
 	if path == "" && !change {
-		path = s.job.Folders[0] // where a search starts
+		path = s.job.Project // where a search starts
 	}
 	if path == "" {
 		return no("It isn't clear which file this is about.")
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(s.job.Folders[0], path)
+		path = filepath.Join(s.job.Project, path)
 	}
 	path = resolved(filepath.Clean(path))
 	// On Windows, the temporary folder of a sandboxed agent is beside the settings of Ground Control, and it reads what it wrote there
@@ -199,19 +199,15 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 	if within(path, resolved(s.runner.Store.Folder)) {
 		return no("The settings of Ground Control are closed for agents.")
 	}
-	for _, folder := range s.job.Folders {
-		folder = resolved(folder) // It can be reached through a link
-		if !within(path, folder) {
-			continue
-		}
-		if change && protected(folder, path) {
-			return no("Agents can't change %s, because the person's own programs run what is in it. Tell them what you would change.", path)
-		}
+	if change && protected(path) {
+		return no("Agents can't change %s, because the person's own programs run what is in it. Tell them what you would change.", path)
+	}
+	if within(path, s.job.Folder) {
 		of := s.job.Settings.Permissions.Edit
 		if of == protocol.Ask && !change { // only changes are asked about
 			return verdict{allow: true}
 		}
-		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path))
+		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path), s.project.now())
 	}
 	home, err := os.UserHomeDir()
 	if s.box != nil && !s.box.Limits().AgentOutside && within(path, "/tmp") && err == nil && !within(path, resolved(home)) { // which is one of its own
@@ -221,22 +217,28 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 		if !change && s.job.Settings.Permissions.Edit == protocol.Ask {
 			return verdict{allow: true}
 		}
-		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path))
+		return s.permitted(ctx, protocol.AskedEdit, settings.Show(path), s.project.now())
 	}
-	return no("This is outside of your folders: %s.", strings.Join(s.job.Folders, ", "))
+	return no("This is outside of your folder, %s.", s.job.Folder)
 }
 
-// protected says whether a file in a folder is one that runs something outside of the sandbox.
-func protected(folder, path string) bool {
-	rel, err := filepath.Rel(folder, path)
-	if err != nil {
-		return true
+// protected says whether a file is one that runs something outside of the sandbox, in whichever project. Upper and lower case don't count, because they
+// don't for some systems, and .GIT is .git there.
+func protected(path string) bool {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	for i, part := range parts {
+		if runtime.GOOS == "windows" { // where ".git." and ".git::$INDEX_ALLOCATION" are .git too
+			part, _, _ = strings.Cut(part, ":")
+			parts[i] = strings.TrimRight(part, ". ")
+		}
+		if strings.EqualFold(parts[i], ".git") {
+			return true
+		}
 	}
-	rel = filepath.ToSlash(rel)
-	if runtime.GOOS != "linux" { // where .GIT is .git
-		rel = strings.ToLower(rel)
-	}
-	return rel == ".git" || strings.HasPrefix(rel, ".git/") || slices.Contains(protect, rel)
+	return slices.ContainsFunc(protect, func(name string) bool {
+		n := strings.Count(name, "/") + 1
+		return len(parts) >= n && strings.EqualFold(strings.Join(parts[len(parts)-n:], "/"), name)
+	})
 }
 
 // resolved follows the links in a path, as far as it is there.

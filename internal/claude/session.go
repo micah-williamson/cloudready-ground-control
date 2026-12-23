@@ -19,6 +19,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/filter"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 	"github.com/oknormal/cloudready-ground-control/internal/remote"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
@@ -28,6 +29,8 @@ type session struct {
 	job     agents.Job
 	host    agents.Host
 	page    *page // nil when it can't show one
+	found   repositories.Found
+	project *project
 	remotes *remote.Remotes
 	program string
 	resume  string
@@ -269,7 +272,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 	if s.resume == "" {
 		s.say(first)
 	} else {
-		s.say("You were started again, with a new connection to CloudReady. If you were in the middle of something, look at how far it got and go on. Then call listen again.")
+		s.say("You were started again, with a new connection to CloudReady. If you were in the middle of something, look at how far it got and continue. Then call listen again.")
 	}
 	begun := time.NewTimer(begins)
 	defer begun.Stop()
@@ -404,7 +407,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 		case <-helped:
 			helping = false
 			if idle {
-				s.host.Log("It lost its chat, and goes on with a new key")
+				s.host.Log("It lost its chat, and continues with a new key")
 				s.say("You have a new connection to CloudReady. Call listen again.")
 			}
 		}

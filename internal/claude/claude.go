@@ -5,6 +5,7 @@
 //	decide.go     answers what it wants to do
 //	tools.go      the tools that it gets from Ground Control, for pushing and pull requests
 //	page.go       one more, which shows a page to the person
+//	project.go    another one, with which it says what it works on
 //	settings.go   its settings, arguments and instructions
 //	find.go       where it is, and whether it can start
 //
@@ -33,6 +34,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/hold"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 	"github.com/oknormal/cloudready-ground-control/internal/remote"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
@@ -76,17 +78,36 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err := os.MkdirAll(filepath.Join(work, "git"), 0o700); err != nil {
 		return err
 	}
-	remotes, err := remote.Look(ctx, filepath.Join(work, "git"), job.Folders)
+	// Links are followed once, so that everything is about the same folder
+	if job.Folder, err = followed(job.Folder); err != nil {
+		return err
+	}
+	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
+		job.Project = job.Folder
+	}
+	found, err := repositories.Find(ctx, job.Folder)
 	if err != nil {
 		return err
+	}
+	remotes, err := remote.Look(ctx, filepath.Join(work, "git"), found)
+	if err != nil {
+		return err
+	}
+	for i, why := range remotes.Broken() {
+		if i == 10 {
+			host.Log("Git doesn't work for the agent in %d more repositories", len(remotes.Broken())-i)
+			break
+		}
+		host.Log("Git doesn't work for the agent in a repository: %v", why)
 	}
 	if names := remotes.WithLogin(); len(names) > 0 {
 		host.Log("There is a login in the address of a remote (%s). Commands of the agent can use it, also to push to main", strings.Join(names, ", "))
 	}
-	page := r.newPage(job, host, work)
+	at := &project{path: job.Project}
+	page := r.newPage(job, host, work, at)
 	resume := ""
 	for again := false; ; again = true {
-		s := &session{runner: r, job: job, host: host, page: page, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
+		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
 			tools: map[string]*use{}}
 		err := s.run(ctx, work)
 		if ctx.Err() != nil {
@@ -105,6 +126,11 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 		}
 		resume = s.id
 	}
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func removed(dir string) {
@@ -172,7 +198,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	args, err := arguments(s.job, own, instructions(s.job, s.box, s.page != nil), s.resume)
+	args, err := arguments(s.job, own, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil), s.resume)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +219,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	} else {
 		*cmd = exec.Command(argv[0], argv[1:]...)
-		(*cmd).Dir = s.job.Folders[0]
+		(*cmd).Dir = s.job.Project
 		(*cmd).Env = remote.Environment()
 	}
 	c := *cmd
@@ -280,7 +306,7 @@ func (s *session) makeBox(dir, self string) (sandbox.Box, error) {
 		return found
 	}
 	c := sandbox.Config{
-		Dir: dir, Folders: s.job.Folders, Internet: sandbox.Never, Ports: ports, Protect: protect, Helper: self,
+		Dir: dir, Folder: s.job.Folder, Start: s.job.Project, Found: s.found, Internet: sandbox.Never, Ports: ports, Protect: protect, Helper: self,
 		Programs: append(sandbox.Programs(), s.program), Agent: there(".claude", ".claude.json"),
 		// What the person's own Claude Code runs or takes as instructions. The agent has no business in there
 		AgentRead: there(".claude/settings.json", ".claude/settings.local.json", ".claude/CLAUDE.md", ".claude/agents", ".claude/commands", ".claude/skills",

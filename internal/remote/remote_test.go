@@ -10,6 +10,7 @@ import (
 
 	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 )
 
 type try struct {
@@ -24,7 +25,10 @@ func set(t *testing.T, change func(*try)) *try {
 	if runtime.GOOS == "windows" {
 		t.Skip("the server for this test needs a POSIX system")
 	}
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
 	r := &try{T: t, hub: hub.New(t), folder: home + "/dev/shop"}
@@ -32,11 +36,20 @@ func set(t *testing.T, change func(*try)) *try {
 	if change != nil {
 		change(r)
 	}
-	var err error
-	if r.Remotes, err = Look(t.Context(), t.TempDir(), []string{r.folder}); err != nil {
-		t.Fatal(err)
-	}
+	r.look(home + "/dev")
 	return r
+}
+
+// look is what happens when an agent starts.
+func (r *try) look(folder string) {
+	r.Helper()
+	found, err := repositories.Find(r.Context(), folder)
+	if err != nil {
+		r.Fatal(err)
+	}
+	if r.Remotes, err = Look(r.Context(), r.TempDir(), found); err != nil {
+		r.Fatal(err)
+	}
 }
 
 func (r *try) push(branch string, replace bool) (Done, error) {
@@ -199,7 +212,7 @@ func TestMissingFile(t *testing.T) {
 	if _, err := r.push("feature", false); err == nil || !strings.Contains(err.Error(), "uploadpack") {
 		t.Error(err)
 	}
-	r.folders[0].odd = false
+	r.repositories[0].odd = false
 	if _, err := r.push("feature", false); err == nil {
 		t.Error("it was pushed with a missing file")
 	}
@@ -225,6 +238,7 @@ func TestLinksInTheRepository(t *testing.T) {
 	other := filepath.Join(home, "dev/other")
 	os.MkdirAll(other, 0o755)
 	run(other, "git init -q -b main; echo SECRET > code; git add .; git -c user.name=T -c user.email=t@example.com commit -qm private")
+	r.look(r.folder) // so that the other one isn't known
 	run(r.folder, "mkdir -p .git/objects/info; echo 1111111111111111111111111111111111111111 > .git/refs/heads/bad; ln -s "+other+"/.git/refs/heads/main .git/refs/heads/x; ln -s "+login+" .git/refs/heads/y; ln -s "+login+" .git/shallow")
 	for _, script := range []string{"ln -s " + login + " .git/objects/info/alternates", "ln -sf " + login + " .git/packed-refs", "rm .git/packed-refs; mkfifo .git/packed-refs",
 		"rm .git/packed-refs .git/objects/info/alternates; echo " + other + "/.git/objects > .git/objects/info/alternates",
@@ -250,6 +264,171 @@ func TestLinksInTheRepository(t *testing.T) {
 	run(r.folder, "mv .git was; ln -s "+other+"/.git .git")
 	if _, err := r.push("main", false); err == nil {
 		t.Error("another repository was pushed")
+	}
+}
+
+// set has one project in the folder. This makes a second one, with a repository of its own on the server.
+func (r *try) second() (folder string) {
+	r.Helper()
+	folder = filepath.Join(filepath.Dir(r.folder), "team", "site")
+	os.MkdirAll(folder, 0o755)
+	hub.Git(r.T, r.hub.Folder, "init", "-q", "--bare", "site.git")
+	hub.Git(r.T, folder, "init", "-q")
+	hub.Git(r.T, folder, "commit", "-q", "--allow-empty", "-m", "of the site")
+	hub.Git(r.T, folder, "switch", "-qc", "design")
+	hub.Git(r.T, folder, "remote", "add", "origin", strings.Replace(r.hub.Address, "shop", "site", 1))
+	return folder
+}
+
+func (r *try) pushFrom(folder, branch string) (Done, error) {
+	r.Helper()
+	a, err := r.Push(r.Context(), folder, "origin", branch, false)
+	if err != nil {
+		return Done{}, err
+	}
+	return a.Do(r.Context())
+}
+
+func (r *try) site() string {
+	r.Helper()
+	return hub.Git(r.T, r.hub.Folder+"/site.git", "for-each-ref", "--format=%(refname:short):%(contents:subject)", "refs/heads")
+}
+
+func TestSeveralRepositories(t *testing.T) {
+	site, broken := "", ""
+	r := set(t, func(r *try) {
+		site = r.second()
+		os.MkdirAll(site+"/src/deep", 0o755)
+		// None of these stops the others
+		broken = filepath.Dir(r.folder) + "/broken"
+		os.MkdirAll(broken+"/src", 0o755)
+		os.WriteFile(broken+"/.git", []byte("gitdir: /nowhere"), 0o600)
+		for name, script := range map[string]string{
+			"empty": "mkdir .git", "nonsense": "mkdir .git; echo '[[[' > .git/config", "pipe": "mkdir .git; mkfifo .git/config",
+			"link": "mkdir .git; ln -s " + os.Getenv("HOME") + "/.gitconfig .git/config",
+		} {
+			dir := filepath.Dir(r.folder) + "/" + name
+			os.MkdirAll(dir, 0o755)
+			cmd := exec.Command("sh", "-c", script)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s", out)
+			}
+		}
+	})
+	if n := len(r.Broken()); n != 5 {
+		t.Error(n, r.Broken())
+	}
+	if _, err := r.pushFrom("", "design"); err == nil || !strings.Contains(err.Error(), "say which repository") {
+		t.Error("it took one of several:", err)
+	}
+	done, err := r.pushFrom(site+"/src/deep", "design")
+	if err != nil || r.site() != "design:of the site" || r.hub.Has() != "main:first" || done.Folder != site+"/src/deep" {
+		t.Fatal(done, err, r.site(), r.hub.Has())
+	}
+	if _, err := r.pushFrom(r.folder, "feature"); err != nil || r.hub.Has() != "feature:third main:first" {
+		t.Error(err, r.hub.Has())
+	}
+	if _, err := r.pushFrom(broken+"/src", "design"); err == nil || !strings.Contains(err.Error(), "can't be used") {
+		t.Error(err)
+	}
+	if _, err := r.pushFrom(filepath.Dir(r.folder)+"/nonsense", "design"); err == nil || !strings.Contains(err.Error(), "settings") {
+		t.Error(err)
+	}
+	for folder, why := range map[string]string{filepath.Dir(site): "isn't in a repository", os.Getenv("HOME"): "outside", "team/site": "full path", site + "/none": "isn't there"} {
+		if _, err := r.pushFrom(folder, "design"); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v, and not %q", folder, err, why)
+		}
+	}
+	// A link counts as where it leads
+	os.Symlink(site, r.folder+"/other")
+	if a, err := r.Push(t.Context(), r.folder+"/other", "origin", "design", false); err != nil || a.Folder != site {
+		t.Error(a, err)
+	}
+}
+
+func TestRepositoriesThatAreMadeLater(t *testing.T) {
+	r := set(t, nil)
+	dev := filepath.Dir(r.folder)
+	// A worktree has the addresses of its repository
+	hub.Git(t, r.folder, "worktree", "add", "-q", "-b", "fix", dev+"/shop-fix")
+	hub.Git(t, dev+"/shop-fix", "commit", "-q", "--allow-empty", "-m", "in a new worktree")
+	done, err := r.pushFrom(dev+"/shop-fix", "fix")
+	if err != nil || r.hub.Has() != "fix:in a new worktree main:first" {
+		t.Fatal(err, r.hub.Has())
+	}
+	r.folder = dev + "/shop-fix"
+	r.then(done)
+	if hub.Git(t, r.folder, "rev-parse", "origin/fix") != hub.Git(t, r.folder, "rev-parse", "HEAD") {
+		t.Error("git in the worktree doesn't know about the push")
+	}
+	refused := func(what, folder string) {
+		t.Helper()
+		if _, err := r.pushFrom(folder, "main"); err == nil || !strings.Contains(err.Error(), "wasn't there when you started") {
+			t.Error(what, err)
+		}
+		if _, err := r.Fetch(t.Context(), folder, "origin"); err == nil {
+			t.Error(what, "was fetched")
+		}
+		if _, err := r.PullRequest(folder, "origin", "main", "", "x", "", false); err == nil || !strings.Contains(err.Error(), "wasn't there when you started") {
+			t.Error(what, err)
+		}
+	}
+	hub.Git(t, dev, "clone", "-q", r.hub.Folder+"/shop.git", "clone")
+	hub.Git(t, dev+"/clone", "remote", "set-url", "origin", r.hub.Address)
+	refused("a clone", dev+"/clone")
+	// It says that it belongs to a known one, which doesn't know it
+	for name, git := range map[string]string{"said": dev + "/shop/.git", "taken": dev + "/shop/.git/worktrees/shop-fix"} {
+		os.MkdirAll(dev+"/"+name, 0o755)
+		os.WriteFile(dev+"/"+name+"/.git", []byte("gitdir: "+git+"\n"), 0o600)
+		refused(name, dev+"/"+name)
+	}
+	hub.Git(t, dev+"/shop", "init", "-q", "inside")
+	refused("one in a known one", dev+"/shop/inside")
+	// Another one where a known one was
+	os.Rename(dev+"/shop", dev+"/was")
+	hub.Git(t, dev, "clone", "-q", r.hub.Folder+"/shop.git", "shop")
+	refused("another one in its place", dev+"/shop")
+	if r.hub.Has() != "fix:in a new worktree main:first" {
+		t.Error(r.hub.Has())
+	}
+}
+
+// A worktree can be in the folder, and its repository elsewhere.
+func TestOnlyAWorktreeInTheFolder(t *testing.T) {
+	r := set(t, func(r *try) {
+		elsewhere := os.Getenv("HOME") + "/elsewhere"
+		os.Rename(r.folder, elsewhere)
+		hub.Git(t, elsewhere, "worktree", "add", "-q", r.folder, "main")
+	})
+	if done, err := r.push("feature", false); err != nil || done.Folder != r.folder {
+		t.Error(done, err)
+	}
+}
+
+// The agent runs a command with the name of a remote in it without a question, and an earlier agent can have made the repository.
+func TestNamesOfRemotes(t *testing.T) {
+	bad := "x;touch RAN;"
+	r := set(t, func(r *try) {
+		f, _ := os.OpenFile(r.folder+"/.git/config", os.O_APPEND|os.O_WRONLY, 0)
+		f.WriteString("[remote \"" + bad + "\"]\n\turl = " + r.hub.Address + "\n[remote \"team/one\"]\n\turl = " + r.hub.Address + "\n")
+		f.Close()
+	})
+	if _, err := r.Push(t.Context(), "", bad, "feature", false); err == nil {
+		t.Error("the name was taken")
+	}
+	if _, err := r.Push(t.Context(), "", "team/one", "feature", false); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestProgramInIncludedSettings(t *testing.T) {
+	r := set(t, func(r *try) {
+		os.WriteFile(r.folder+"/more", []byte("[remote \"origin\"]\n\tuploadpack = x\n"), 0o600)
+		hub.Git(t, r.folder, "config", "include.path", "../more")
+	})
+	if _, err := r.push("feature", false); err == nil || !strings.Contains(err.Error(), "uploadpack") {
+		t.Error(err)
 	}
 }
 
