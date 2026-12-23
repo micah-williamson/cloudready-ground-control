@@ -22,10 +22,13 @@ const (
 	boxFile    = "/run/ground-control.json" // Linux: box.json, only in the outer box
 )
 
+var hooked bool // This program can be started again for a part of the sandbox
+
 // Hook has to be the first thing that main does. The program runs itself inside of the sandbox, and doesn't return from here then.
 // It has to be a program without links to libraries of the system (CGO_ENABLED=0) on Linux: with them, a variable such as
 // LD_PRELOAD, which a project can set for its agent, would run something before the sandbox is there. New refuses it otherwise.
 func Hook() {
+	hooked = true
 	var err error
 	program, _ := os.Executable()
 	switch {

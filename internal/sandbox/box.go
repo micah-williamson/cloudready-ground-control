@@ -42,10 +42,12 @@ type box struct {
 	config  Config
 	env     []string
 	ports   []int
-	risky   []string // Files for Appeared
+	risky   []string            // Files for Appeared
+	links   map[string][]string // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
 	ways    []net.Listener
 	pasta   string
+	bash    string
 	mu      sync.Mutex
 }
 
@@ -54,6 +56,7 @@ func newBox(c Config) (b *box, err error) {
 	if err != nil {
 		return nil, err
 	}
+	named := home
 	if home, err = filepath.EvalSymlinks(home); err != nil {
 		return nil, err
 	}
@@ -68,6 +71,9 @@ func newBox(c Config) (b *box, err error) {
 	if c.Internet != Listed && c.Way != nil || c.Internet == Allow && c.Own != nil {
 		return nil, errors.New("a filter does nothing when the internet is open or closed")
 	}
+	if program, _ := os.Executable(); !hooked && c.Helper == program {
+		return nil, errors.New("main has to call sandbox.Hook first") // It would do all that it does again, for each part of the sandbox
+	}
 	if len(c.Folders) == 0 {
 		return nil, errors.New("no folder for the agent")
 	}
@@ -81,7 +87,9 @@ func newBox(c Config) (b *box, err error) {
 	}()
 	// Links are followed here, once, so that what is checked is what is opened
 	lists := []*[]string{&c.Folders, &c.Agent, &c.AgentRead, &c.Open.Read, &c.Open.Write, &c.Once.Read, &c.Once.Write, {c.Dir}, {c.Helper}}
-	for _, list := range lists {
+	links := map[string][]string{}
+	for i, list := range lists {
+		extra := i >= 3 && i <= 6
 		*list = slices.Clone(*list)
 		for i, p := range *list {
 			if !filepath.IsAbs(p) {
@@ -89,6 +97,11 @@ func newBox(c Config) (b *box, err error) {
 			}
 			if (*list)[i], err = filepath.EvalSymlinks(p); err != nil {
 				return nil, err
+			}
+			if rel, err := filepath.Rel(named, p); extra && err == nil && filepath.IsLocal(rel) {
+				if at := filepath.Join(home, rel); at != (*list)[i] && !slices.Contains(links[(*list)[i]], at) {
+					links[(*list)[i]] = append(links[(*list)[i]], at)
+				}
 			}
 		}
 	}
@@ -125,6 +138,13 @@ func newBox(c Config) (b *box, err error) {
 			return nil, fmt.Errorf("%s can't be open to an agent: the settings of Ground Control are in %s", open, place)
 		}
 	}
+	// Nothing is put over what is open anyway, or has to stay closed
+	taken := slices.Concat(c.Folders, secret, []string{place}, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write)
+	for p := range links {
+		links[p] = slices.DeleteFunc(links[p], func(at string) bool {
+			return slices.ContainsFunc(taken, func(t string) bool { return within(at, t) || within(t, at) })
+		})
+	}
 	c.Programs = slices.DeleteFunc(slices.Clone(c.Programs), func(p string) bool {
 		p, _ = filepath.EvalSymlinks(p)
 		return within(place, p) || within(p, place)
@@ -144,7 +164,7 @@ func newBox(c Config) (b *box, err error) {
 			return nil, err
 		}
 	}
-	b = &box{config: c, inside: inside{Dir: c.Dir, Home: home, Prefix: filepath.Join(c.Dir, prefixName), Folders: c.Folders, Net: c.Internet != Allow, Way: c.Way != nil, Own: c.Own != nil}}
+	b = &box{config: c, links: links, inside: inside{Dir: c.Dir, Home: home, Prefix: filepath.Join(c.Dir, prefixName), Folders: c.Folders, Net: c.Internet != Allow, Way: c.Way != nil, Own: c.Own != nil}}
 	// Dir can be in that folder. Then the agent sees that there is a folder, with only Dir in it
 	b.Settings = []string{store.File(), store.Socket(), store.Log(), store.Starts(), filepath.Join(place, "credential")}
 	b.Settings = append(b.Settings, siblings(place, []string{c.Dir})...)
@@ -354,6 +374,11 @@ func within(p, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+func folder(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
 // siblings lists what is in dir besides the opened paths, and goes into folders that have an opened path in them.
 // In the home folder, that is everything that commands must not see: other products, logins and settings.
 func siblings(dir string, opened []string) (closed []string) {
@@ -368,7 +393,7 @@ func siblings(dir string, opened []string) (closed []string) {
 		p := filepath.Join(dir, e.Name())
 		switch {
 		case slices.ContainsFunc(opened, func(o string) bool { return within(p, o) }):
-		case e.IsDir() && slices.ContainsFunc(opened, func(o string) bool { return within(o, p) }):
+		case folder(p) && slices.ContainsFunc(opened, func(o string) bool { return within(o, p) }): // Or a link to one
 			closed = append(closed, siblings(p, opened)...)
 		case runtime.GOOS == "darwin" && e.Type()&fs.ModeSymlink != 0: // Where it leads counts
 		default:

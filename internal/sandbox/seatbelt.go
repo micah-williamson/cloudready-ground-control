@@ -3,7 +3,9 @@ package sandbox
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"unicode"
 )
 
 // The profile for sandbox-exec of macOS, for the commands of an agent. It is made on every system, so that its tests run everywhere.
@@ -114,8 +116,23 @@ const seatbeltOthers = `
 type seatbelt struct {
 	read, write       []string // Files or folders
 	protected, frozen []string // Can't be written to, and can't be renamed
+	absent, above     []string // Files that can't be made, as they aren't there yet, and folders around those, which aren't either
 	internet          bool
 	denied            int // A port of this computer, or 0
+}
+
+// anyCase matches a path. The disks of a Mac take .MCP.json for .mcp.json, and for a file that isn't there yet the
+// system only has the name as it was given.
+func anyCase(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		if low, up := unicode.ToLower(r), unicode.ToUpper(r); low != up {
+			b.WriteString("[" + string(low) + string(up) + "]")
+		} else {
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+	return "^" + b.String()
 }
 
 func quote(p string) string {
@@ -140,8 +157,16 @@ func (s seatbelt) String() string {
 	rule("allow file-write*", "subpath", s.write)
 	rule("deny file-write*", "subpath", s.protected)
 	rule("deny file-write-unlink", "literal", s.frozen)
+	absent := []string{}
+	for _, p := range s.absent {
+		absent = append(absent, anyCase(p)+"(/|$)")
+	}
+	for _, p := range s.above {
+		absent = append(absent, anyCase(p)+"$")
+	}
+	rule("deny file-write*", "regex", absent)
 
-	b.WriteString("\n; Network. A server can only be reached from this computer\n")
+	b.WriteString("\n; Network. For the system, 0.0.0.0 is localhost too, and it takes no other address here: such a server is open to the local network\n")
 	b.WriteString("(allow network-bind network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n")
 	for _, p := range s.write {
 		fmt.Fprintf(&b, "(allow network-bind network-inbound (local unix-socket (subpath %s)))\n(allow network-outbound (remote unix-socket (subpath %s)))\n", quote(p), quote(p))
@@ -155,6 +180,7 @@ func (s seatbelt) String() string {
   (global-name "com.apple.networkd")
   (global-name "com.apple.ocspd")
   (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.TrustEvaluationAgent")
   (global-name "com.apple.SystemConfiguration.DNSConfiguration")
   (global-name "com.apple.SystemConfiguration.configd"))
 `)

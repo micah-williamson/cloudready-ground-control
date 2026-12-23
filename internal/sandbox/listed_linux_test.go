@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -186,8 +187,13 @@ func TestProgramsWithTheFilter(t *testing.T) {
 		leaveOut(t, "no internet here")
 	}
 	programs := Programs() // Before the home folder is another one
+	rustup := filepath.Join(os.Getenv("HOME"), ".rustup")
 	_, c := computer(t)
 	c.Programs = programs
+	if exists(rustup) { // Its cargo looks for the real one there
+		c.Open.Read = append(c.Open.Read, rustup)
+		c.Env = append(c.Env, "RUSTUP_HOME="+rustup)
+	}
 	browser := "no-browser"
 	for _, p := range programs {
 		if found, _ := filepath.Glob(p + "/chromium_headless_shell-*/*/chrome-headless-shell"); len(found) > 0 {

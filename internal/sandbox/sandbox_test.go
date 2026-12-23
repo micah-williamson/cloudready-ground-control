@@ -8,9 +8,10 @@ import (
 	"testing"
 )
 
-// Nobody has run this profile on a Mac by hand. These only look at its text.
+// These look at the text of the profile, on every system. TestCommandsOnAMac uses it.
 func TestSeatbeltProfile(t *testing.T) {
-	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, protected: []string{"/Users/x/dev/.git/config"}, frozen: []string{"/Users/x/dev/.git"}}
+	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, protected: []string{"/Users/x/dev/.git/config"}, frozen: []string{"/Users/x/dev/.git"},
+		absent: []string{"/Users/x/dev/.mcp.json"}, above: []string{"/Users/x/dev/.c"}}
 	never := s.String()
 	s.internet = true
 	allow := s.String()
@@ -24,6 +25,7 @@ func TestSeatbeltProfile(t *testing.T) {
 		}
 		for _, must := range []string{
 			"(deny default)", `(subpath "/Users/x/dev/a \"b\"")`, `(subpath "/Users/x/.nvm")`,
+			`(regex "^/[uU][sS][eE][rR][sS]/[xX]/[dD][eE][vV]/\\.[mM][cC][pP]\\.[jJ][sS][oO][nN](/|$)")`, `/\\.[cC]$")`,
 			"(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)",
 			`(literal "/usr/bin/open")`, `(literal "/usr/bin/osascript")`, `(literal "/bin/launchctl")`,
 		} {

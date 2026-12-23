@@ -19,6 +19,13 @@ func main() {
 		agent()
 		return
 	}
+	if os.Args[1] == "problems" { // Prints the commands that Problems suggests
+		for _, p := range sandbox.Problems(context.Background()) {
+			fmt.Fprintln(os.Stderr, p.What)
+			fmt.Println(p.Fix)
+		}
+		return
+	}
 	var c sandbox.Config
 	if err := json.NewDecoder(os.Stdin).Decode(&c); err != nil {
 		panic(err)

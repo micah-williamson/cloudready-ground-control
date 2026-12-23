@@ -104,7 +104,7 @@ func (b *box) build() (err error) {
 	for _, tool := range []struct {
 		name string
 		path *string
-	}{{"bwrap", &b.Bwrap}, {"pasta", &b.pasta}, {"nsenter", &b.Nsenter}, {"ip", &b.IP}} {
+	}{{"bwrap", &b.Bwrap}, {"pasta", &b.pasta}, {"nsenter", &b.Nsenter}, {"ip", &b.IP}, {"bash", &b.bash}} {
 		if *tool.path = full(tool.name); *tool.path == "" {
 			return fmt.Errorf("%s is missing. \"ground-control status\" says how to install it", tool.name)
 		}
@@ -123,6 +123,15 @@ func (b *box) build() (err error) {
 	bind := func(kind string, paths ...string) (m []mount) {
 		for _, p := range paths {
 			m = append(m, mount{kind, p, p})
+		}
+		return m
+	}
+	extra := func(kind string, paths ...string) []mount {
+		m := bind(kind, paths...)
+		for _, p := range paths {
+			for _, at := range b.links[p] {
+				m = append(m, mount{kind, p, at})
+			}
 		}
 		return m
 	}
@@ -163,8 +172,8 @@ func (b *box) build() (err error) {
 		}
 	}
 	shared = append(shared, bind("--ro-bind", protected...)...)
-	shared = append(append(shared, bind("--ro-bind", c.Open.Read...)...), bind("--bind", c.Open.Write...)...)
-	once := append(bind("--ro-bind", c.Once.Read...), bind("--bind", c.Once.Write...)...)
+	shared = append(append(shared, extra("--ro-bind", c.Open.Read...)...), extra("--bind", c.Open.Write...)...)
+	once := append(extra("--ro-bind", c.Once.Read...), extra("--bind", c.Once.Write...)...)
 
 	standing, back := stand(c.Helper)
 	ways := []mount{}
@@ -424,7 +433,9 @@ func (b *box) Agent(argv ...string) *exec.Cmd {
 		local = strconv.Itoa(b.config.Local)
 	}
 	args := []string{"--config-net", "--quiet", "--foreground", "--no-map-gw", "--dns-forward", dns, "-t", ports, "-u", "none", "-T", local, "-U", "none", "--",
-		b.config.Helper, "sandbox-net", b.Dir}
+		// The AppArmor profile that comes with pasta only lets it start what is in the folders for programs, so bash starts this
+		// program. With -p, no variable makes it run something else first
+		b.bash, "-p", "-c", `exec "$0" "$@"`, b.config.Helper, "sandbox-net", b.Dir}
 	cmd := exec.Command(b.pasta, append(args, argv...)...)
 	cmd.Dir = b.Dir
 	cmd.Env = append(slices.Clone(b.env), append([]string{"TMPDIR=/tmp"}, b.config.AgentEnv...)...)
@@ -461,6 +472,11 @@ func (b *box) Start(cmd *exec.Cmd) error {
 	if err := <-result; err != nil {
 		return err
 	}
+	if err := b.watch(cmd.Process.Pid); err != nil {
+		kill(cmd)
+		cmd.Wait()
+		return err
+	}
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		data, err := os.ReadFile(state)
 		if err == nil && string(data) == "ok" {
@@ -483,6 +499,50 @@ func (b *box) Start(cmd *exec.Cmd) error {
 }
 
 // Its group has pasta and what it starts first. All others end with them.
+// watch ends an agent when Ground Control is gone, however that ended. Pdeathsig alone isn't enough: Linux forgets it when a program
+// starts under another AppArmor profile, and pasta has one on some systems.
+func (b *box) watch(pid int) error {
+	fd, _, e := syscall.Syscall(434 /* pidfd_open */, uintptr(pid), 0, 0)
+	if e != 0 {
+		return e
+	}
+	process := os.NewFile(fd, "process")
+	defer process.Close()
+	watcher := exec.Command(b.config.Helper, "sandbox-watch", "-")
+	watcher.Env, watcher.Dir = clean, "/"
+	watcher.ExtraFiles = []*os.File{process}
+	watcher.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C in a terminal is for Ground Control, and not for this
+	// Nothing is ever written to it. It closes with this program
+	if _, err := watcher.StdinPipe(); err != nil {
+		return err
+	}
+	if err := watcher.Start(); err != nil {
+		return err
+	}
+	go watcher.Wait()
+	return nil
+}
+
+func insideWatch() error {
+	const process = 3
+	go func() {
+		io.Copy(io.Discard, os.Stdin)
+		syscall.Syscall6(424 /* pidfd_send_signal */, process, uintptr(syscall.SIGKILL), 0, 0, 0, 0)
+		os.Exit(0)
+	}()
+	// Until the agent ended by itself
+	poll := struct {
+		fd              int32
+		events, revents int16
+	}{fd: process, events: 1 /* POLLIN */}
+	for {
+		_, _, e := syscall.Syscall6(syscall.SYS_PPOLL, uintptr(unsafe.Pointer(&poll)), 1, 0, 0, 0, 0)
+		if e != syscall.EINTR {
+			return nil
+		}
+	}
+}
+
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 // --- What runs inside ---
@@ -499,6 +559,10 @@ func runInside(mode string, args []string) error {
 		return insideEnter()
 	case "sandbox-check":
 		return check(args)
+	case "sandbox-watch":
+		return insideWatch()
+	case "sandbox-try":
+		return insideTry(context.Background(), args[0], args[1])
 	}
 	return errors.New("unknown")
 }
@@ -742,7 +806,18 @@ func full(name string) string {
 }
 
 // Problems says what is missing for a sandbox. Empty means that nothing is known to be in the way: Start still checks each time.
-func Problems(ctx context.Context) (list []Problem) {
+func Problems(ctx context.Context) []Problem {
+	program, _ := os.Executable()
+	return problems(ctx, program, hooked)
+}
+
+// trying is set for what problems starts. A program that got there without Hook must not start another one.
+const trying = "GROUND_CONTROL_SANDBOX_TRY"
+
+func problems(ctx context.Context, program string, hooked bool) (list []Problem) {
+	if os.Getenv(trying) != "" {
+		return []Problem{{What: "main has to call sandbox.Hook first"}}
+	}
 	release, _ := os.ReadFile("/etc/os-release")
 	install := installer(string(release))
 	missing, packages := []string{}, []string{}
@@ -766,32 +841,118 @@ func Problems(ctx context.Context) (list []Problem) {
 		}
 		list = append(list, p)
 	}
-	bwrap := find("bwrap")
-	if bwrap == "" {
+	bwrap, pasta := find("bwrap"), find("pasta")
+	if len(missing) > 0 {
+		// The setting is known without trying, and people should only have to do this once
+		if setting(restricted) == "1" {
+			list = append(list, refused(setting, cmp.Or(bwrap, "/usr/bin/bwrap"), cmp.Or(pasta, "/usr/bin/pasta"), program, ""))
+		}
 		return list
 	}
-	out, err := exec.CommandContext(ctx, bwrap, "--unshare-user", "--unshare-net", "--ro-bind", "/", "/", "true").CombinedOutput()
-	if err == nil {
-		return list
+	// From this program, as at a start: a profile of AppArmor can count for this program only
+	// Without Hook, it would do all that it does again, and that again
+	try := func() error {
+		if !hooked {
+			return insideTry(ctx, bwrap, pasta)
+		}
+		cmd := exec.CommandContext(ctx, program, "sandbox-try", bwrap, pasta)
+		cmd.Env = append(os.Environ(), trying+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return errors.New(cmp.Or(strings.TrimPrefix(string(bytes.TrimSpace(out)), said), err.Error()))
+		}
+		return nil
 	}
-	setting := func(name string) string {
-		data, _ := os.ReadFile("/proc/sys/" + name)
-		return strings.TrimSpace(string(data))
+	if err := try(); err != nil {
+		return append(list, refused(setting, bwrap, pasta, program, err.Error()))
 	}
-	return append(list, refused(setting, bwrap, string(bytes.TrimSpace(out))))
+	return list
 }
 
-func refused(setting func(string) string, bwrap, said string) Problem {
+// insideTry makes a network, and a box in a box, which is what agents need. Some systems only allow a part of that.
+func insideTry(ctx context.Context, bwrap, pasta string) error {
+	box := []string{bwrap, "--unshare-user", "--unshare-pid", "--unshare-net", "--dev-bind", "/", "/", "--proc", "/proc", "--"}
+	network := []string{pasta, "--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"}
+	for _, argv := range [][]string{append(slices.Concat(box, box), find("true")), append(network, find("true"))} {
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Env = clean
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return errors.New(cmp.Or(string(bytes.TrimSpace(out)), err.Error()))
+		}
+	}
+	return nil
+}
+
+const restricted = "kernel/apparmor_restrict_unprivileged_userns"
+
+func setting(name string) string {
+	data, _ := os.ReadFile("/proc/sys/" + name)
+	return strings.TrimSpace(string(data))
+}
+
+// ownProfile is what newer versions of Ubuntu have for bwrap. It allows a box, but not a second one in it, also when the setting is off.
+const ownProfile = "/etc/apparmor.d/bwrap-userns-restrict"
+
+func refused(setting func(string) string, bwrap, pasta, program, why string) Problem {
+	text := profile(bwrap, pasta, program)
+	appArmor := Problem{"AppArmor doesn't let Ground Control make a sandbox",
+		"sudo tee /etc/apparmor.d/ground-control >/dev/null <<'END' && sudo apparmor_parser -r /etc/apparmor.d/ground-control\n" + text + "END"}
+	if data, _ := os.ReadFile("/etc/apparmor.d/ground-control"); string(data) == text {
+		appArmor.What += ", although its profile is there: " + why
+	}
 	switch {
-	case setting("kernel/apparmor_restrict_unprivileged_userns") == "1":
-		// In the form that Ubuntu uses for browsers. Its own profile for bwrap doesn't let one box be made in another
-		return Problem{"AppArmor doesn't let bwrap make a sandbox", fmt.Sprintf(`printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile ground-control-bwrap %s flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/ground-control-bwrap && sudo apparmor_parser -r /etc/apparmor.d/ground-control-bwrap`, bwrap)}
+	case setting(restricted) == "1":
+		return appArmor
 	case setting("kernel/unprivileged_userns_clone") == "0":
 		return Problem{"This system doesn't let programs make a sandbox", "echo kernel.unprivileged_userns_clone=1 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
 	case setting("user/max_user_namespaces") == "0":
 		return Problem{"This system doesn't let programs make a sandbox", "echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
 	}
-	return Problem{"bwrap doesn't work here: " + said, ""}
+	if enabled, _ := os.ReadFile("/sys/module/apparmor/parameters/enabled"); strings.HasPrefix(string(enabled), "Y") && exists(ownProfile) {
+		return appArmor
+	}
+	return Problem{"The sandbox doesn't work here: " + why, ""}
+}
+
+// profile is for AppArmor of Ubuntu, which only lets programs with a profile make a sandbox. The one that newer versions have for
+// bwrap doesn't let a box be made in another one, and it isn't changed: this one only counts for what Ground Control starts.
+// It limits nothing by itself. The boxes do that. pasta is in it because older versions have no
+// profile for pasta, and with that of newer ones Ground Control couldn't end pasta.
+func profile(bwrap, pasta, program string) string {
+	quoted := func(p string) string {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`, `^`, `\^`, `@`, `\@`).Replace(p) + `"`
+	}
+	if p, err := filepath.EvalSymlinks(bwrap); err == nil {
+		bwrap = p
+	}
+	if p, err := filepath.EvalSymlinks(pasta); err == nil {
+		pasta = p
+	}
+	const all = `capability, network, mount, remount, umount, pivot_root, signal, ptrace, dbus, unix, mqueue, io_uring, userns, change_profile,`
+	return `abi <abi/4.0>,
+include <tunables/global>
+
+profile ground-control ` + quoted(program) + ` flags=(attach_disconnected,mediate_deleted) {
+  ` + all + `
+  /{,**} rwlkm,
+  /** pux,
+  ` + quoted(bwrap) + ` cx -> box,
+  ` + quoted(pasta) + ` cx -> network,
+
+  profile network flags=(attach_disconnected,mediate_deleted) {
+    ` + all + `
+    /{,**} rwlkm,
+    /** pux,
+    ` + quoted(pasta+".avx2") + ` ix,
+  }
+
+  profile box flags=(attach_disconnected,mediate_deleted) {
+    ` + all + `
+    /{,**} rwlkm,
+    /** ix,
+  }
+}
+`
 }
 
 func installer(release string) string {

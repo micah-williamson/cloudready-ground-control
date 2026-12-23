@@ -106,8 +106,9 @@ type Box interface {
 type Limits struct {
 	AgentOutside bool // Only the commands are in the sandbox. The agent itself, with its file tools, isn't
 	// Address is where Ports are open on this computer, when that isn't 127.0.0.1
-	Address     string
-	ServersOpen bool // Commands reach other servers of this computer, and its browser reaches those of the agent
+	Address       string
+	ServersOpen   bool // Commands reach other servers of this computer, and its browser reaches those of the agent
+	ServersShared bool // Other devices on the local network reach a server of the agent that listens on all addresses
 }
 
 // Problem is something that has to be done before a sandbox works here.

@@ -15,8 +15,8 @@ import (
 //	GROUND_CONTROL_TEST_TOOLS        a folder with pasta, when it isn't installed
 //	GROUND_CONTROL_TEST_PLAYWRIGHT   a node_modules with playwright-core, for the test with a browser
 //	GROUND_CONTROL_TEST_CLAUDE       Windows: the program of Claude Code, for the test with it
-//	GROUND_CONTROL_TEST_HELPER       testdata/helper, when it is built already
-//	GROUND_CONTROL_TEST_REQUIRE=1    fail instead of leaving a test out
+//	GROUND_CONTROL_TEST_HELPER       a build of testdata/helper to use, such as one that has an AppArmor profile
+//	GROUND_CONTROL_TEST_REQUIRE      fail instead of leaving a test out: "box" when boxes can't be made, "1" also without a browser or Claude Code
 var helper string
 
 func TestMain(m *testing.M) {
@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
 		panic(string(out))
+	}
+	if p := os.Getenv("GROUND_CONTROL_TEST_HELPER"); p != "" {
+		helper = p
 	}
 	code := m.Run()
 	os.RemoveAll(dir)

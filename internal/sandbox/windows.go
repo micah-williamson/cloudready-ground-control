@@ -158,7 +158,7 @@ func (b *box) build() error {
 	// The real ones are closed to the agent, so nothing depends on that it takes ours
 	p.Agent.Deny = realShells(p.Shells)
 	for home, open := range map[string][]string{p.Home: slices.Concat(c.Open.Read, c.Open.Write), p.HomeOnce: slices.Concat(c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write)} {
-		if err := b.links(home, open); err != nil {
+		if err := b.showInHome(home, open); err != nil {
 			return err
 		}
 	}
@@ -310,8 +310,8 @@ func installed(not []string) (found []string) {
 	return found
 }
 
-// links makes what is open in the home folder of the person show up in that of the commands.
-func (b *box) links(home string, open []string) error {
+// showInHome makes what is open in the home folder of the person show up in that of the commands.
+func (b *box) showInHome(home string, open []string) error {
 	for _, p := range open {
 		rel, err := filepath.Rel(b.Home, p)
 		if err != nil || !filepath.IsLocal(rel) || within(p, b.Dir) {

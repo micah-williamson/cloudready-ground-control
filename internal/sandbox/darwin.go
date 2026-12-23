@@ -16,8 +16,6 @@ import (
 	"syscall"
 )
 
-// NOT TRIED: nobody has run this on a Mac yet. It compiles, and the text of the profile has tests.
-//
 // A sandbox of Seatbelt probably can't be started in another one. So only the commands are in it, each in one with the same
 // profile, and the agent itself isn't: that hides its login from its commands, which matters more. The caller has to keep the
 // file tools of the agent in the folder by other means.
@@ -36,7 +34,9 @@ func New(c Config) (Box, error) {
 	return b, nil
 }
 
-func (b *box) Limits() Limits { return Limits{AgentOutside: true, ServersOpen: true} }
+func (b *box) Limits() Limits {
+	return Limits{AgentOutside: true, ServersOpen: true, ServersShared: true}
+}
 
 func (b *box) build() error {
 	c := b.config
@@ -91,15 +91,27 @@ func (b *box) build() error {
 			s.frozen = append(s.frozen, above(p, f)...)
 		}
 	}
+	for _, p := range b.risky {
+		if filepath.Base(p) == ".git" {
+			continue // A new product needs "git init". Appeared lists it
+		}
+		s.absent = append(s.absent, p)
+		// Or commands could fill a folder elsewhere and rename it to this
+		for d := filepath.Dir(p); !exists(d); d = filepath.Dir(d) {
+			s.above = append(s.above, d)
+		}
+	}
 	// Commands have a home folder of their own, because they can't write to the real one. What is open is there as a link
 	for _, p := range slices.Concat(s.read, s.write, c.Once.Read, c.Once.Write) {
-		if rel, err := filepath.Rel(b.Home, p); err == nil && filepath.IsLocal(rel) && !within(p, b.Dir) {
-			link := filepath.Join(home, rel)
-			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
-				return err
-			}
-			if err := os.Symlink(p, link); err != nil && !os.IsExist(err) {
-				return err
+		for _, at := range append([]string{p}, b.links[p]...) {
+			if rel, err := filepath.Rel(b.Home, at); err == nil && filepath.IsLocal(rel) && !within(p, b.Dir) {
+				link := filepath.Join(home, rel)
+				if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+					return err
+				}
+				if err := os.Symlink(p, link); err != nil && !os.IsExist(err) {
+					return err
+				}
 			}
 		}
 	}
@@ -119,7 +131,11 @@ func (b *box) build() error {
 		b.env = append(b.env, fmt.Sprintf("GROUND_CONTROL_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
 	}
 	b.Closed = append(b.Closed, filepath.Join(b.Home, "Library/Keychains"), "/private/var/run/docker.sock")
-	return b.finish(slices.Concat(once.read, once.write))
+	opened := slices.Concat(once.read, once.write)
+	for _, at := range b.links {
+		opened = append(opened, at...)
+	}
+	return b.finish(opened)
 }
 
 func (b *box) Agent(argv ...string) *exec.Cmd {

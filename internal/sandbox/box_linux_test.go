@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,7 +21,7 @@ import (
 
 func leaveOut(t *testing.T, why string) {
 	t.Helper()
-	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") == "1" {
 		t.Fatal(why)
 	}
 	t.Skip(why)
@@ -28,8 +29,11 @@ func leaveOut(t *testing.T, why string) {
 
 func needs(t *testing.T) {
 	t.Helper()
-	if p := Problems(t.Context()); len(p) > 0 {
-		leaveOut(t, fmt.Sprint("no sandbox here: ", p))
+	if p := problems(t.Context(), helper, true); len(p) > 0 {
+		if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+			t.Fatal("no sandbox here: ", p)
+		}
+		t.Skip("no sandbox here: ", p)
 	}
 }
 
@@ -803,9 +807,87 @@ func TestWhatIsMissing(t *testing.T) {
 				return value
 			}
 			return ""
-		}, "/usr/bin/bwrap", "")
+		}, "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/a b/ground-control", "")
 		if p.Fix == "" || strings.Contains(p.Fix, "%!") {
 			t.Error(name, p)
 		}
 	}
+}
+
+func TestProfileForAppArmor(t *testing.T) {
+	parser, err := exec.LookPath("apparmor_parser")
+	if err != nil {
+		if parser = "/usr/sbin/apparmor_parser"; !exists(parser) {
+			t.Skip("no AppArmor here")
+		}
+	}
+	for _, program := range []string{"/home/someone/.local/bin/ground-control", `/home/a b/{x}*?[1]^@/"gc"`} {
+		cmd := exec.Command(parser, "--skip-kernel-load", "--skip-cache")
+		cmd.Stdin = strings.NewReader(profile("/usr/bin/bwrap", "/usr/bin/pasta", program))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: %s", program, out)
+		}
+	}
+}
+
+// A program without Hook that is started for a part of the sandbox does all that it does again. It must not go on like that.
+func TestWithoutHook(t *testing.T) {
+	needs(t)
+	dir := t.TempDir()
+	program, starts := filepath.Join(dir, "nohook"), filepath.Join(dir, "starts")
+	if out, err := exec.Command("go", "build", "-o", program, "./testdata/nohook").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	os.Mkdir(filepath.Join(dir, "folder"), 0o755)
+	t.Setenv("STARTS", starts)
+	t.Setenv("FOLDER", filepath.Join(dir, "folder"))
+	count := func() int {
+		data, _ := os.ReadFile(starts)
+		return len(data)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	if out, err := exec.CommandContext(ctx, program).CombinedOutput(); err != nil || len(out) > 0 || count() != 1 {
+		t.Errorf("started %d times: %s %v", count(), out, err)
+	}
+	os.Remove(starts)
+	problems(ctx, program, true) // As if Hook had been called, but not by what is started
+	if count() != 1 {
+		t.Errorf("started %d times by another program", count())
+	}
+}
+
+// Logins are often links to a folder with all settings of a person.
+func TestLinkedLogins(t *testing.T) {
+	home, c := computer(t)
+	for _, p := range []string{"dot/aws/credentials", "dot/npmrc", "dot/config/fly/token", "dot/config/other", "dot/other"} {
+		write(t, filepath.Join(home, p), "SECRET")
+	}
+	os.RemoveAll(home + "/.aws")
+	for at, to := range map[string]string{".aws": "dot/aws", ".npmrc": "dot/npmrc", ".fly": "dot/config"} {
+		if err := os.Symlink(filepath.Join(home, to), filepath.Join(home, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Open = Extra{Read: []string{home + "/.npmrc"}, Write: []string{home + "/.fly/fly"}}
+	c.Once = Extra{Read: []string{home + "/.aws"}}
+	a := start(t, c)
+	for _, p := range []string{".npmrc", "dot/npmrc", ".fly/fly/token", "dot/config/fly/token"} {
+		if got := a.works("cat ~/" + p); got != "SECRET" {
+			t.Error(p, got)
+		}
+	}
+	a.works("echo new > ~/.fly/fly/token")
+	if data, _ := os.ReadFile(home + "/dot/config/fly/token"); string(data) != "new\n" {
+		t.Errorf("%q", data)
+	}
+	for _, command := range []string{"cat ~/dot/other", "cat ~/.fly/other", "cat ~/dot/config/other", "cat ~/.aws/credentials", "cat ~/dot/aws/credentials", "echo x > ~/.npmrc", "mv ~/.aws ~/x", "ln -sfn /tmp ~/.aws/x"} {
+		a.fails(command)
+	}
+	const login = "cat ~/.aws/credentials ~/dot/aws/credentials"
+	text, _ := a.box.Once(login)
+	if got := a.works(text); got != "SECRETSECRET" {
+		t.Error(got)
+	}
+	a.fails(login)
 }

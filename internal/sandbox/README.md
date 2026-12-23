@@ -44,6 +44,16 @@ The agent and its commands are in two separate environments. The agent finds thi
 - With `Allow`, other devices on the local network are reachable, except on Windows.
 - On Linux, local addresses are blocked as they were when the agent started.
 - On macOS, the agent process isn't sandboxed, and other local servers are reachable.
+- On macOS, a server that listens on all addresses (`0.0.0.0`) is reachable from the local network, also with `Never`. Seatbelt can't distinguish it from `127.0.0.1`. Bind servers to `127.0.0.1`.
+- Files that run code later, such as `.mcp.json`, are read-only. If one doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. On macOS they can't.
+
+## Ubuntu
+
+Ubuntu restricts sandboxes with AppArmor. `Problems` detects this and returns the command that installs a profile for the path of the running program. Don't turn off the restriction for the whole system instead: that isn't sufficient on versions with a profile for bubblewrap.
+
+The profile of the `passt` package only lets pasta start programs in `/usr/bin` and `/bin`, so pasta starts Ground Control through `bash`.
+
+With the installed profile, the pasta that Ground Control starts runs under a profile that allows everything, instead of the one of the `passt` package. Otherwise Ground Control couldn't end it. pasta still restricts itself.
 
 - On Windows, the folders of the project can't be renamed or deleted while an agent runs.
 - On Windows, programs that connect to a blocked local server wait until they time out.

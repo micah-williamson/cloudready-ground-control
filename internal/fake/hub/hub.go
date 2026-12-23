@@ -57,7 +57,8 @@ func New(t *testing.T) *Hub {
 	h.Address = server.URL + "/shop.git"
 	home := os.Getenv("HOME")
 	write(t, filepath.Join(home, ".git-credentials"), h.WithLogin("")+"\n")
-	write(t, filepath.Join(home, ".gitconfig"), "[credential]\n\thelper = store\n[user]\n\tname = T\n\temail = t@example.com\n")
+	// The empty one takes out those of the system. On a Mac that is the Keychain, which waits for a dialog in a new home folder
+	write(t, filepath.Join(home, ".gitconfig"), "[credential]\n\thelper =\n\thelper = store\n[user]\n\tname = T\n\temail = t@example.com\n")
 	return h
 }
 

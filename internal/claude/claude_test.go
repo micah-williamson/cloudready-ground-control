@@ -27,7 +27,8 @@ import (
 )
 
 // The variables are those of the tests of the sandbox: GROUND_CONTROL_TEST_TOOLS has a pasta that isn't installed, and with
-// GROUND_CONTROL_TEST_REQUIRE=1 nothing is left out.
+// GROUND_CONTROL_TEST_REQUIRE=1 nothing is left out. GROUND_CONTROL_TEST_SELF is a build of testdata/self to use, such as one that has an
+// AppArmor profile.
 var self, pretend string
 
 func TestMain(m *testing.M) {
@@ -49,6 +50,9 @@ func TestMain(m *testing.M) {
 		if out, err := build.CombinedOutput(); err != nil {
 			panic(string(out))
 		}
+	}
+	if p := os.Getenv("GROUND_CONTROL_TEST_SELF"); p != "" {
+		self = p
 	}
 	code := m.Run()
 	os.RemoveAll(dir)

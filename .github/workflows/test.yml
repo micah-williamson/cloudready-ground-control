@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -23,12 +23,26 @@ jobs:
       - run: go vet ./...
       - name: What the sandbox needs on Linux
         if: runner.os == 'Linux'
-        # Ubuntu only lets programs with an AppArmor profile make a box, so that is off on this machine.
+        # Ubuntu only lets programs with an AppArmor profile make a box. This installs the one that Problems suggests, for each program
+        # that makes one in the tests. A profile is for a path, so they are all in one folder.
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq bubblewrap passt
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          export CGO_ENABLED=0
+          box="$HOME/box"
+          go build -o "$box/helper" ./internal/sandbox/testdata/helper
+          go build -o "$box/self" ./internal/claude/testdata/self
+          "$box/helper" problems > fix.sh
+          for name in helper self sandbox.test claude.test; do
+            sed "s|ground-control|ground-control-$name|g; s|$box/helper|$box/$name|" fix.sh | bash
+          done
+          printf '%s\n' '#!/bin/bash' 'name=$(basename "$1")' 'if [[ $name == sandbox.test || $name == claude.test ]]; then cp "$1" "$HOME/box/$name"; shift; set -- "$HOME/box/$name" "$@"; fi' 'exec "$@"' > "$box/run"
+          chmod +x "$box/run"
+          echo "GOFLAGS=-exec=$box/run" >> "$GITHUB_ENV"
           echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
+          echo "GROUND_CONTROL_TEST_HELPER=$box/helper" >> "$GITHUB_ENV"
+          echo "GROUND_CONTROL_TEST_SELF=$box/self" >> "$GITHUB_ENV"
+          echo "GROUND_CONTROL_TEST_REQUIRE=box" >> "$GITHUB_ENV"
       - name: go test
         shell: bash
         env:
@@ -37,7 +51,7 @@ jobs:
         run: |
           set -o pipefail
           go test ./... 2>&1 | tee test.log || {
-            failed=$(grep -vE '^(ok|\?) ' test.log | head -c 3500)
+            failed=$(awk '/^goroutine /{skip=1} /^(ok|FAIL|---|panic)/{skip=0} !skip' test.log | grep -vE '^(ok|\?) ' | head -c 3500)
             failed=${failed//'%'/'%25'}; failed=${failed//$'\r'/}; failed=${failed//$'\n'/'%0A'}
             echo "::error title=go test on ${{ runner.os }}::$failed"
             exit 1
