@@ -1,0 +1,243 @@
+// Package repositories finds the repositories of Git in a folder. It only reads, and starts no git.
+//
+// What it reads can be from an agent of before. So nothing counts as a part of a repository elsewhere, unless that says so too.
+package repositories
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Place is a folder with a .git.
+type Place struct {
+	Path     string // the folder that has the .git
+	Git      string // its Git folder. For a worktree the one in .git/worktrees
+	Common   string // the Git folder of the repository. The same as Git when it is no worktree
+	Worktree bool
+	Broken   error // it can't be used, and why. Git and Common can be empty then
+}
+
+// Found is all that is in a folder, at any depth.
+type Found struct {
+	Folder string
+	Places []Place  // by path. Submodules are Places too
+	Bare   []string // Git folders without files of a project beside them, by path
+}
+
+const (
+	most    = 1000
+	longest = 15 * time.Second
+)
+
+// Find walks through all of a folder. It follows no links, and doesn't go into .git and node_modules.
+//
+// It gives all that there is or an error, because nobody would notice that something is missing. A broken .git is a Place with Broken.
+func Find(ctx context.Context, folder string) (Found, error) {
+	folder, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return Found{}, err
+	}
+	late := fmt.Errorf("looking for repositories in %s took longer than %s. Choose a smaller folder", folder, longest)
+	ctx, done := context.WithTimeoutCause(ctx, longest, late)
+	defer done()
+	f := Found{Folder: folder}
+	var walk func(dir string, top bool) error
+	walk = func(dir string, top bool) error {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if top {
+				return err
+			}
+			return nil // Of someone else, such as the data of a container, or just deleted. Git can't use it either
+		}
+		names := map[string]bool{}
+		for _, e := range entries {
+			names[e.Name()] = true
+		}
+		if names["HEAD"] && names["config"] && names["objects"] && names["refs"] && !names[".git"] {
+			f.Bare = append(f.Bare, dir)
+			return nil
+		}
+		if names[".git"] {
+			p, err := At(dir)
+			if err != nil {
+				p.Path, p.Broken = dir, err
+			}
+			f.Places = append(f.Places, p)
+		}
+		if len(f.Places)+len(f.Bare) > most {
+			return fmt.Errorf("there are more than %d repositories in %s. Choose a smaller folder", most, folder)
+		}
+		for _, e := range entries {
+			if e.IsDir() && e.Name() != ".git" && e.Name() != "node_modules" {
+				if err := walk(filepath.Join(dir, e.Name()), false); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(folder, true); err != nil {
+		return Found{}, err
+	}
+	slices.SortFunc(f.Places, func(a, b Place) int { return strings.Compare(a.Path, b.Path) })
+	slices.Sort(f.Bare)
+	return f, nil
+}
+
+// At says what the .git in exactly this folder is. With an error, the Place still has what is known.
+func At(path string) (Place, error) {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return Place{}, err
+	}
+	p, dot := Place{Path: path}, filepath.Join(path, ".git")
+	info, err := os.Lstat(dot)
+	switch {
+	case err != nil:
+		return p, err
+	case info.IsDir():
+		p.Git, p.Common = dot, dot
+		if head, err := os.Lstat(filepath.Join(dot, "HEAD")); err != nil || head.IsDir() {
+			return p, fmt.Errorf("%s isn't a repository", dot)
+		}
+		return p, nil
+	case !info.Mode().IsRegular():
+		return p, fmt.Errorf("%s is a link. Agents don't work in such repositories", dot)
+	}
+	// An agent could have written this file to have another folder opened. So the repository has to know this folder too
+	unknown := fmt.Errorf("%s doesn't lead to a repository that knows this folder", dot)
+	to, ok := strings.CutPrefix(line(dot), "gitdir: ")
+	if !ok {
+		return p, unknown
+	}
+	git := from(path, to)
+	if git == "" {
+		return p, unknown
+	}
+	if common := filepath.Dir(filepath.Dir(git)); filepath.Base(filepath.Dir(git)) == "worktrees" {
+		// "commondir" is where Git takes the configuration from
+		if from(git, line(filepath.Join(git, "gitdir"))) != dot || from(git, line(filepath.Join(git, "commondir"))) != common {
+			return p, unknown
+		}
+		p.Git, p.Common, p.Worktree = git, common, true
+		return p, nil
+	}
+	if tree := worktree(filepath.Join(git, "config")); tree == "" || from(git, tree) != path {
+		return p, unknown
+	}
+	p.Git, p.Common = git, git // A submodule, or a repository with its Git folder elsewhere
+	return p, nil
+}
+
+// Of gives the known one that a path is in. A worktree that was made since counts, when it is one of a known repository.
+func (f Found) Of(path string) (Place, error) {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return Place{}, err
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if rel, err := filepath.Rel(f.Folder, p); err != nil || !filepath.IsLocal(rel) {
+			return Place{}, fmt.Errorf("%s isn't in a repository", path)
+		}
+		if i, known := slices.BinarySearchFunc(f.Places, p, func(one Place, p string) int { return strings.Compare(one.Path, p) }); known {
+			return f.Places[i], f.Places[i].Broken
+		}
+		if _, err := os.Lstat(filepath.Join(p, ".git")); err != nil {
+			continue
+		}
+		place, err := At(p)
+		if err != nil {
+			return place, err
+		}
+		if place.Worktree && f.knows(place.Common) {
+			return place, nil
+		}
+		return Place{}, fmt.Errorf("the repository in %s wasn't there when the agent started", p)
+	}
+}
+
+func (f Found) knows(common string) bool {
+	is, err := os.Stat(common)
+	return err == nil && (slices.ContainsFunc(f.Places, func(p Place) bool {
+		one, err := os.Stat(p.Common)
+		return p.Common != "" && err == nil && os.SameFile(is, one)
+	}) || slices.ContainsFunc(f.Bare, func(b string) bool {
+		one, err := os.Stat(b)
+		return err == nil && os.SameFile(is, one)
+	}))
+}
+
+// from is where a path leads that was written down in a folder, or "".
+func from(base, p string) string {
+	if p == "" {
+		return ""
+	}
+	if p = filepath.FromSlash(p); !filepath.IsAbs(p) {
+		p = filepath.Join(base, p)
+	}
+	p, _ = filepath.EvalSymlinks(p)
+	return p
+}
+
+// read gives the content of a small file, and never waits for a pipe.
+func read(p string) ([]byte, error) {
+	if info, err := os.Lstat(p); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, errors.New("not a file")
+	}
+	f, err := open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, fs.ErrInvalid
+	}
+	return io.ReadAll(io.LimitReader(f, 1<<20))
+}
+
+// line is what a file of one line says, or nothing.
+func line(p string) string {
+	data, _ := read(p)
+	if len(data) > 8192 {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// worktree gives core.worktree of a configuration of Git. It only has to understand how Git writes it: whatever is written in
+// another way isn't confirmed then.
+func worktree(config string) (value string) {
+	data, _ := read(config)
+	core := false
+	for lines := bufio.NewScanner(bytes.NewReader(data)); lines.Scan(); {
+		text := strings.TrimSpace(lines.Text())
+		if strings.HasPrefix(text, "[") {
+			core = strings.EqualFold(text, "[core]")
+			continue
+		}
+		name, v, ok := strings.Cut(text, "=")
+		if core && ok && strings.EqualFold(strings.TrimSpace(name), "worktree") {
+			value = strings.TrimSpace(v)
+			if in, ok := strings.CutPrefix(value, `"`); ok {
+				value = strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(strings.TrimSuffix(in, `"`))
+			}
+		}
+	}
+	return value
+}
