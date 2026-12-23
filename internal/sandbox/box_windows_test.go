@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
 )
 
 func leaveOut(t *testing.T, why string) {

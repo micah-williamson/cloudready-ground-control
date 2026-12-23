@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // Key is one that fits.

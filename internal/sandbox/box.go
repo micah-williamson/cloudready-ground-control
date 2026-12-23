@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // What the part inside has to know. It is in Dir, where commands can't read it.

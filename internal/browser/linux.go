@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
 // The sandbox of a window, made with bubblewrap. In it are the programs of the system, the browser and an empty home folder in memory. Its network has

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // Outbox has the messages that still have to go to CloudReady, in the order in which things happened.

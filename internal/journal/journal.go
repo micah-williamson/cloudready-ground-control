@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // It has at most two files of this size, the one that is written and the one before.

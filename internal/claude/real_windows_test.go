@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake/hub"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // TestRealClaudeCode starts the real Claude Code in the sandbox, with a made up model and CloudReady on this computer, and goes through what an agent

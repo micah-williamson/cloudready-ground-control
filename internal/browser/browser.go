@@ -33,7 +33,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // Config is what the person chose, and what a window needs.

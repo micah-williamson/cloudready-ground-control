@@ -13,7 +13,7 @@ import (
 )
 
 // Releases is the page with all releases.
-const Releases = "https://github.com/micah-williamson/cloudready-ground-control/releases"
+const Releases = "https://github.com/oknormal/cloudready-ground-control/releases"
 
 // wait is how long "status" can take longer for this, such as without a connection.
 const wait = 3 * time.Second

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/browser"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/browser"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 func (r *try) tools() string {

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/fake"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 func installed(t *testing.T) *trial {

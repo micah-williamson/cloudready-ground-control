@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
-	"github.com/micah-williamson/cloudready-ground-control/internal/commands"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
+	"github.com/oknormal/cloudready-ground-control/internal/commands"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // verdict is the answer to what an agent wants to do. The zero value is a no.

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // mostNo is how many websites the person refuses before a window can't ask about others any more.

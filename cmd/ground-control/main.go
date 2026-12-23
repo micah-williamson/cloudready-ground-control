@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/app"
-	"github.com/micah-williamson/cloudready-ground-control/internal/background"
-	"github.com/micah-williamson/cloudready-ground-control/internal/browser"
-	"github.com/micah-williamson/cloudready-ground-control/internal/claude"
-	"github.com/micah-williamson/cloudready-ground-control/internal/desktop"
-	"github.com/micah-williamson/cloudready-ground-control/internal/hold"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/newest"
-	"github.com/micah-williamson/cloudready-ground-control/internal/private"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/app"
+	"github.com/oknormal/cloudready-ground-control/internal/background"
+	"github.com/oknormal/cloudready-ground-control/internal/browser"
+	"github.com/oknormal/cloudready-ground-control/internal/claude"
+	"github.com/oknormal/cloudready-ground-control/internal/desktop"
+	"github.com/oknormal/cloudready-ground-control/internal/hold"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/newest"
+	"github.com/oknormal/cloudready-ground-control/internal/private"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // version is set by the build of a release.

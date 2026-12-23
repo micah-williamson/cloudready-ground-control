@@ -11,7 +11,7 @@ Some distributions turn off this download. If Go reports that `go.mod` requires 
 ## Get the source
 
 ```sh
-git clone https://github.com/micah-williamson/cloudready-ground-control.git
+git clone https://github.com/oknormal/cloudready-ground-control.git
 cd cloudready-ground-control
 ```
 

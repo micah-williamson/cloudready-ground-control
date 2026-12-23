@@ -20,8 +20,8 @@ import (
 	"github.com/godbus/dbus/v5/introspect"
 	"github.com/godbus/dbus/v5/prop"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/systray/internal/generated/menu"
-	"github.com/micah-williamson/cloudready-ground-control/internal/systray/internal/generated/notifier"
+	"github.com/oknormal/cloudready-ground-control/internal/systray/internal/generated/menu"
+	"github.com/oknormal/cloudready-ground-control/internal/systray/internal/generated/notifier"
 )
 
 const (

@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
 )
 
 // A box and what is outside of it talk over named pipes: a box has a network of its own, and a pipe can be opened for one box alone.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 func TestJournal(t *testing.T) {

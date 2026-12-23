@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
 // Problems says what a window lacks on this computer, besides what the sandbox of agents does: that one needs the same from bubblewrap and AppArmor,

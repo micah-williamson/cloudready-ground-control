@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake/hub"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 type try struct {

@@ -12,7 +12,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/remote"
+	"github.com/oknormal/cloudready-ground-control/internal/remote"
 )
 
 // The tools that Ground Control gives an agent. They are answered over the same pipe as everything else, so they need no port and no other program, and

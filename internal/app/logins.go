@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 func (a App) logins(ctx context.Context, arguments []string) error {

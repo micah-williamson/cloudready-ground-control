@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
-	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/journal"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // Config is what a Control works with.

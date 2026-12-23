@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 const mostLogins = 20

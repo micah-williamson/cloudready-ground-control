@@ -12,12 +12,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/control"
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-ground-control/internal/fake"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // service runs Ground Control in the test itself.

@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 const root = "/api/ground-control"

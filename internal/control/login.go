@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/login"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/login"
 )
 
 func (c *Control) login() login.Login {

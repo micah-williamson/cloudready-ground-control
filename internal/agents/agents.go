@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // Runner runs agents.

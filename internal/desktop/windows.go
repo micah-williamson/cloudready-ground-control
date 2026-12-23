@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
 )
 
 func missing() string { return "" }

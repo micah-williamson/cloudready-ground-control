@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/control"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // Item is one entry, or a line between entries.

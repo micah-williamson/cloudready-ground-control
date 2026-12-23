@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
 )
 
 // What a command can ask for.

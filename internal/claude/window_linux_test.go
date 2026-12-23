@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/fake"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // windows gives the process ids of the sandboxes of windows of this test.

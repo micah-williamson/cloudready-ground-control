@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // Server is where CloudReady is, unless the person chose another one, such as their own.

@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
 )
 
 // listed gives an agent the start list, and more. The agent itself also has example.org and the address of its model.

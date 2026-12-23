@@ -4,7 +4,7 @@ package systray
 
 import (
 	"github.com/godbus/dbus/v5"
-	"github.com/micah-williamson/cloudready-ground-control/internal/systray/internal/generated/notifier"
+	"github.com/oknormal/cloudready-ground-control/internal/systray/internal/generated/notifier"
 )
 
 type leftRightNotifierItem struct {

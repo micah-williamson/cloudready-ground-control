@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/remote"
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/remote"
 )
 
 // oldest is the version that this was tried with. An older one could leave out a setting that it doesn't know, without saying so.

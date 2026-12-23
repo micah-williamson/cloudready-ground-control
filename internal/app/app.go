@@ -16,18 +16,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/agents"
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
-	"github.com/micah-williamson/cloudready-ground-control/internal/background"
-	"github.com/micah-williamson/cloudready-ground-control/internal/control"
-	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/local"
-	"github.com/micah-williamson/cloudready-ground-control/internal/newest"
-	"github.com/micah-williamson/cloudready-ground-control/internal/private"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/background"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-ground-control/internal/journal"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/local"
+	"github.com/oknormal/cloudready-ground-control/internal/newest"
+	"github.com/oknormal/cloudready-ground-control/internal/private"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // App is Ground Control with everything around it, so that tests can put something else there.
@@ -227,7 +227,7 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	yes, err := a.decide(ctx, ask.Question{
 		Title: "Connect this computer?",
 		Text:  text,
-		Yes: "Connect", No: "Cancel",
+		Yes:   "Connect", No: "Cancel",
 	})
 	if err != nil {
 		return err

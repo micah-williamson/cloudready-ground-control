@@ -1,4 +1,4 @@
-module github.com/micah-williamson/cloudready-ground-control
+module github.com/oknormal/cloudready-ground-control
 
 go 1.27.5
 

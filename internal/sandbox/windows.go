@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
 )
 
 // How it fits together:

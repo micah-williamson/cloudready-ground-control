@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
 func main() {

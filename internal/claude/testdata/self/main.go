@@ -4,9 +4,9 @@ package main
 import (
 	"os"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/browser"
-	"github.com/micah-williamson/cloudready-ground-control/internal/hold"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/browser"
+	"github.com/oknormal/cloudready-ground-control/internal/hold"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
 func main() {

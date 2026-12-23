@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/private"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/private"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 const (

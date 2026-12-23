@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/private"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/private"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // logins is a computer with made-up logins, and a product in ~/dev/shop.

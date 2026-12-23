@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
+	"github.com/oknormal/cloudready-ground-control/internal/fake"
 )
 
 // All tests of this package run in the world of fake. Where that isn't possible, those that need it are left out: see screen.

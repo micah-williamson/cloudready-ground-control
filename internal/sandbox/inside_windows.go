@@ -23,7 +23,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
 )
 
 func newLocal() (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }

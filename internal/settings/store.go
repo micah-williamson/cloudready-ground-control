@@ -11,10 +11,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/filter"
-	"github.com/micah-williamson/cloudready-ground-control/internal/journal"
-	"github.com/micah-williamson/cloudready-ground-control/internal/private"
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-ground-control/internal/journal"
+	"github.com/oknormal/cloudready-ground-control/internal/private"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 const largest = 1 << 20

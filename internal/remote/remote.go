@@ -24,8 +24,8 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
-	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 )
 
 // Remotes are those of the folders of one agent.

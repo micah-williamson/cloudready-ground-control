@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/local"
-	"github.com/micah-williamson/cloudready-ground-control/internal/login"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/local"
+	"github.com/oknormal/cloudready-ground-control/internal/login"
 )
 
 func (a App) here() login.Login {

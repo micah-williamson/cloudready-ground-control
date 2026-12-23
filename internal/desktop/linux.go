@@ -15,7 +15,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-ground-control/internal/ask"
 )
 
 var errNoBus = errors.New("nobody is logged in to a desktop (there is no session bus)")

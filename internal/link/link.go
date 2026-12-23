@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 )
 
 // Side is this end of the connection. Its functions have to come back soon: nothing is read meanwhile.

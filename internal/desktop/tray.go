@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/micah-williamson/cloudready-ground-control/internal/control"
-	"github.com/micah-williamson/cloudready-ground-control/internal/link"
-	"github.com/micah-williamson/cloudready-ground-control/internal/menu"
-	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
-	"github.com/micah-williamson/cloudready-ground-control/internal/systray"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-ground-control/internal/link"
+	"github.com/oknormal/cloudready-ground-control/internal/menu"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/systray"
 )
 
 // Show has the icon there until over is closed. Without a desktop it only waits. It has to be called by main, because a Mac only takes that thread.

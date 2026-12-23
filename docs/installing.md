@@ -18,7 +18,7 @@ Neither shows that the program is free of faults. The source is all in this repo
 ## Linux
 
 ```sh
-repo=micah-williamson/cloudready-ground-control
+repo=oknormal/cloudready-ground-control
 case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
 file=ground-control-linux-$arch
 tag=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") && tag=${tag##*/}
@@ -38,7 +38,7 @@ The sandbox needs [some packages](building.md#packages-for-the-sandbox). `ground
 ## macOS
 
 ```sh
-repo=micah-williamson/cloudready-ground-control
+repo=oknormal/cloudready-ground-control
 case $(uname -m) in x86_64) arch=amd64 ;; arm64) arch=arm64 ;; esac
 file=ground-control-darwin-$arch
 tag=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") && tag=${tag##*/}
@@ -63,7 +63,7 @@ In PowerShell, on Windows 10 or later:
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
-  $repo = 'micah-williamson/cloudready-ground-control'
+  $repo = 'oknormal/cloudready-ground-control'
   $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
   $arch = if ($machine -eq 'ARM64') { 'arm64' } else { 'amd64' }
   $file = "ground-control-windows-$arch.exe"
