@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"mvdan.cc/sh/v3/syntax"
 
@@ -457,9 +458,10 @@ func (r *Remotes) run(ctx context.Context, program string, args []string, env ..
 	// Nobody could answer a question about a password
 	cmd.Env = append(Environment(), append(env, "SSH_ASKPASS_REQUIRE=never", "LC_ALL=C")...)
 	apart(cmd)
+	cmd.WaitDelay = 2 * time.Second // ssh can go on to use its connection again (ControlPersist), and still has the pipe then
 	var out, said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &said
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		why := strings.TrimSpace(said.String())
 		if ctx.Err() != nil {
 			return "", ctx.Err()
