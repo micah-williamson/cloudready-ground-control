@@ -23,7 +23,7 @@ import (
 // How it fits together:
 //
 //	sandbox-outer                  this program, outside of any box. It makes the boxes, and all of them end with it
-//	  the box of the agent         the folders of the product, programs, and what only the agent may have
+//	  the box of the agent         the folder with the projects, programs, and what only the agent may have
 //	    sandbox-stay               checks the box, and stays as its way to the filter, when there is one
 //	    sandbox-agent, the agent
 //	      bash, git, pwsh …        are this program for the agent (sandbox-pass): it asks sandbox-outer to start the real one
@@ -62,10 +62,10 @@ func New(c Config) (Box, error) {
 		return nil, errors.New("the sandbox of Windows can't open a server of this computer to agents, such as a CloudReady that runs here. " +
 			"With their internet on \"Only these websites\" or \"Never\", a filter leads them there")
 	}
-	for _, f := range c.Folders {
+	for _, f := range []string{c.Folder} {
 		for _, name := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC"} {
 			if p := os.Getenv(name); p != "" && (within(f, p) || within(p, f)) {
-				return nil, fmt.Errorf("%s is too much for one product", f)
+				return nil, fmt.Errorf("%s is too much for an agent", f)
 			}
 		}
 	}
@@ -114,33 +114,32 @@ func (b *box) build() error {
 		}
 	}
 
-	protected, err := b.protected()
-	if err != nil {
-		return err
+	// A rule is for a path, so it also counts for what isn't there yet, and for what replaces a file
+	protected := []string{}
+	opened := append([]string{c.Folder}, b.outside()...)
+	hold := func(dir string) {
+		in := top(opened, dir)
+		p.Held = append(append(p.Held, in), above(dir, in)...)
 	}
-	for _, r := range b.risky { // What isn't there can be closed too, when the folder for it is there
-		if info, err := os.Lstat(filepath.Dir(r)); err == nil && info.IsDir() {
-			protected = append(protected, r)
-		}
-	}
-	shared := psec.Spec{Read: slices.Concat(c.Programs, installed(slices.Concat(c.Folders, []string{b.Home, b.Dir}, c.Closed)), c.Open.Read, protected, []string{b.shell("box", "box")}),
-		Write: slices.Concat(c.Folders, c.Open.Write, []string{p.Temp}), UI: noClipboard}
-	for _, f := range c.Folders {
-		p.Held = append(p.Held, f)
-		if git, _ := gitDir(f); git != "" {
-			p.Held = append(p.Held, git)
-			if !within(git, f) {
-				shared.Write = append(shared.Write, git)
-			}
-		}
-		for _, r := range protected {
-			for _, up := range above(filepath.Dir(r), f) {
-				if !slices.Contains(p.Held, up) {
-					p.Held = append(p.Held, up)
-				}
+	spots, missing := b.closable()
+	for _, s := range spots {
+		hold(s.dir)
+		for _, name := range s.names {
+			protected = append(protected, filepath.Join(s.dir, name))
+			if s.git && strings.HasPrefix(name, "config") {
+				// git writes to this one and renames it. Who had it open would still have it open after that, as the real one
+				protected = append(protected, filepath.Join(s.dir, name+".lock"))
 			}
 		}
 	}
+	for dir, files := range missing { // There is no rule for what is in a folder that isn't there
+		hold(filepath.Dir(dir))
+		b.risky = append(b.risky, files...)
+	}
+	slices.Sort(p.Held)
+	p.Held = slices.Compact(p.Held)
+	shared := psec.Spec{Read: slices.Concat(c.Programs, installed(slices.Concat(opened, []string{b.Home, b.Dir}, c.Closed)), c.Open.Read, protected, []string{b.shell("box", "box")}),
+		Write: slices.Concat(opened, c.Open.Write, []string{p.Temp}), UI: noClipboard}
 	for _, g := range []string{".gitconfig", ".config/git/config"} {
 		if g, err := filepath.EvalSymlinks(filepath.Join(b.Home, g)); err == nil {
 			shared.Read = append(shared.Read, g)
@@ -189,6 +188,7 @@ func (b *box) build() error {
 	}
 	// The ports are open on this computer, which only Allow lets them be
 	if c.Ports > 0 && c.Internet == Allow {
+		var err error
 		if b.ports, err = takePorts(c.Ports); err != nil {
 			return err
 		}

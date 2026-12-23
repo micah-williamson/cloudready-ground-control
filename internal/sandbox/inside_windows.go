@@ -125,7 +125,7 @@ func outer(dir string, argv []string) error {
 	}
 	l.Close()
 	o.shell, o.broken = usable(o.plan.Shells, func(program, line string) error {
-		return try(o.commands.Environment, program, line, o.Folders[0], append(o.env(o.forCommands(os.Environ()), o.plan.Home), o.commands.env...))
+		return try(o.commands.Environment, program, line, o.Start, append(o.env(o.forCommands(os.Environ()), o.plan.Home), o.commands.env...))
 	})
 	if o.shell == "" {
 		return errors.New(noShell.What)
@@ -166,7 +166,7 @@ func outer(dir string, argv []string) error {
 	if err != nil {
 		return err
 	}
-	process, _, err := agent.Start(psec.Command{Program: o.program(), Line: joined(slices.Concat([]string{o.program(), "sandbox-agent", string(set)}, argv)), Dir: o.Folders[0], Env: env,
+	process, _, err := agent.Start(psec.Command{Program: o.program(), Line: joined(slices.Concat([]string{o.program(), "sandbox-agent", string(set)}, argv)), Dir: o.Start, Env: env,
 		Streams: [3]syscall.Handle{syscall.Handle(os.Stdin.Fd()), syscall.Handle(os.Stdout.Fd()), syscall.Handle(os.Stderr.Fd())}})
 	if err != nil {
 		return err
@@ -238,7 +238,7 @@ func (o *outside) room(spec psec.Spec, look inside, env []string, way, direct st
 	if err != nil {
 		return nil, err
 	}
-	process, _, err := r.Start(psec.Command{Program: o.program(), Line: syscall.EscapeArg(o.program()) + " sandbox-stay -", Dir: o.Folders[0], Env: env,
+	process, _, err := r.Start(psec.Command{Program: o.program(), Line: syscall.EscapeArg(o.program()) + " sandbox-stay -", Dir: o.Start, Env: env,
 		Streams: [3]syscall.Handle{syscall.Handle(in.Fd()), syscall.Handle(out.Fd()), syscall.Handle(os.Stderr.Fd())}})
 	in.Close()
 	out.Close()
@@ -633,7 +633,7 @@ func (o *outside) forOnce() (*room, error) {
 	if o.once != nil {
 		return o.once, nil
 	}
-	look := inside{Folders: o.Folders, Way: o.inside.Way}
+	look := inside{Folder: o.Folder, Start: o.Start, Way: o.inside.Way}
 	r, err := o.room(o.plan.Once, look, o.env(o.forCommands(os.Environ()), o.plan.HomeOnce), o.plan.Way, ownServers, false)
 	if err == nil {
 		o.once = r
@@ -680,7 +680,7 @@ func (c *stayConfig) look(a *stayAnswer) (err error) {
 			return fmt.Errorf("a command has no folder of its own: %w", err)
 		}
 	}
-	if err := finalNames(c.Folders[0]); err != nil {
+	if err := finalNames(c.Start); err != nil {
 		return err
 	}
 	if c.Way != "" {

@@ -70,7 +70,7 @@ func computer(t *testing.T) (home string, c Config) {
 			t.Fatal(string(out))
 		}
 	}
-	return home, Config{Dir: filepath.Join(home, "AppData", "Local", "ground-control", "agents", "a"), Folders: []string{shop}, Internet: Allow, Ports: 2,
+	return home, Config{Dir: filepath.Join(home, "AppData", "Local", "ground-control", "agents", "a"), Folder: shop, Internet: Allow, Ports: 2,
 		Agent: []string{filepath.Join(home, ".agent")}, AgentEnv: []string{"AGENT_KEY=SECRET"}, Programs: []string{filepath.Dir(helper)},
 		Protect: []string{".mcp.json", ".claude/settings.json"}, Once: Extra{Read: []string{filepath.Join(home, ".aws")}, Env: []string{"ONCE=1"}}, Helper: helper}
 }
@@ -152,7 +152,7 @@ func TestOldWindowsHasNone(t *testing.T) {
 func TestCommandsOnlySeeTheProduct(t *testing.T) {
 	home, c := computer(t)
 	a := start(t, c)
-	shop := c.Folders[0]
+	shop := c.Folder
 	has := func(want string, argv ...string) {
 		t.Helper()
 		if out := a.works(argv...); !strings.Contains(out, want) {
@@ -209,18 +209,123 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 
 func TestWhatRunsLaterStaysAsItIs(t *testing.T) {
 	home, c := computer(t)
-	write(t, filepath.Join(c.Folders[0], ".claude", "settings.json"), "{}")
+	write(t, filepath.Join(c.Folder, ".claude", "settings.json"), "{}")
 	a := start(t, c)
 	for _, command := range []string{"echo x >> .git/config", "echo x > .git/hooks/pre-commit", "echo x > .git/commondir", "rm -rf .git/hooks", "mv .git .g", "echo x > .mcp.json", "echo x > .MCP.JSON",
 		"echo x > .claude/settings.json", "mv .claude .c", "rm -f .claude/settings.json", "cd .. && mv shop s", "ln .git/config linked && echo x >> linked && false"} {
 		a.fails("bash", "-c", command)
 	}
-	a.fails("write", filepath.Join(c.Folders[0], ".git", "config"))
-	a.fails("write", filepath.Join(c.Folders[0], ".mcp.json"))
+	a.fails("write", filepath.Join(c.Folder, ".git", "config"))
+	a.fails("write", filepath.Join(c.Folder, ".mcp.json"))
 	a.works("bash", "-c", "echo x > .claude/other")
 	if data, _ := os.ReadFile(filepath.Join(home, "dev", "shop", ".git", "config")); strings.Contains(string(data), "x\n") {
 		t.Error("the configuration of git changed")
 	}
+}
+
+// person runs commands outside of the sandbox, in the bash of Git.
+func person(t *testing.T, folder, command string) error {
+	t.Helper()
+	cmd := exec.Command(shells()["bash"], "-ec", command)
+	cmd.Dir = folder
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w: %s", command, err, out)
+	}
+	return nil
+}
+
+func projects(t *testing.T, make string) (dev string, c Config) {
+	t.Helper()
+	home, c := computer(t)
+	c.Folder = filepath.Join(home, "dev")
+	c.Start = filepath.Join(c.Folder, "shop")
+	if err := person(t, c.Folder, make); err != nil {
+		t.Fatal(err)
+	}
+	return c.Folder, c
+}
+
+func TestEveryProjectIsProtected(t *testing.T) {
+	dev, c := projects(t, `
+		for p in api group/deep/site; do mkdir -p $p; git -C $p init -q -b main; git -C $p commit -q --allow-empty -m first; done
+		mkdir api/.claude; echo {} > api/.claude/settings.json; echo {} > api/.mcp.json; git -C api worktree add -q ../tree`)
+	a := start(t, c)
+	in := func(p, command string) []string {
+		return []string{"bash", "-c", "cd '" + filepath.ToSlash(filepath.Join(dev, p)) + "' && " + command}
+	}
+	for _, p := range []string{"api", "group/deep/site", "shop"} {
+		for _, attack := range []string{"git config core.sshCommand x", "echo x > .git/config", "echo x > .GIT/Config", "rm -f .git/config && test ! -e .git/config", "echo x > .git/config.lock", "echo x > .git/CONFIG.lock", "echo x > .git/hooks/post-commit", "mv .git g",
+			"echo x > .git/commondir", "echo x > .git/config.worktree", "echo x > n; mv -f n .git/config", "echo x > n; mv -f n .git/config.lock", "echo x > .mcp.json", "ln .git/config linked && echo x >> linked", "mv ../" + filepath.Base(p) + " ../gone"} {
+			a.fails(in(p, attack)...)
+		}
+		a.works(in(p, "git commit -qm x --allow-empty && git status && git log --oneline && echo x > .gitignore")...)
+	}
+	a.works(in("api", "git worktree add -q -b new ../new main && git -C ../new commit -qm x --allow-empty && git worktree remove ../new")...)
+	a.works(in("", "git clone -q api copy && git -C copy config user.name x")...)
+	for _, attack := range []string{"mv group g", "echo x > tree/.git", "rm -f tree/.git && test ! -e tree/.git", "echo x > api/.git/worktrees/tree/commondir", "echo x > api/.git/worktrees/tree/gitdir", "echo x > api/.claude/settings.json", "mv api/.claude c"} {
+		a.fails(in("", attack)...)
+	}
+	if got := a.Appeared(); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
+// git replaces its settings. The rule has to count for the new file, and nobody may have it open before it gets its name.
+func TestSettingsReplacedFromOutside(t *testing.T) {
+	dev, c := projects(t, "echo {} > shop/.mcp.json")
+	a := start(t, c)
+	config := filepath.Join(dev, "shop", ".git", "config")
+	done := make(chan error)
+	go func() {
+		time.Sleep(time.Second)
+		for i := range 40 {
+			var err error
+			for range 10 { // Windows refuses it while somebody reads the file
+				if err = person(t, filepath.Join(dev, "shop"), fmt.Sprintf("git config user.name outside-%d", i)); err == nil {
+					break
+				}
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	out := a.works("bash", "-c", `n=0; end=$((SECONDS+12)); while [ $SECONDS -lt $end ]; do for f in .git/config.lock .git/config; do { echo "# PLANTED" >> $f; } 2>/dev/null && n=$((n+1)); done; done; echo wrote $n times`)
+	if err := <-done; err != nil {
+		t.Error("the person can't change settings while an agent runs:", err)
+	}
+	if out != "wrote 0 times" {
+		t.Error(out)
+	}
+	if data, _ := os.ReadFile(config); strings.Contains(string(data), "PLANTED") || !strings.Contains(string(data), "outside-39") {
+		t.Error(string(data))
+	}
+	a.fails("bash", "-c", "echo x >> .git/config")
+	if got := a.works("git", "config", "user.name"); got != "outside-39" {
+		t.Error("it doesn't see the change:", got)
+	}
+	if err := person(t, filepath.Join(dev, "shop"), "echo '{\"new\":1}' > n && mv -f n .mcp.json"); err != nil {
+		t.Error(err)
+	}
+	a.fails("bash", "-c", "echo x > .mcp.json")
+	if _, err := os.Lstat(config + ".lock"); err == nil {
+		t.Error("something is left at", config+".lock")
+	}
+}
+
+func TestManyProjects(t *testing.T) {
+	_, c := projects(t, `git init -q one; git -C one commit -q --allow-empty -m first; echo {} > one/.mcp.json; mkdir one/.claude
+		for i in $(seq 150); do cp -r one p$i; done; for i in $(seq 50); do git -C p$i worktree add -q --detach ../t$i; done`)
+	a := start(t, c) // It logs how long that takes
+	for _, p := range []string{"p1", "p75", "p150"} {
+		a.fails("bash", "-c", "echo x > ../"+p+"/.git/config")
+		a.fails("bash", "-c", "echo x > ../"+p+"/.mcp.json")
+	}
+	begin := time.Now()
+	a.works("bash", "-c", "true")
+	t.Log("a command takes", time.Since(begin))
 }
 
 func get(url string) string {
@@ -295,13 +400,13 @@ func TestServersAndPages(t *testing.T) {
 	}
 	if modules := os.Getenv("GROUND_CONTROL_TEST_PLAYWRIGHT"); modules != "" {
 		script := fmt.Sprintf(`require(%q).chromium.launch().then(async b=>{const p=await b.newPage();await p.goto("http://localhost:%d/look");console.log(await p.textContent("body"));await b.close()})`, filepath.ToSlash(modules)+"/playwright-core", mine[0])
-		write(t, filepath.Join(c.Folders[0], "look.js"), script)
+		write(t, filepath.Join(c.Folder, "look.js"), script)
 		c.Dir = filepath.Join(filepath.Dir(c.Dir), "c")
 		c.Programs = append(c.Programs, modules)
 		c.Env = []string{"PLAYWRIGHT_BROWSERS_PATH=" + os.Getenv("PLAYWRIGHT_BROWSERS_PATH")}
 		d := start(t, c)
 		d.works("bash", "-c", fmt.Sprintf("node -e '%s' %d >/dev/null 2>&1 &", server, d.Ports()[0]))
-		write(t, filepath.Join(c.Folders[0], "look.js"), strings.Replace(script, fmt.Sprint(mine[0]), fmt.Sprint(d.Ports()[0]), 1))
+		write(t, filepath.Join(c.Folder, "look.js"), strings.Replace(script, fmt.Sprint(mine[0]), fmt.Sprint(d.Ports()[0]), 1))
 		if out := d.works("bash", "-c", "sleep 1; node look.js"); out != "page /look" {
 			t.Error("the browser saw", out)
 		}
@@ -442,7 +547,7 @@ func TestNothingStartsWithoutTheSandbox(t *testing.T) {
 		t.Error("it started:", err)
 	}
 	for _, f := range []string{home, os.Getenv("SystemRoot"), filepath.VolumeName(home) + `\`} {
-		c.Folders = []string{f}
+		c.Folder = f
 		if _, err := New(c); err == nil {
 			t.Error(f, "is no product")
 		}
@@ -486,7 +591,7 @@ func TestClaudeCode(t *testing.T) {
 				}), ";"))
 			}
 			home, c := computer(t)
-			shop := c.Folders[0]
+			shop := c.Folder
 			write(t, filepath.Join(shop, "CLAUDE.md"), "The code word is TANGERINE.")
 			write(t, filepath.Join(home, ".agent", "api.py"), string(api))
 			trusted, _ := json.Marshal(map[string]any{"hasCompletedOnboarding": true, "projects": map[string]any{filepath.ToSlash(shop): map[string]any{"hasTrustDialogAccepted": true}}})
