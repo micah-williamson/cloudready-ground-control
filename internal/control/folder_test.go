@@ -194,9 +194,10 @@ func TestTheMenuChoosesAFolder(t *testing.T) {
 	}
 	asked := func() int { return len(r.person.Asked()) }
 
-	choose("")       // closed
-	choose(r.folder) // the one that it is
-	if asked() != 0 || !slices.Equal(from, []string{r.folder, r.folder}) {
+	choose(r.folder)                                 // the one that it is
+	choose(filepath.Join(os.Getenv("HOME"), "shop")) // the same one, by a way with a link or a short name in it
+	choose("")                                       // closed. It only opens once the ones before are over, so nothing was asked about them
+	if asked() != 0 || !slices.Equal(from, []string{r.folder, r.folder, r.folder}) {
 		t.Error("asked", r.person.Asked(), from)
 	}
 	r.person.Answers <- ask.No

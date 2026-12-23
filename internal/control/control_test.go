@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -48,11 +49,23 @@ func set(t *testing.T, change func(*settings.Settings)) *trial {
 
 func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	home := t.TempDir()
+	if runtime.GOOS != "windows" { // where a link needs a permission, and the temporary folder has a short name in it on some computers
+		// The home folder is behind a link, as the temporary folder of a Mac is
+		link := filepath.Join(home, "link")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		home = link
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	r.t, r.server, r.store, r.person = t, fake.NewServer(t), settings.Store{Folder: filepath.Join(home, "settings")}, fake.NewPerson()
-	r.runner, r.folder = &fake.Runner{}, filepath.Join(home, "shop")
-	os.Mkdir(r.folder, 0o700)
+	r.runner = &fake.Runner{}
+	os.Mkdir(filepath.Join(home, "shop"), 0o700)
+	var err error
+	if r.folder, err = r.store.Usable(filepath.Join(home, "shop")); err != nil { // what is in the settings always comes from there
+		t.Fatal(err)
+	}
 	r.server.Know(credential)
 	r.change(func(s *settings.Settings) {
 		s.Server = r.server.URL
