@@ -55,6 +55,17 @@ go build -trimpath ./cmd/ground-control
 
 This creates `ground-control.exe`. A C compiler isn't required.
 
+### The sandbox on Windows
+
+The sandbox is a part of Windows, so there is nothing to build. It requires:
+
+- Windows 11, version 24H2 or later, with the updates of October 2026 or later. It needs no administrator rights.
+- PowerShell 7, or Git for Windows 2.98 or later. `winget install --id Microsoft.PowerShell` installs PowerShell 7.
+
+Older versions of Windows and Windows Server have no such sandbox. Agents run without it there, and `ground-control install` and `ground-control status` say so. Where Windows has the sandbox and something is missing, no agent starts, and both commands show how to fix it.
+
+In the sandbox, agents can't reach a server on the same computer. A CloudReady that runs there only works with the agent's internet on "Only these websites" or "Never".
+
 ## Tests
 
 ```sh
@@ -69,7 +80,7 @@ CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...
 ```
 
-Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`.
+Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`. On Windows, the sandbox tests need the sandbox and `git`.
 
 The tests use temporary folders and don't change your settings. `GROUND_CONTROL_TEST_LOGIN=1` enables an additional test that starts and removes a real service in your account.
 
