@@ -1,10 +1,12 @@
 name: Windows sandbox
 # windows-latest has no sandbox for agents, so what needs one is tested on Windows 11.
 on:
+  workflow_call:
   push:
+    branches-ignore: [release] # the workflow "Release" runs this one there
     paths: ['internal/sandbox/**', 'internal/filter/**', 'internal/claude/**', 'internal/commands/**', 'internal/remote/**', 'internal/app/**', 'internal/hold/**', '.github/workflows/windows-sandbox.yml']
 concurrency:
-  group: windows-sandbox-${{ github.ref }}
+  group: windows-sandbox-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -23,8 +25,8 @@ jobs:
       GROUND_CONTROL_TEST_CLAUDE: C:\gc\node_modules\@anthropic-ai\claude-code-win32-arm64\claude.exe
       PLAYWRIGHT_BROWSERS_PATH: C:\gc\node_modules\browsers
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
