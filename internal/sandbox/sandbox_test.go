@@ -13,7 +13,7 @@ import (
 // These look at the text of the profile, on every system. TestCommandsOnAMac uses it.
 func TestSeatbeltProfile(t *testing.T) {
 	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, frozen: []string{"/Users/x/dev/.git"},
-		keeps: []keep{{".mcp.json", false, []string{"/Users/x/dev", "/Users/x/dev/a+b"}}, {".c", true, []string{"/Users/x/dev"}}}}
+		keeps: []keep{{[]string{".mcp.json"}, []string{".c"}, []string{"/Users/x/dev", "/Users/x/dev/a+b"}}, {nil, []string{".c"}, []string{"/Users/x/dev"}}}}
 	never := s.String()
 	s.internet = true
 	allow := s.String()
@@ -27,8 +27,8 @@ func TestSeatbeltProfile(t *testing.T) {
 		}
 		for _, must := range []string{
 			"(deny default)", `(subpath "/Users/x/dev/a \"b\"")`, `(subpath "/Users/x/.nvm")`,
-			`(deny file-write* (require-all (regex "^/Users/x/(dev|dev/a[+]b)/([.]([.][mM][cC][pP][.][jJ][sS][oO][nN])|[.][mM][cC][pP][.][jJ][sS][oO][nN])") `,
-			`(deny file-write* (require-all (regex "^/Users/x/(dev)/([.][cC])(/|$)") `, `(deny file-write-unlink (require-all (regex "^/Users/x/dev/([.]git)$") `,
+			`(deny file-write* (require-all (regex "^/Users/x/(dev|dev/a[+]b)/([.][mM][cC][pP][.][jJ][sS][oO][nN]|[.][cC](/|$)|[.]([.][mM][cC][pP][.][jJ][sS][oO][nN]))") (regex "^/.*")))`,
+			`(deny file-write* (require-all (regex "^/Users/x/(dev)/([.][cC](/|$))") `, `(deny file-write-unlink (require-all (regex "^/Users/x/dev/([.]git)$") `,
 			"(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)",
 			`(literal "/usr/bin/open")`, `(literal "/usr/bin/osascript")`, `(literal "/bin/launchctl")`,
 		} {
@@ -65,7 +65,7 @@ func TestSeatbeltProfile(t *testing.T) {
 }
 
 func TestKeptNames(t *testing.T) {
-	many := keep{"config|hooks", false, nil}
+	many := keep{begin: []string{"config", "hooks", "config.worktree"}}
 	for i := range 300 {
 		many.dirs = append(many.dirs, "/Users/x/dev/project-"+strconv.Itoa(i)+"/.git")
 	}
@@ -96,12 +96,12 @@ func TestKeptNames(t *testing.T) {
 	// Together with one that has nothing in common, and names with characters that mean something in an expression
 	odd := []string{"/x", "/Users/x/dev/a+b (1) [2] {3} $4 ^5 |6", "/Users/x/dev/\\7 * ?.8 \"9\"", "/Users/x/dev/größe", "/Users/x/de"}
 	for _, dir := range odd {
-		if e := (keep{"config", false, odd}).expressions(); fits(e, dir+"/config") != 1 || fits(e, strings.ReplaceAll(dir, "x", "y")+"/config") != 0 {
+		if e := (keep{begin: []string{"config"}, dirs: odd}).expressions(); fits(e, dir+"/config") != 1 || fits(e, strings.ReplaceAll(dir, "x", "y")+"/config") != 0 {
 			t.Error(dir, e)
 		}
 	}
-	git := keep{".git", true, []string{"/x"}}.expressions()
-	if fits(git, "/x/.git") != 1 || fits(git, "/x/.GIT") != 1 || fits(git, "/x/.gitignore") != 0 {
+	git := keep{[]string{".mcp.json"}, []string{".git", ".claude"}, []string{"/x"}}.expressions()
+	if fits(git, "/x/.git") != 1 || fits(git, "/x/.GIT") != 1 || fits(git, "/x/.git/a") != 1 || fits(git, "/x/.gitignore") != 0 || fits(git, "/x/.mcp.json.tmp") != 1 || fits(git, "/x/.claude") != 1 {
 		t.Error(git)
 	}
 }

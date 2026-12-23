@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 )
 
@@ -98,7 +97,11 @@ func (b *box) build() error {
 	once.write = slices.Concat(s.write, c.Once.Write)
 	b.Profile, b.ProfOnce = filepath.Join(b.Dir, "commands.sb"), filepath.Join(b.Dir, "once.sb")
 	for file, profile := range map[string]seatbelt{b.Profile: s, b.ProfOnce: once} {
-		if err := os.WriteFile(file, []byte(profile.String()), 0o600); err != nil {
+		text := profile.String()
+		if len(text) > mostText {
+			return fmt.Errorf("there is too much to protect in %s: the rules for it are %d bytes long, and %d are possible. Choose a smaller folder", b.Folder, len(text), mostText)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			return err
 		}
 	}
@@ -115,26 +118,7 @@ func (b *box) build() error {
 
 // keeps works out the rules that protect the projects.
 func (b *box) keeps(opened []string) (list []keep, frozen []string) {
-	add := func(dir string, exact bool, names ...string) {
-		all := strings.Join(names, "|")
-		if len(names) == 0 {
-			return
-		}
-		for _, name := range names {
-			if p := filepath.Join(dir, name); !exact {
-				b.Mounts.Names = append(b.Mounts.Names, p+".ground-control-check")
-			} else if !exists(p) {
-				b.Mounts.Names = append(b.Mounts.Names, p)
-			}
-		}
-		for i, k := range list {
-			if k.names == all && k.exact == exact {
-				list[i].dirs = append(list[i].dirs, dir)
-				return
-			}
-		}
-		list = append(list, keep{all, exact, []string{dir}})
-	}
+	begin, exact := map[string][]string{}, map[string][]string{} // By the folder that they are in
 	freeze := func(p string) {
 		in := top(opened, p)
 		if in != b.Folder {
@@ -145,22 +129,43 @@ func (b *box) keeps(opened []string) (list []keep, frozen []string) {
 	spots, missing := b.closable()
 	for _, s := range spots {
 		freeze(s.dir)
-		names := []string{}
 		for _, name := range s.names {
 			if name != ".git" { // Others begin with it, such as .gitignore
-				names = append(names, name)
+				begin[s.dir] = append(begin[s.dir], name)
+				b.Mounts.Names = append(b.Mounts.Names, filepath.Join(s.dir, name)+".ground-control-check")
 			} else if p := filepath.Join(s.dir, name); exists(p) {
-				add(s.dir, true, name)
+				exact[s.dir] = append(exact[s.dir], name)
 			} else {
 				b.risky = append(b.risky, p) // A new project needs "git init". Appeared lists it
 			}
 		}
-		add(s.dir, false, names...)
 	}
-	for _, dir := range slices.Sorted(keys(missing)) {
+	for dir := range missing {
 		// Or commands could fill a folder elsewhere and rename it to this
-		add(filepath.Dir(dir), true, filepath.Base(dir))
-		freeze(filepath.Dir(dir))
+		in := filepath.Dir(dir)
+		exact[in] = append(exact[in], filepath.Base(dir))
+		b.Mounts.Names = append(b.Mounts.Names, dir)
+		freeze(in)
+	}
+	// Folders with the same names go together
+	at := map[string]int{}
+	add := func(dir string) {
+		slices.Sort(exact[dir])
+		all := fmt.Sprintf("%q %q", begin[dir], exact[dir])
+		i, ok := at[all]
+		if !ok {
+			i = len(list)
+			at[all], list = i, append(list, keep{begin: begin[dir], exact: exact[dir]})
+		}
+		list[i].dirs = append(list[i].dirs, dir)
+	}
+	for _, dir := range slices.Sorted(keys(begin)) {
+		add(dir)
+	}
+	for _, dir := range slices.Sorted(keys(exact)) {
+		if begin[dir] == nil {
+			add(dir)
+		}
 	}
 	slices.Sort(frozen)
 	b.Mounts.Still = slices.Compact(frozen)

@@ -121,35 +121,41 @@ type seatbelt struct {
 	denied      int // A port of this computer, or 0
 }
 
-// keep closes names in folders, for writing. It doesn't matter whether something is there already. With `exact` unset, a name also closes
-// those that begin with it, also after a dot: git writes to "config.lock" and renames that to "config", and other programs do the same with
-// names of their own. Who had such a file open would still have it open after that, as the real one.
+// keep closes names in folders, for writing. It doesn't matter whether something is there already.
 type keep struct {
-	names string // With "|" between them
-	exact bool
+	// Names, and all that begins with one, also after a dot. Git writes to "config.lock" and renames that to "config", and other programs do the
+	// same with names of their own. Who had such a file open would still have it open after that, as the real one.
+	begin []string
+	exact []string // Only this name, and what is in it
 	dirs  []string
 }
 
 // What the system does with expressions was found out by trying, because nothing describes it:
 //   - A string can have 1023 bytes. With a longer one it doesn't take the profile.
-//   - "^(/a/b)/\.?(x)[^/]*(/|$)" doesn't match /a/b/x. So there is no "?" and no "*" here, and a dot is "[.]". The check at the start tries each of them.
-//   - It makes one automaton of expressions that come one after the other. That takes long with many, and it can only have 64 KB. With a second
-//     condition for each, they stay apart. See apart.
-const longest = 600
+//   - "^(/a/b)/\.?(x)[^/]*(/|$)" doesn't match /a/b/x. So there is no "?" and no "*" here, and a dot is "[.]". The check at the start tries all that has a rule.
+//   - It makes one automaton of all expressions, paths and names for one kind of access. That takes long with many, and it can only have 64 KB. Those with
+//     a loop stay apart, so each gets a second condition with one. It is always true.
+//   - All of it can have 512 KB, which is a little more than its text has.
+const (
+	longest  = 600
+	always   = `(regex "^/.*")`
+	mostText = 400_000
+)
 
 func (k keep) expressions() []string {
-	names := []string{}
-	all := strings.Split(k.names, "|")
-	for _, name := range all {
-		if k.exact || !slices.ContainsFunc(all, func(n string) bool { return n != name && strings.HasPrefix(name, n) }) {
-			names = append(names, anyCase(name))
+	begin, exact := []string{}, []string{}
+	for _, name := range k.begin {
+		if !slices.ContainsFunc(k.begin, func(n string) bool { return n != name && strings.HasPrefix(name, n) }) {
+			begin = append(begin, anyCase(name))
 		}
 	}
-	one := strings.Join(names, "|")
-	if k.exact {
-		return under(k.dirs, "/("+one+")(/|$)")
+	for _, name := range k.exact {
+		exact = append(exact, anyCase(name)+"(/|$)")
 	}
-	return under(k.dirs, "/([.]("+one+")|"+one+")")
+	if len(begin) > 0 {
+		exact = append(exact, "[.]("+strings.Join(begin, "|")+")")
+	}
+	return under(k.dirs, "/("+strings.Join(append(begin, exact...), "|")+")")
 }
 
 // under gives expressions for what comes after any of these folders.
@@ -234,10 +240,9 @@ func (s seatbelt) String() string {
 	b.WriteString("\n; Files\n")
 	rule("allow file-read* file-test-existence", "subpath", append(append([]string{}, s.read...), s.write...))
 	rule("allow file-write*", "subpath", s.write)
-	// The second condition is always true. It is there to keep the expressions apart
 	apart := func(what string, expressions []string) {
 		for _, e := range expressions {
-			fmt.Fprintf(&b, "(deny %s (require-all (regex %s) (require-not (literal \"/\"))))\n", what, quote(e))
+			fmt.Fprintf(&b, "(deny %s (require-all (regex %s) %s))\n", what, quote(e), always)
 		}
 	}
 	apart("file-write-unlink", under(s.frozen, "$"))
