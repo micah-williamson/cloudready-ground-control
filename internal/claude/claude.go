@@ -280,7 +280,7 @@ func (s *session) makeBox(dir, self string) (sandbox.Box, error) {
 		return found
 	}
 	c := sandbox.Config{
-		Dir: dir, Folders: s.job.Folders, Internet: sandbox.Never, Ports: ports, Protect: protect, Helper: self,
+		Dir: dir, Folder: s.job.Folders[0], Internet: sandbox.Never, Ports: ports, Protect: protect, Helper: self,
 		Programs: append(sandbox.Programs(), s.program), Agent: there(".claude", ".claude.json"),
 		// What the person's own Claude Code runs or takes as instructions. The agent has no business in there
 		AgentRead: there(".claude/settings.json", ".claude/settings.local.json", ".claude/CLAUDE.md", ".claude/agents", ".claude/commands", ".claude/skills",

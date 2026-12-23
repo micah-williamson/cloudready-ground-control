@@ -25,7 +25,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 )
 
 // Remotes are those of the folders of one agent.
@@ -72,8 +72,9 @@ func Look(ctx context.Context, own string, folders []string) (*Remotes, error) {
 	r := &Remotes{own: own}
 	for _, path := range folders {
 		f := folder{path: path, remotes: map[string]addresses{}}
-		repository, err := sandbox.Repository(path)
-		if err != nil {
+		place, err := repositories.At(path)
+		repository := place.Common
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		if repository != "" && find("git") != "" {
