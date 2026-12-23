@@ -1,15 +1,18 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
 )
 
-// mounts is what protects the projects on Linux. sandbox-net makes them once, and all boxes of the agent get them with the folder.
+// mounts is what protects the projects on Linux, and what the check at the start tries on every system. sandbox-net makes them once, and all boxes of the agent get them with the folder.
 //
 // Git folders and .claude are behind a fence: see its package. That leaves the files in the folder of a project itself, such as .mcp.json. A fence
 // around a whole project would make everything in it slower, so these are read-only mounts. Linux drops such a mount when somebody
@@ -19,6 +22,8 @@ type mounts struct {
 	Fences []fence.Folder // What is shown through a fence
 	Steps  []step
 	Files  []string // All files that nothing in a box can write to, on every system
+	Names  []string // macOS: names that nothing in a box can make. Nothing has them yet
+	Still  []string // macOS: folders that nothing in a box can move or remove
 }
 
 type step struct {
@@ -60,6 +65,24 @@ func (m mounts) hold() error {
 			return err
 		}
 	}
+	create := func(p string) error {
+		err := try(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		if err != nil {
+			os.Remove(p)
+		}
+		return err
+	}
+	for _, p := range m.Names {
+		if err := create(p); err != nil {
+			return err
+		}
+	}
+	// A rule is asked before the system looks whether the folder is empty. Without a rule, one that is empty would be gone here, which is no loss
+	for _, p := range m.Still {
+		if err := syscall.Rmdir(p); err == nil || !errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("a command could move %s. So the agent isn't started", p)
+		}
+	}
 	for _, f := range m.Fences {
 		if !exists(f.Path) {
 			return fmt.Errorf("a command can't open %s", f.Path)
@@ -68,9 +91,7 @@ func (m mounts) hold() error {
 			if strings.Contains(keep, "*") {
 				continue
 			}
-			p := filepath.Join(f.Path, keep) + ".ground-control-check"
-			if err := try(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil {
-				os.Remove(p)
+			if err := create(filepath.Join(f.Path, keep) + ".ground-control-check"); err != nil {
 				return err
 			}
 		}

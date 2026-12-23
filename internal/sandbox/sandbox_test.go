@@ -27,7 +27,8 @@ func TestSeatbeltProfile(t *testing.T) {
 		}
 		for _, must := range []string{
 			"(deny default)", `(subpath "/Users/x/dev/a \"b\"")`, `(subpath "/Users/x/.nvm")`,
-			`(regex "^(/Users/x/dev|/Users/x/dev/a\\+b)/\\.?(\\.[mM][cC][pP]\\.[jJ][sS][oO][nN])[^/]*(/|$)")`, `(regex "^(/Users/x/dev)/(\\.[cC])(/|$)")`,
+			`(deny file-write* (require-all (regex "^/Users/x/(dev|dev/a[+]b)/([.]([.][mM][cC][pP][.][jJ][sS][oO][nN])|[.][mM][cC][pP][.][jJ][sS][oO][nN])") `,
+			`(deny file-write* (require-all (regex "^/Users/x/(dev)/([.][cC])(/|$)") `, `(deny file-write-unlink (require-all (regex "^/Users/x/dev/([.]git)$") `,
 			"(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)",
 			`(literal "/usr/bin/open")`, `(literal "/usr/bin/osascript")`, `(literal "/bin/launchctl")`,
 		} {
@@ -72,6 +73,11 @@ func TestKeptNames(t *testing.T) {
 	if len(all) < 5 || len(all) > 20 {
 		t.Error(len(all), "expressions")
 	}
+	for _, e := range all {
+		if len(quote(e)) > 1023 || strings.ContainsAny(e, "?*") {
+			t.Error("the system doesn't take this, or not as it is meant:", e)
+		}
+	}
 	fits := func(list []string, p string) (n int) {
 		for _, e := range list {
 			if regexp.MustCompile(e).MatchString(p) {
@@ -85,6 +91,13 @@ func TestKeptNames(t *testing.T) {
 			if got := fits(all, "/Users/x/dev/project-"+i+"/.git/"+name); got != want {
 				t.Error(name, "fits", got)
 			}
+		}
+	}
+	// Together with one that has nothing in common, and names with characters that mean something in an expression
+	odd := []string{"/x", "/Users/x/dev/a+b (1) [2] {3} $4 ^5 |6", "/Users/x/dev/\\7 * ?.8 \"9\"", "/Users/x/dev/größe", "/Users/x/de"}
+	for _, dir := range odd {
+		if e := (keep{"config", false, odd}).expressions(); fits(e, dir+"/config") != 1 || fits(e, strings.ReplaceAll(dir, "x", "y")+"/config") != 0 {
+			t.Error(dir, e)
 		}
 	}
 	git := keep{".git", true, []string{"/x"}}.expressions()

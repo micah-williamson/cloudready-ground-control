@@ -120,6 +120,13 @@ func (b *box) keeps(opened []string) (list []keep, frozen []string) {
 		if len(names) == 0 {
 			return
 		}
+		for _, name := range names {
+			if p := filepath.Join(dir, name); !exact {
+				b.Mounts.Names = append(b.Mounts.Names, p+".ground-control-check")
+			} else if !exists(p) {
+				b.Mounts.Names = append(b.Mounts.Names, p)
+			}
+		}
 		for i, k := range list {
 			if k.names == all && k.exact == exact {
 				list[i].dirs = append(list[i].dirs, dir)
@@ -156,7 +163,8 @@ func (b *box) keeps(opened []string) (list []keep, frozen []string) {
 		freeze(filepath.Dir(dir))
 	}
 	slices.Sort(frozen)
-	return list, slices.Compact(frozen)
+	b.Mounts.Still = slices.Compact(frozen)
+	return list, b.Mounts.Still
 }
 
 func (b *box) Agent(argv ...string) *exec.Cmd {
