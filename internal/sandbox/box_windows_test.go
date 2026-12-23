@@ -306,6 +306,19 @@ func TestRepositoryOnThisComputer(t *testing.T) {
 		// The settings of the person can have a safe.directory, which would hide what this looks for
 		return strings.Split(a.works("bash", "-c", fmt.Sprintf("cd '%s' && export GIT_CONFIG_GLOBAL=/dev/null && for i in $(seq %d); do %s; done", filepath.ToSlash(dev), tries, command)), "\n")
 	}
+	for _, one := range []string{"git ls-remote api", "git ls-remote -q api", "git ls-remote api 2>said; echo $?; cat said", "git clone api c; rm -rf c"} {
+		for _, config := range []string{"true", "export GIT_CONFIG_GLOBAL=/dev/null", "export GIT_CONFIG_GLOBAL=empty"} {
+			trace := filepath.Join(dev, "tried")
+			os.Remove(trace)
+			command := fmt.Sprintf("cd '%s'; touch empty; %s; export GIT_TRACE='%s'; %s", filepath.ToSlash(dev), config, filepath.ToSlash(trace), one)
+			out, ok := a.do("bash", "-c", command)
+			said, _ := os.ReadFile(trace)
+			t.Logf("measured: %s; %s: %v %q trace %q", config, one, ok, out, said[:min(len(said), 700)])
+			if err := person(t, dev, command); err != nil {
+				t.Logf("measured: outside: %q", err)
+			}
+		}
+	}
 	crashed := 0
 	for _, line := range each(fmt.Sprintf("GIT_TRACE='%s/trace/'$i git ls-remote -q api >/dev/null 2>trace/$i.said; echo $i $?", filepath.ToSlash(dev))) {
 		i, code, _ := strings.Cut(line, " ")
