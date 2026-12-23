@@ -1,4 +1,5 @@
-// Package commands recognises what a command of an agent is about, such as a commit or a deploy, so that the right permission counts for it.
+// Package commands recognises what a command of an agent is about, such as a commit or a deploy, so that the right permission counts for it. Look is
+// for commands of bash, and LookPowerShell for those of PowerShell.
 //
 // It goes by the words of the command. A script with another name isn't recognised, and nothing here keeps anybody from anything: that is up to the
 // sandbox. What it gets wrong is a question too many, or a deploy that wasn't seen.
@@ -106,12 +107,12 @@ func words(all []*syntax.Word) (args []string) {
 
 // Programs that only start what comes after them.
 var starters = []string{"env", "timeout", "nohup", "nice", "ionice", "command", "builtin", "exec", "time", "stdbuf", "setsid", "xargs", "sudo", "doas", "npx", "bunx",
-	"pnpx", "uvx", "caffeinate", "watch", "parallel"}
+	"pnpx", "uvx", "caffeinate", "watch", "parallel", "wsl", "winpty", "call"}
 
 var shells = []string{"sh", "bash", "zsh", "dash", "ksh", "fish"}
 
 // Programs that run a file, which can have a name that says what it is for.
-var runners = []string{"node", "deno", "bun", "tsx", "ts-node", "python", "python3", "ruby", "perl", "php", "source", ".", "pwsh", "powershell"}
+var runners = []string{"node", "deno", "bun", "tsx", "ts-node", "python", "python3", "ruby", "perl", "php", "source", ".", "invoke-item", "ii"}
 
 var reads = []string{"ls", "cat", "head", "tail", "wc", "pwd", "grep", "cd", "true", "echo", "test", "[", "which", "basename", "dirname"}
 
@@ -136,9 +137,22 @@ func call(args []string, depth int) (f Found) {
 	if depth > deepest {
 		return Found{Other: true}
 	}
-	name := strings.TrimSuffix(path.Base(strings.ReplaceAll(args[0], `\`, "/")), ".exe")
+	file := strings.TrimSuffix(path.Base(strings.ReplaceAll(args[0], `\`, "/")), ".exe")
+	name := program(file)
 	rest := args[1:]
 	switch {
+	case name == "cmd":
+		f.Other = true
+		f.and(commandPrompt(rest, depth+1))
+	case name == "powershell" || name == "pwsh":
+		f.Other = true
+		f.and(toPowerShell(rest, depth+1))
+	case name == "invoke-expression" || name == "iex":
+		f.Other = true
+		f.and(powershell(strings.Join(values(rest), " "), depth+1))
+	case name == "start-process" || name == "saps" || name == "start":
+		f.Other = true
+		f.and(startProcess(rest, depth+1))
 	case slices.Contains(starters, name):
 		f.Other = true
 		started(rest, depth, &f)
@@ -164,7 +178,7 @@ func call(args []string, depth int) (f Found) {
 		return Found{Read: true}
 	default:
 		f.Other = true
-		f.Deploy = goesLive(name) || deploys(name, rest, depth)
+		f.Deploy = goesLive(file) || deploys(name, rest, depth)
 		if slices.Contains([]string{"npm", "pnpm", "yarn"}, name) && len(rest) > 1 && slices.Contains([]string{"exec", "dlx", "x"}, first(rest)) {
 			started(rest[slices.Index(rest, first(rest))+1:], depth, &f)
 		}
@@ -172,11 +186,22 @@ func call(args []string, depth int) (f Found) {
 	return f
 }
 
+// program is the name of a program without what Windows adds to it. There, upper and lower case don't matter.
+func program(file string) string {
+	name := strings.ToLower(file)
+	for _, ending := range []string{".exe", ".cmd", ".bat", ".com"} {
+		if short, ok := strings.CutSuffix(name, ending); ok {
+			return short
+		}
+	}
+	return name
+}
+
 // started finds the command that another one starts, behind the options of that one.
 func started(args []string, depth int, f *Found) {
 	found := false
 	for i, a := range args {
-		name := path.Base(a)
+		name := program(path.Base(strings.ReplaceAll(a, `\`, "/")))
 		plain := !strings.HasPrefix(a, "-") && !assignment.MatchString(a) && !duration.MatchString(a)
 		// An option can have a value of its own, so what is known counts further behind too
 		if plain && !found || name == "git" || name == "gh" || slices.Contains(shells, name) {
