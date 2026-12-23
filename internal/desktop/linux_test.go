@@ -74,6 +74,7 @@ type notifications struct {
 	mu    sync.Mutex
 	shown []string
 	open  []uint32
+	slow  time.Duration // from when it is on the screen until the program hears its id
 }
 
 func (n *notifications) GetCapabilities() ([]string, *dbus.Error) {
@@ -84,6 +85,8 @@ func (n *notifications) GetCapabilities() ([]string, *dbus.Error) {
 
 func (n *notifications) Notify(_ string, _ uint32, _, title, text string, actions []string, _ map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
 	n.mu.Lock()
+	slow := n.slow
+	defer func() { time.Sleep(slow) }()
 	defer n.mu.Unlock()
 	n.shown = append(n.shown, fmt.Sprintf("%s|%s|%s", title, text, strings.Join(actions, ",")))
 	id := uint32(len(n.shown))
@@ -157,6 +160,10 @@ func TestNotification(t *testing.T) {
 		t.Error(n.shown[0])
 	}
 
+	// It is taken back before the desktop has said which one it is
+	n.mu.Lock()
+	n.slow = 100 * time.Millisecond
+	n.mu.Unlock()
 	_, before := n.count()
 	ctx, stop := context.WithCancel(t.Context())
 	over := make(chan struct{})

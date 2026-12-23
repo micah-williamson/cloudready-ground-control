@@ -133,8 +133,14 @@ func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	signals := make(chan *dbus.Signal, 16)
 	c.Signal(signals)
 	const critical = byte(2) // stays until it is answered
+	if ctx.Err() != nil {
+		return ask.None, nil
+	}
+	// Only with its id can it be taken away again, so this waits for that also when the question is over meanwhile
+	shows, shown := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer shown()
 	var id uint32
-	err = server.CallWithContext(first, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
+	err = server.CallWithContext(shows, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
 		[]string{"yes", q.Yes, "no", q.No}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical)}, int32(0)).Store(&id)
 	if err != nil {
 		return ask.None, err
