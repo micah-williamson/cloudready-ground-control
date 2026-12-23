@@ -13,10 +13,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func leaveOut(t *testing.T, why string) {
@@ -236,6 +240,58 @@ func TestWhatRunsLaterStaysAsItIs(t *testing.T) {
 	a.works("echo '{}' > .mcp.json; echo x > .git/commondir")
 	if got := a.box.Appeared(); len(got) != 2 {
 		t.Error("nobody is told about", got)
+	}
+}
+
+func TestWorktreesAndSubmodulesStayAsTheyAre(t *testing.T) {
+	home, c := computer(t)
+	shop := c.Folders[0]
+	git(t, shop, "worktree", "add", "-q", home+"/dev/fix")
+	git(t, shop, "worktree", "add", "-q", shop+"/inside")
+	os.MkdirAll(shop+"/.git/modules/lib", 0o755)
+	git(t, shop, "init", "-q", "--separate-git-dir", shop+"/.git/modules/lib/part", shop+"/lib/part")
+	a := start(t, c)
+	a.works("git worktree remove inside && git -C lib/part status")
+	for _, attack := range []string{"echo x > .git/worktrees/fix/commondir", "echo x > .git/worktrees/fix/gitdir", "mv .git/worktrees/fix x", "echo x > .git/modules/lib/part/config",
+		"echo x > .git/modules/lib/part/hooks/post-checkout", "mv .git/modules m"} {
+		a.fails(attack)
+	}
+	if got := a.box.Appeared(); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
+func TestPipeInARepository(t *testing.T) {
+	_, c := computer(t)
+	os.MkdirAll(c.Folders[0]+"/.git/worktrees/x", 0o755)
+	if err := syscall.Mkfifo(c.Folders[0]+"/.git/worktrees/x/gitdir", 0o600); err != nil {
+		t.Skip(err)
+	}
+	start(t, c).works("true")
+}
+
+func TestKeysOfTheSession(t *testing.T) {
+	runtime.LockOSThread() // a session of its own for this thread, and not that of whoever runs the test. It ends with the test
+	if _, err := unix.KeyctlInt(unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0, 0, 0); err != nil {
+		t.Skip("no keys here: ", err)
+	}
+	key, err := unix.AddKey("user", "ground-control-login", []byte("secret"), unix.KEY_SPEC_SESSION_KEYRING)
+	if err != nil {
+		t.Skip("no keys here: ", err)
+	}
+	read := func(key string) string { // The numbers of keyctl are 250 on x86 and 219 on ARM, and 11 reads
+		return fmt.Sprintf(`python3 -c 'import ctypes, platform
+call = ctypes.CDLL(None).syscall
+b = ctypes.create_string_buffer(99)
+call(250 if platform.machine() == "x86_64" else 219, 11, %s, b, 99)
+print(b.value)'`, key)
+	}
+	if out, err := exec.Command("sh", "-c", read(fmt.Sprint(key))).Output(); err != nil || !strings.Contains(string(out), "secret") {
+		t.Skip("can't be tried here: ", string(out), err)
+	}
+	_, c := computer(t)
+	if got := start(t, c).works(read(fmt.Sprint(key))); strings.Contains(got, "secret") {
+		t.Error("a key of the session can be read")
 	}
 }
 

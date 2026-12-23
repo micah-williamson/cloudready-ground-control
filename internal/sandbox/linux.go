@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 const dns = "169.254.1.1" // pasta answers here, and asks the computer
@@ -148,6 +150,10 @@ func (b *box) build() (err error) {
 		if _, err := os.Stat(p); err == nil {
 			system = append(system, bind("--ro-bind", p)...)
 		}
+	}
+	// Whoever reaches the service of Nix can have it download something, with all that is open to that service
+	if _, err := os.Stat("/nix/var/nix/daemon-socket"); err == nil {
+		system = append(system, mount{"--tmpfs", "", "/nix/var/nix/daemon-socket"})
 	}
 	// Often a link to somewhere in /run
 	if resolv, err := filepath.EvalSymlinks("/etc/resolv.conf"); err == nil {
@@ -591,6 +597,10 @@ func insideNet(dir string, argv []string) error {
 			return fmt.Errorf("can't close %s: %s", a, bytes.TrimSpace(out))
 		}
 	}
+	// The keys that the person's session keeps in Linux, such as a login of Kerberos, aren't for the agent. From here on there is an empty place for them.
+	// Where Linux has none or doesn't allow this, nothing is there
+	runtime.LockOSThread() // it counts for the thread that becomes the next program
+	unix.KeyctlInt(unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0, 0, 0)
 	args := slices.Concat([]string{in.Bwrap}, in.Outer, []string{"--chdir", in.Folders[0], "--", self, "sandbox-outer", dir}, argv)
 	return syscall.Exec(in.Bwrap, args, os.Environ())
 }
