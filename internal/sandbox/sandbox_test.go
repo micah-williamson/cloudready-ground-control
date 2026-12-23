@@ -3,15 +3,17 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // These look at the text of the profile, on every system. TestCommandsOnAMac uses it.
 func TestSeatbeltProfile(t *testing.T) {
-	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, protected: []string{"/Users/x/dev/.git/config"}, frozen: []string{"/Users/x/dev/.git"},
-		absent: []string{"/Users/x/dev/.mcp.json"}, above: []string{"/Users/x/dev/.c"}}
+	s := seatbelt{read: []string{"/Users/x/.nvm"}, write: []string{`/Users/x/dev/a "b"`}, frozen: []string{"/Users/x/dev/.git"},
+		keeps: []keep{{".mcp.json", false, []string{"/Users/x/dev", "/Users/x/dev/a+b"}}, {".c", true, []string{"/Users/x/dev"}}}}
 	never := s.String()
 	s.internet = true
 	allow := s.String()
@@ -25,7 +27,7 @@ func TestSeatbeltProfile(t *testing.T) {
 		}
 		for _, must := range []string{
 			"(deny default)", `(subpath "/Users/x/dev/a \"b\"")`, `(subpath "/Users/x/.nvm")`,
-			`(regex "^/[uU][sS][eE][rR][sS]/[xX]/[dD][eE][vV]/\\.[mM][cC][pP]\\.[jJ][sS][oO][nN](/|$)")`, `/\\.[cC]$")`,
+			`(regex "^(/Users/x/dev|/Users/x/dev/a\\+b)/\\.?(\\.[mM][cC][pP]\\.[jJ][sS][oO][nN])[^/]*(/|$)")`, `(regex "^(/Users/x/dev)/(\\.[cC])(/|$)")`,
 			"(deny appleevent-send)", "(deny lsopen)", "(deny job-creation)",
 			`(literal "/usr/bin/open")`, `(literal "/usr/bin/osascript")`, `(literal "/bin/launchctl")`,
 		} {
@@ -58,6 +60,36 @@ func TestSeatbeltProfile(t *testing.T) {
 	}
 	if strings.Contains(never, "mDNSResponder") {
 		t.Error("names can be looked up, which is a way out")
+	}
+}
+
+func TestKeptNames(t *testing.T) {
+	many := keep{"config|hooks", false, nil}
+	for i := range 300 {
+		many.dirs = append(many.dirs, "/Users/x/dev/project-"+strconv.Itoa(i)+"/.git")
+	}
+	all := many.expressions()
+	if len(all) < 5 || len(all) > 20 {
+		t.Error(len(all), "expressions")
+	}
+	fits := func(list []string, p string) (n int) {
+		for _, e := range list {
+			if regexp.MustCompile(e).MatchString(p) {
+				n++
+			}
+		}
+		return n
+	}
+	for _, i := range []string{"0", "150", "299"} {
+		for name, want := range map[string]int{"config": 1, "CONFIG": 1, "config.lock": 1, "config.worktree": 1, ".config.swp": 1, "hooks": 1, "hooks/a/b": 1, "HEAD": 0, "objects/config": 0, "refs/heads/config": 0, "myconfig": 0} {
+			if got := fits(all, "/Users/x/dev/project-"+i+"/.git/"+name); got != want {
+				t.Error(name, "fits", got)
+			}
+		}
+	}
+	git := keep{".git", true, []string{"/x"}}.expressions()
+	if fits(git, "/x/.git") != 1 || fits(git, "/x/.GIT") != 1 || fits(git, "/x/.gitignore") != 0 {
+		t.Error(git)
 	}
 }
 

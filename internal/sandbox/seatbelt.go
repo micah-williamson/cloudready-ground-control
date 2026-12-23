@@ -114,25 +114,58 @@ const seatbeltOthers = `
 `
 
 type seatbelt struct {
-	read, write       []string // Files or folders
-	protected, frozen []string // Can't be written to, and can't be renamed
-	absent, above     []string // Files that can't be made, as they aren't there yet, and folders around those, which aren't either
-	internet          bool
-	denied            int // A port of this computer, or 0
+	read, write []string // Files or folders
+	keeps       []keep
+	frozen      []string // Can't be renamed or removed
+	internet    bool
+	denied      int // A port of this computer, or 0
 }
 
-// anyCase matches a path. The disks of a Mac take .MCP.json for .mcp.json, and for a file that isn't there yet the
-// system only has the name as it was given.
-func anyCase(p string) string {
+// keep closes names in folders, for writing. It doesn't matter whether something is there already. With `exact` unset, a name also closes
+// those that begin with it: git writes to "config.lock" and renames that to "config", and other programs do the same with names of
+// their own. Who had such a file open would still have it open after that, as the real one.
+type keep struct {
+	names string // With "|" between them
+	exact bool
+	dirs  []string
+}
+
+// With more in it, one expression could be too much for the system.
+const longest = 1500
+
+func (k keep) expressions() (list []string) {
+	names := []string{}
+	for _, name := range strings.Split(k.names, "|") {
+		names = append(names, anyCase(name))
+	}
+	end := "/(" + strings.Join(names, "|") + ")(/|$)"
+	if !k.exact {
+		end = "/\\.?(" + strings.Join(names, "|") + ")[^/]*(/|$)"
+	}
+	some, size := []string{}, 0
+	for i, dir := range k.dirs {
+		dir = regexp.QuoteMeta(dir)
+		some, size = append(some, dir), size+len(dir)
+		if size > longest || i == len(k.dirs)-1 {
+			list = append(list, "^("+strings.Join(some, "|")+")"+end)
+			some, size = nil, 0
+		}
+	}
+	return list
+}
+
+// anyCase matches a name. The disks of a Mac take .MCP.json for .mcp.json, and for a file that isn't there yet the
+// system only has the name as it was given. Of the folder that it is in, it has the real one.
+func anyCase(name string) string {
 	var b strings.Builder
-	for _, r := range p {
+	for _, r := range name {
 		if low, up := unicode.ToLower(r), unicode.ToUpper(r); low != up {
 			b.WriteString("[" + string(low) + string(up) + "]")
 		} else {
 			b.WriteString(regexp.QuoteMeta(string(r)))
 		}
 	}
-	return "^" + b.String()
+	return b.String()
 }
 
 func quote(p string) string {
@@ -155,16 +188,10 @@ func (s seatbelt) String() string {
 	b.WriteString("\n; Files\n")
 	rule("allow file-read* file-test-existence", "subpath", append(append([]string{}, s.read...), s.write...))
 	rule("allow file-write*", "subpath", s.write)
-	rule("deny file-write*", "subpath", s.protected)
 	rule("deny file-write-unlink", "literal", s.frozen)
-	absent := []string{}
-	for _, p := range s.absent {
-		absent = append(absent, anyCase(p)+"(/|$)")
+	for _, k := range s.keeps {
+		rule("deny file-write*", "regex", k.expressions())
 	}
-	for _, p := range s.above {
-		absent = append(absent, anyCase(p)+"$")
-	}
-	rule("deny file-write*", "regex", absent)
 
 	b.WriteString("\n; Network. For the system, 0.0.0.0 is localhost too, and it takes no other address here: such a server is open to the local network\n")
 	b.WriteString("(allow network-bind network-inbound (local ip \"localhost:*\"))\n(allow network-outbound (remote ip \"localhost:*\"))\n")

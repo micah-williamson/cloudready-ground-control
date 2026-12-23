@@ -28,7 +28,7 @@ type step struct {
 }
 
 const (
-	stay   = "stay"   // The folder gets a mount of its own, so that nobody can rename it together with what is in it
+	still  = "still"  // The folder gets a mount of its own, so that nobody can rename it together with what is in it
 	behind = "behind" // The folder is shown through a fence
 	direct = "direct" // A folder in a fence that is as it is, because nothing in it has to be protected and it has to be fast
 	fixed  = "fixed"  // The file is read-only

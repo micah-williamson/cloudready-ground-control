@@ -111,7 +111,7 @@ func (b *box) planned() (m mounts, err error) {
 	// A mount can't be renamed, but what it is in can. A fence takes care of that by itself
 	fenced := func(p string) bool {
 		for ; within(p, b.Folder); p = filepath.Dir(p) {
-			if s, ok := steps[p]; ok && s.Kind != stay {
+			if s, ok := steps[p]; ok && s.Kind != still {
 				return s.Kind == behind
 			}
 		}
@@ -121,7 +121,7 @@ func (b *box) planned() (m mounts, err error) {
 		base := top(m.Shared, s.Path)
 		for up := filepath.Dir(s.Path); up != base && within(up, base); up = filepath.Dir(up) {
 			if _, ok := steps[up]; !ok && !fenced(up) {
-				steps[up] = step{stay, up, 0}
+				steps[up] = step{still, up, 0}
 			}
 		}
 	}

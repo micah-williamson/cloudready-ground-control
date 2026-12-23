@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -68,39 +69,16 @@ func (b *box) build() error {
 	if err := os.Symlink(c.Helper, b.inside.Prefix); err != nil {
 		return err
 	}
-	protected, err := b.protected()
-	if err != nil {
-		return err
-	}
+	opened := append([]string{c.Folder}, b.outside()...)
 	home, tmp := filepath.Join(b.Dir, "home"), filepath.Join(b.Dir, "tmp")
-	s := seatbelt{denied: denied, internet: c.Internet == Allow, protected: protected, write: slices.Concat(c.Folders, []string{home, tmp}, c.Open.Write),
+	s := seatbelt{denied: denied, internet: c.Internet == Allow, write: slices.Concat(opened, []string{home, tmp}, c.Open.Write),
 		read: slices.Concat(c.Programs, c.Open.Read, []string{c.Helper})}
 	for _, p := range []string{".gitconfig", ".config/git/config", ".config/git/ignore"} {
 		if p, err := filepath.EvalSymlinks(filepath.Join(b.Home, p)); err == nil {
 			s.read = append(s.read, p)
 		}
 	}
-	for _, f := range c.Folders {
-		if git, _ := gitDir(f); git != "" {
-			s.frozen = append(s.frozen, git)
-			if !within(git, f) {
-				s.write = append(s.write, git)
-			}
-		}
-		for _, p := range protected {
-			s.frozen = append(s.frozen, above(p, f)...)
-		}
-	}
-	for _, p := range b.risky {
-		if filepath.Base(p) == ".git" {
-			continue // A new product needs "git init". Appeared lists it
-		}
-		s.absent = append(s.absent, p)
-		// Or commands could fill a folder elsewhere and rename it to this
-		for d := filepath.Dir(p); !exists(d); d = filepath.Dir(d) {
-			s.above = append(s.above, d)
-		}
-	}
+	s.keeps, s.frozen = b.keeps(opened)
 	// Commands have a home folder of their own, because they can't write to the real one. What is open is there as a link
 	for _, p := range slices.Concat(s.read, s.write, c.Once.Read, c.Once.Write) {
 		for _, at := range append([]string{p}, b.links[p]...) {
@@ -128,16 +106,62 @@ func (b *box) build() error {
 		return err
 	}
 	b.Closed = append(b.Closed, filepath.Join(b.Home, "Library/Keychains"), "/private/var/run/docker.sock")
-	opened := slices.Concat(once.read, once.write)
+	opened = slices.Concat(once.read, once.write)
 	for _, at := range b.links {
 		opened = append(opened, at...)
 	}
 	return b.finish(opened)
 }
 
+// keeps works out the rules that protect the projects.
+func (b *box) keeps(opened []string) (list []keep, frozen []string) {
+	add := func(dir string, exact bool, names ...string) {
+		all := strings.Join(names, "|")
+		if len(names) == 0 {
+			return
+		}
+		for i, k := range list {
+			if k.names == all && k.exact == exact {
+				list[i].dirs = append(list[i].dirs, dir)
+				return
+			}
+		}
+		list = append(list, keep{all, exact, []string{dir}})
+	}
+	freeze := func(p string) {
+		in := top(opened, p)
+		if in != b.Folder {
+			frozen = append(frozen, in)
+		}
+		frozen = append(frozen, above(p, in)...)
+	}
+	spots, missing := b.closable()
+	for _, s := range spots {
+		freeze(s.dir)
+		names := []string{}
+		for _, name := range s.names {
+			if name != ".git" { // Others begin with it, such as .gitignore
+				names = append(names, name)
+			} else if p := filepath.Join(s.dir, name); exists(p) {
+				add(s.dir, true, name)
+			} else {
+				b.risky = append(b.risky, p) // A new project needs "git init". Appeared lists it
+			}
+		}
+		add(s.dir, false, names...)
+	}
+	for _, dir := range slices.Sorted(keys(missing)) {
+		// Or commands could fill a folder elsewhere and rename it to this
+		add(filepath.Dir(dir), true, filepath.Base(dir))
+		freeze(filepath.Dir(dir))
+	}
+	slices.Sort(frozen)
+	return list, slices.Compact(frozen)
+}
+
 func (b *box) Agent(argv ...string) *exec.Cmd {
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = b.Folders[0]
+	cmd.Dir = b.inside.Start
 	cmd.Env = append(slices.Clone(b.env), b.config.AgentEnv...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
