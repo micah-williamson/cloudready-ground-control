@@ -205,6 +205,10 @@ func TestTray(t *testing.T) {
 	if (Desktop{}).Missing() == "" {
 		t.Error("there is an icon without a tray")
 	}
+	own(t, c, "org.gnome.Shell", "/org/gnome/Shell", properties{})
+	if why := (Desktop{}).Missing(); !strings.Contains(why, "AppIndicator") {
+		t.Errorf("on GNOME it says %q", why)
+	}
 	server := fake.NewServer(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)

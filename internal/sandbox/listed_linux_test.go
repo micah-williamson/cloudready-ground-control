@@ -92,7 +92,7 @@ func TestOnlyTheFilter(t *testing.T) {
 	}
 
 	// The servers of the agent work as always, and nobody else reaches them
-	a.works("python3 -m http.server 8300 >/dev/null 2>&1 & sleep 1; curl -sS -m 3 http://localhost:8300/code")
+	a.works("python3 -m http.server 8300 >/dev/null 2>&1 & curl -sS -m 30 --retry 30 --retry-connrefused --retry-delay 1 http://localhost:8300/code")
 	if len(a.box.Ports()) > 0 {
 		t.Error("ports are open:", a.box.Ports())
 	}
@@ -219,6 +219,9 @@ func TestProgramsWithTheFilter(t *testing.T) {
 				}
 				if _, ok := a.run("command -v " + program); !ok {
 					t.Skip(program, "isn't here")
+				}
+				if _, ok := a.run(name + " --version"); strings.Contains(name, " -m ") && !ok {
+					t.Skip(name, "isn't here")
 				}
 			}
 			if out, ok := a.run(command); !ok {

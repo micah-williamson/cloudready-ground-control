@@ -1,0 +1,77 @@
+name: Linux distributions
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The same source gives the same file
+        env:
+          CGO_ENABLED: 0
+        run: |
+          cp -r . ../elsewhere
+          for system in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            export GOOS=${system%/*} GOARCH=${system#*/}
+            go build -trimpath -buildvcs=false -o ../first ./cmd/ground-control
+            (cd ../elsewhere && GOCACHE=$(mktemp -d) go build -trimpath -buildvcs=false -o ../second ./cmd/ground-control)
+            cmp ../first ../second
+            sha256sum ../first
+          done
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:latest
+            install: apt-get update -q && apt-get install -yq
+            packages: iproute2 util-linux dbus-daemon procps
+          - image: debian:stable
+            install: apt-get update -q && apt-get install -yq
+            packages: iproute2 util-linux dbus-daemon procps
+          - image: fedora:latest
+            install: dnf install -yq
+            packages: iproute util-linux dbus-daemon procps-ng
+          - image: archlinux:latest
+            install: pacman -Syu --noconfirm
+            packages: iproute2 util-linux dbus procps-ng
+          - image: alpine:latest
+            install: apk add
+            packages: iproute2 util-linux-misc dbus procps shadow
+    runs-on: ubuntu-latest
+    name: test (${{ matrix.image }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The tests of the sandbox are skipped here, because a container doesn't allow one. The workflow "Test" runs them.
+      - name: go test
+        run: |
+          cat > ../test.sh <<'END'
+          set -e
+          ${{ matrix.install }} bash git ca-certificates curl python3 bubblewrap passt ${{ matrix.packages }}
+          useradd -m tester
+          cp -r /src /home/tester/src
+          chown -R tester /home/tester/src
+          su tester -s /bin/bash -c 'export PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0; cd ~/src && go test ./...'
+          END
+          docker run --rm --memory 4g --pids-limit 2048 -v "$PWD:/src:ro" -v "$(go env GOROOT):/usr/local/go:ro" -v "$PWD/../test.sh:/test.sh:ro" ${{ matrix.image }} sh /test.sh 2>&1 | tee test.log
+          if [ "${PIPESTATUS[0]}" != 0 ]; then
+            failed=$(grep -vE '^(ok|\?) ' test.log | tail -c 3500)
+            failed=${failed//'%'/'%25'}; failed=${failed//$'\r'/}; failed=${failed//$'\n'/'%0A'}
+            echo "::error title=go test on ${{ matrix.image }}::$failed"
+            exit 1
+          fi

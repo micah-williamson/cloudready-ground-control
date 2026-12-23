@@ -65,7 +65,12 @@ func missing() string {
 		return err.Error()
 	}
 	if !there {
-		return "this desktop shows no tray icons. GNOME needs the extension AppIndicator for them"
+		var gnome bool // a service doesn't always have the variable that names the desktop
+		c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, "org.gnome.Shell").Store(&gnome)
+		if gnome {
+			return "GNOME only shows tray icons with the extension \"AppIndicator and KStatusNotifierItem Support\". Everything else works without it"
+		}
+		return "this desktop shows no tray icons. Everything else works without them"
 	}
 	var shown dbus.Variant
 	err = c.Object(watcher, "/StatusNotifierWatcher").CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, watcher,

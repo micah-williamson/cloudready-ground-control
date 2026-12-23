@@ -24,6 +24,7 @@ import (
 	"github.com/micah-williamson/cloudready-ground-control/internal/local"
 	"github.com/micah-williamson/cloudready-ground-control/internal/private"
 	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
 	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
 )
 
@@ -45,6 +46,8 @@ type App struct {
 	Times         link.Times
 	// Open shows an address in the browser.
 	Open func(address string) error
+	// Problems says what the sandbox needs on this computer and doesn't have. Without it, nothing is checked here.
+	Problems func(context.Context) []sandbox.Problem
 }
 
 // Icon is the one in the taskbar.
@@ -252,8 +255,31 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	if err := a.start(ctx, nil); err != nil {
 		return err
 	}
+	a.lacking(ctx, now)
 	tied, _ := now.Product(found.Product.ID)
 	return a.offer(ctx, now, []settings.Product{tied})
+}
+
+// lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for. It only says it, and
+// installs nothing.
+func (a App) lacking(ctx context.Context, s settings.Settings) {
+	if a.Problems == nil || noSandbox || s.Sandbox == protocol.SandboxOff {
+		return
+	}
+	ctx, done := context.WithTimeout(ctx, 20*time.Second)
+	defer done()
+	problems := a.Problems(ctx)
+	if len(problems) == 0 {
+		return
+	}
+	fmt.Fprintln(a.Out, "\nNo agent can start yet, because the sandbox doesn't work on this computer:")
+	for _, p := range problems {
+		fmt.Fprintf(a.Out, "\n- %s\n", p.What)
+		if p.Fix != "" {
+			fmt.Fprintf(a.Out, "  To fix it, run:\n\n%s\n", p.Fix)
+		}
+	}
+	fmt.Fprintln(a.Out, "\nGround Control doesn't change the system by itself. To check again: ground-control status")
 }
 
 // advise says what the settings don't prevent.
@@ -430,6 +456,7 @@ func (a App) permissions(ctx context.Context, arguments []string) error {
 	a.show(now)
 	a.advise(now)
 	fmt.Fprintln(a.Out, "\nThis counts for agents that start from now on. Those that run keep what they had.")
+	a.lacking(ctx, now)
 	if err := a.poke(); err != nil {
 		return err
 	}
@@ -552,7 +579,7 @@ func (a App) approve(ctx context.Context, arguments []string) error {
 
 // ---- status
 
-func (a App) status(_ context.Context, arguments []string) error {
+func (a App) status(ctx context.Context, arguments []string) error {
 	if _, err := a.flags("status", arguments, nil); err != nil {
 		return err
 	}
@@ -609,6 +636,7 @@ func (a App) status(_ context.Context, arguments []string) error {
 	fmt.Fprintln(a.Out)
 	a.show(now)
 	fmt.Fprintf(a.Out, "\nSettings: %s\nLog:      %s\n", a.Store.File(), a.Store.Log())
+	a.lacking(ctx, now)
 	return nil
 }
 

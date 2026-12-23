@@ -382,7 +382,7 @@ func TestInternet(t *testing.T) {
 		t.Error("ports are open:", b.box.Ports())
 	}
 	b.works(fmt.Sprintf("python3 -m http.server %d >/dev/null 2>&1 &", port))
-	b.works(fmt.Sprintf("sleep 1; curl -sS -m 3 http://127.0.0.1:%d/code", port))
+	b.works(fmt.Sprintf("curl -sS -m 30 --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:%d/code", port)) // with musl, Python first waits for a name server
 	if got := get(fmt.Sprintf("http://127.0.0.1:%d/code", port)); got != "" {
 		t.Error("this computer can open the page")
 	}
@@ -413,7 +413,7 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 		a.fails("python3 connect.py " + place)
 		a.works("mkdir -p " + place + " && echo mine > " + place + "/settings.json") // In the home folder of the box
 		for _, how := range []string{"cat|" + place + "/settings.json", "cat|" + place + "/credential", "python3|connect.py|" + place} {
-			if got, ok := a.do("agent", how); ok {
+			if got, ok := a.do("agent", how); ok && got != "mine" { // where cat and the shell are one program, such as BusyBox, it runs in the box too
 				t.Error(i, how, "worked:", got)
 			}
 		}
@@ -436,7 +436,7 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 		}
 	}
 	// Somewhere that every box has
-	t.Setenv("GROUND_CONTROL_HOME", "/usr/share/doc")
+	t.Setenv("GROUND_CONTROL_HOME", "/usr/share")
 	c.Dir = home + "/elsewhere"
 	box, err := New(c)
 	if err != nil {
@@ -791,6 +791,7 @@ func TestWhatIsMissing(t *testing.T) {
 	for release, want := range map[string]string{
 		"NAME=\"Linux Mint\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\n": "sudo apt install", "ID=debian\n": "sudo apt install", "ID=fedora\n": "sudo dnf install",
 		"ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n": "sudo dnf install", "ID=arch\n": "sudo pacman -S", "ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n": "sudo zypper install", "ID=other\n": "",
+		"ID=alpine\n": "sudo apk add", "ID=\"void\"\n": "sudo xbps-install",
 	} {
 		if got := installer(release); got != want {
 			t.Errorf("%q gives %q", release, got)

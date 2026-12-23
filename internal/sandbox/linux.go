@@ -105,8 +105,8 @@ func (b *box) build() (err error) {
 		name string
 		path *string
 	}{{"bwrap", &b.Bwrap}, {"pasta", &b.pasta}, {"nsenter", &b.Nsenter}, {"ip", &b.IP}} {
-		if *tool.path = find(tool.name); *tool.path == "" {
-			return fmt.Errorf("%s is missing. See Problems", tool.name)
+		if *tool.path = full(tool.name); *tool.path == "" {
+			return fmt.Errorf("%s is missing. \"ground-control status\" says how to install it", tool.name)
 		}
 	}
 	c := b.config
@@ -732,16 +732,27 @@ func find(name string) string {
 	return ""
 }
 
+// full is find without the short versions of BusyBox, which lack options that the sandbox needs.
+func full(name string) string {
+	p := find(name)
+	if to, err := filepath.EvalSymlinks(p); err == nil && filepath.Base(to) == "busybox" {
+		return ""
+	}
+	return p
+}
+
 // Problems says what is missing for a sandbox. Empty means that nothing is known to be in the way: Start still checks each time.
 func Problems(ctx context.Context) (list []Problem) {
 	release, _ := os.ReadFile("/etc/os-release")
 	install := installer(string(release))
 	missing, packages := []string{}, []string{}
-	for _, t := range [][2]string{{"bwrap", "bubblewrap"}, {"pasta", "passt"}, {"nsenter", "util-linux"}, {"ip", "iproute2"}} {
-		if find(t[0]) == "" {
+	for _, t := range [][2]string{{"bwrap", "bubblewrap"}, {"pasta", "passt"}, {"nsenter", "util-linux"}, {"ip", "iproute2"}, {"bash", "bash"}} {
+		if full(t[0]) == "" {
 			missing = append(missing, t[0])
 			if t[1] == "iproute2" && strings.Contains(install, "dnf") {
 				t[1] = "iproute"
+			} else if t[1] == "util-linux" && strings.Contains(install, "apk") {
+				t[1] = "util-linux-misc"
 			}
 			packages = append(packages, t[1])
 		}
@@ -750,6 +761,8 @@ func Problems(ctx context.Context) (list []Problem) {
 		p := Problem{What: strings.Join(missing, " and ") + " missing"}
 		if install != "" {
 			p.Fix = install + " " + strings.Join(packages, " ")
+		} else {
+			p.What += ". Most distributions have them in the packages " + strings.Join(packages, ", ")
 		}
 		list = append(list, p)
 	}
@@ -798,6 +811,10 @@ func installer(release string) string {
 			return "sudo pacman -S"
 		case "suse", "opensuse":
 			return "sudo zypper install"
+		case "alpine":
+			return "sudo apk add"
+		case "void":
+			return "sudo xbps-install"
 		}
 	}
 	return ""

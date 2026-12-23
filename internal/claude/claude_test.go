@@ -903,6 +903,9 @@ func TestNoAgentWithoutTheSandbox(t *testing.T) {
 }
 
 func TestNothingStaysBehind(t *testing.T) {
+	if _, err := exec.LookPath("ps"); err != nil {
+		t.Skip("ps isn't installed, and this test looks for processes with it")
+	}
 	both(t, func(t *testing.T, boxed bool) {
 		r := computer(t, boxed)
 		r.start()

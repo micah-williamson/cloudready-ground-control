@@ -21,7 +21,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 
 - A CloudReady account
 - Claude Code 2.1.356 or later, installed and logged in
-- On Linux: `bubblewrap` and `passt`
+- On Linux: `bubblewrap` and `passt`. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
 
 ## How it works
@@ -102,14 +102,11 @@ The folder contains the settings, the credential for CloudReady and a local log.
 
 ## Building from source
 
-Requires the Go version in [`go.mod`](go.mod).
-
 ```sh
-go build ./cmd/ground-control
-go test ./...
+CGO_ENABLED=0 go build -trimpath ./cmd/ground-control
 ```
 
-On Linux, build with `CGO_ENABLED=0`, and install `bubblewrap` and `passt` for the sandbox. On macOS, the menu bar icon requires the Xcode command line tools.
+See [Building Ground Control](docs/building.md) for macOS, Windows, tests and reproducible builds.
 
 ## License
 

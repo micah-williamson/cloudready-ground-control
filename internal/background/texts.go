@@ -33,6 +33,25 @@ TimeoutStopSec=30
 	return text + "\n[Install]\nWantedBy=default.target\n"
 }
 
+// entry is for the autostart folder of a desktop, where there is no systemd. Its Exec line is quoted twice: as an argument, and as a text of the file.
+func entry(program string, variables []variable) string {
+	quoted := func(s string) string {
+		s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(s)
+		return `"` + strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s) + `"`
+	}
+	line := "env"
+	for _, v := range variables {
+		line += " " + quoted(v.name+"="+v.value)
+	}
+	return `[Desktop Entry]
+Type=Application
+Name=CloudReady Ground Control
+Exec=` + line + " " + quoted(program) + ` run
+Terminal=false
+NoDisplay=true
+`
+}
+
 func escaped(s string) string {
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))

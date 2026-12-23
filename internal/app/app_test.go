@@ -16,6 +16,7 @@ import (
 	"github.com/micah-williamson/cloudready-ground-control/internal/control"
 	"github.com/micah-williamson/cloudready-ground-control/internal/fake"
 	"github.com/micah-williamson/cloudready-ground-control/internal/protocol"
+	"github.com/micah-williamson/cloudready-ground-control/internal/sandbox"
 	"github.com/micah-williamson/cloudready-ground-control/internal/settings"
 )
 
@@ -191,6 +192,32 @@ func TestFromInstallToUninstall(t *testing.T) {
 	has(t, r.must("status"), "Not set up")
 	if _, err := os.Stat(r.Store.Folder); err == nil {
 		t.Error("a command made the folder again")
+	}
+}
+
+func TestWhatTheSandboxLacks(t *testing.T) {
+	if noSandbox {
+		t.Skip("there is no sandbox here")
+	}
+	r := set(t)
+	r.Problems = func(context.Context) []sandbox.Problem {
+		return []sandbox.Problem{{What: "bwrap missing", Fix: "sudo apt install bubblewrap"}}
+	}
+	r.person.Answers <- ask.Yes
+	said, err := r.install()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const why = "No agent can start yet"
+	has(t, said, why, "bwrap missing", "\nsudo apt install bubblewrap\n")
+	has(t, r.must("status"), why)
+	if said := r.must("permissions", "--sandbox", "off"); strings.Contains(said, why) {
+		t.Errorf("the sandbox is off, and it says:\n%s", said)
+	}
+	has(t, r.must("permissions", "--sandbox", "on"), why)
+	r.Problems = func(context.Context) []sandbox.Problem { return nil }
+	if said := r.must("status"); strings.Contains(said, why) {
+		t.Errorf("nothing is missing, and it says:\n%s", said)
 	}
 }
 

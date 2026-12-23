@@ -20,8 +20,8 @@ type Service interface {
 // ErrOnlyNow says that Ground Control was started, and that nothing starts it at the next login.
 var ErrOnlyNow = errors.New("it won't start by itself at the next login")
 
-// AtLogin uses what the system has for that: a user service of systemd, a LaunchAgent, or a scheduled task. Where it can't, Ground Control is only
-// started now.
+// AtLogin uses what the system has for that: a user service of systemd or the autostart of the desktop, a LaunchAgent, or a scheduled task. Where it
+// can't, Ground Control is only started now.
 type AtLogin struct{}
 
 func (AtLogin) Install(program string) error {
