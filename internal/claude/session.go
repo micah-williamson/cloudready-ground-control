@@ -444,6 +444,8 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				} else if m.IsError {
 					s.need(protocol.TurnFailed, time.Time{})
 				}
+				later = time.Time{} // whatever ended this turn, it wasn't the limit
+				s.fine(protocol.UsageLimit)
 				if tries < len(wait) {
 					next.Reset(wait[tries])
 					continue

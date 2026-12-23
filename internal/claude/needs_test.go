@@ -196,6 +196,17 @@ func TestAUsageLimitIsTriedAgain(t *testing.T) {
 	fake.Never(t, "it is tried while it works", func() bool { return r.told("Call listen again.") > was+1 })
 }
 
+func TestAnotherErrorAfterAUsageLimit(t *testing.T) {
+	r := needing(t)
+	r.saysText(map[string]any{"error": "rate_limit"})
+	r.ended(map[string]any{"is_error": true, "api_error": "usage_limit_reached"})
+	r.wantNeeds("+usage-limit")
+	r.saysText(map[string]any{"error": "server_error"})
+	r.ended(map[string]any{"is_error": true})
+	r.wantNeeds("+usage-limit +turn-failed -usage-limit")
+	r.eventually("it is tried soon", func() bool { return r.told("Call listen again.") == 1 })
+}
+
 func TestAFailedTurn(t *testing.T) {
 	r := needing(t)
 	r.saysText(map[string]any{"error": "server_error"})
