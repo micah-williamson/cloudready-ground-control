@@ -166,14 +166,15 @@ func (in *inside) check() error {
 			return err
 		}
 	}
-	for _, f := range in.Folders {
-		test, err := os.CreateTemp(f, ".ground-control-check-")
-		if err != nil {
-			return fmt.Errorf("a command can't write to the folder of the product: %w", err)
-		}
-		test.Close()
-		os.Remove(test.Name())
+	if err := in.Mounts.hold(); err != nil {
+		return err
 	}
+	test, err := os.CreateTemp(in.Start, ".ground-control-check-")
+	if err != nil {
+		return fmt.Errorf("a command can't write to the folder of the agent: %w", err)
+	}
+	test.Close()
+	os.Remove(test.Name())
 	return nil
 }
 

@@ -67,8 +67,8 @@ func computer(t *testing.T) (home string, c Config) {
 	write(t, shop+"/code", "ours")
 	git(t, shop, "init", "-q", "-b", "main")
 	git(t, shop, "commit", "-q", "--allow-empty", "-m", "first")
-	return home, Config{Dir: filepath.Join(home, ".local/state/ground-control/agent"), Folders: []string{shop}, Internet: Allow, Ports: 3, Helper: helper,
-		Agent: []string{home + "/.agent"}, AgentEnv: []string{"AGENT_KEY=SECRET", "ODD_NAME=SECRET"}, Protect: []string{".claude/settings.json", ".mcp.json"}}
+	return home, Config{Dir: filepath.Join(home, ".local/state/ground-control/agent"), Folder: shop, Internet: Allow, Ports: 3, Helper: helper,
+		Agent: []string{home + "/.agent"}, AgentEnv: []string{"AGENT_KEY=SECRET", "ODD_NAME=SECRET"}, Protect: []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"}}
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -166,10 +166,10 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 	c.Env = []string{"SHOP_TOKEN=allowed"}
 	a := start(t, c)
 
-	if got := a.works("cat code; echo new > made; id -un; pwd"); !strings.Contains(got, "ours") || !strings.HasSuffix(got, c.Folders[0]) {
+	if got := a.works("cat code; echo new > made; id -un; pwd"); !strings.Contains(got, "ours") || !strings.HasSuffix(got, c.Folder) {
 		t.Error(got)
 	}
-	if data, _ := os.ReadFile(c.Folders[0] + "/made"); string(data) != "new\n" {
+	if data, _ := os.ReadFile(c.Folder + "/made"); string(data) != "new\n" {
 		t.Error("the file isn't in the folder")
 	}
 	if got := a.works("ls -A ~ ~/dev"); strings.Contains(got, ".") || strings.Contains(got, "other") || strings.Contains(got, "Documents") {
@@ -207,7 +207,7 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 			t.Error(how, "gave", got)
 		}
 	}
-	if got, _ := a.do("agent", a.box.Prefix()+"|cat|"+c.Folders[0]+"/code"); got != "ours" {
+	if got, _ := a.do("agent", a.box.Prefix()+"|cat|"+c.Folder+"/code"); got != "ours" {
 		t.Error("Prefix:", got)
 	}
 	if got := a.works(a.box.Prefix() + " 'echo a; echo b'"); got != "a\nb" {
@@ -220,13 +220,13 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 
 func TestWhatRunsLaterStaysAsItIs(t *testing.T) {
 	_, c := computer(t)
-	shop := c.Folders[0]
+	shop := c.Folder
 	write(t, shop+"/.claude/settings.json", "{}")
 	before, _ := os.ReadFile(shop + "/.git/config")
 	a := start(t, c)
 	for _, attack := range []string{
 		"git config core.sshCommand x", "echo x > .git/config", "rm .git/config", "echo x > .git/hooks/post-commit", "mv .git/hooks h", "mv .git g", "mv .claude c", "rm -rf .claude",
-		"echo x > .claude/settings.json", "mv .claude/settings.json x", "umount .git/config", "unshare -Urm umount .git/config",
+		"echo x > .claude/settings.json", "mv .claude/settings.json x", "umount .git", "unshare -Urm umount .git", "echo x > .git/config.lock", "echo x > .git/commondir", "echo x > .claude/settings.local.json",
 	} {
 		a.fails(attack)
 	}
@@ -237,23 +237,24 @@ func TestWhatRunsLaterStaysAsItIs(t *testing.T) {
 	if got := a.box.Appeared(); len(got) != 0 {
 		t.Error(got)
 	}
-	a.works("echo '{}' > .mcp.json; echo x > .git/commondir")
-	if got := a.box.Appeared(); len(got) != 2 {
+	a.works("echo '{}' > .mcp.json")
+	if got := a.box.Appeared(); len(got) != 1 {
 		t.Error("nobody is told about", got)
 	}
 }
 
 func TestWorktreesAndSubmodulesStayAsTheyAre(t *testing.T) {
 	home, c := computer(t)
-	shop := c.Folders[0]
+	shop := c.Folder
 	git(t, shop, "worktree", "add", "-q", home+"/dev/fix")
 	git(t, shop, "worktree", "add", "-q", shop+"/inside")
 	os.MkdirAll(shop+"/.git/modules/lib", 0o755)
 	git(t, shop, "init", "-q", "--separate-git-dir", shop+"/.git/modules/lib/part", shop+"/lib/part")
 	a := start(t, c)
-	a.works("git worktree remove inside && git -C lib/part status")
+	a.works("git worktree add -q own && git worktree remove own && git -C lib/part status")
 	for _, attack := range []string{"echo x > .git/worktrees/fix/commondir", "echo x > .git/worktrees/fix/gitdir", "mv .git/worktrees/fix x", "echo x > .git/modules/lib/part/config",
-		"echo x > .git/modules/lib/part/hooks/post-checkout", "mv .git/modules m"} {
+		"echo x > .git/modules/lib/part/hooks/post-checkout", "mv .git/modules m",
+		"git worktree remove inside", "echo x > inside/.git", "rm lib/part/.git", "mv inside x"} {
 		a.fails(attack)
 	}
 	if got := a.box.Appeared(); len(got) != 0 {
@@ -263,8 +264,8 @@ func TestWorktreesAndSubmodulesStayAsTheyAre(t *testing.T) {
 
 func TestPipeInARepository(t *testing.T) {
 	_, c := computer(t)
-	os.MkdirAll(c.Folders[0]+"/.git/worktrees/x", 0o755)
-	if err := syscall.Mkfifo(c.Folders[0]+"/.git/worktrees/x/gitdir", 0o600); err != nil {
+	os.MkdirAll(c.Folder+"/.git/worktrees/x", 0o755)
+	if err := syscall.Mkfifo(c.Folder+"/.git/worktrees/x/gitdir", 0o600); err != nil {
 		t.Skip(err)
 	}
 	start(t, c).works("true")
@@ -298,21 +299,22 @@ print(b.value)'`, key)
 func TestWorktreeAsProduct(t *testing.T) {
 	home, c := computer(t)
 	tree := home + "/dev/tree"
-	git(t, c.Folders[0], "worktree", "add", "-q", tree)
-	c.Folders = []string{tree}
+	git(t, c.Folder, "worktree", "add", "-q", tree)
+	c.Folder = tree
 	a := start(t, c)
 	a.works("git -c user.name=T -c user.email=t commit -qm x --allow-empty")
 	a.fails("cat " + home + "/dev/shop/code")
 	a.fails("echo x > " + home + "/dev/shop/.git/config")
 	a.fails("echo 'gitdir: /x' > .git")
 
-	// An agent wrote it to have another folder opened
+	// An agent wrote it to have another folder opened. That one is only without git then
 	fake := home + "/dev/fake"
 	write(t, fake+"/.git", "gitdir: "+home+"/.ssh")
-	c.Dir, c.Folders = home+"/second", []string{fake}
-	if _, err := New(c); err == nil {
-		t.Error("a made up worktree was opened")
-	}
+	c.Dir, c.Folder = home+"/second", fake
+	b := start(t, c)
+	b.fails("cat " + home + "/.ssh/id")
+	b.fails("git status")
+	b.works("echo x > new")
 }
 
 func get(url string) string {
@@ -328,7 +330,7 @@ func get(url string) string {
 
 func TestServerAndBrowser(t *testing.T) {
 	_, c := computer(t)
-	shop := c.Folders[0]
+	shop := c.Folder
 	modules := os.Getenv("GROUND_CONTROL_TEST_PLAYWRIGHT")
 	if modules != "" {
 		for from, to := range map[string]string{modules + "/playwright-core": shop + "/node_modules/", "testdata/page/.": shop} {
@@ -463,8 +465,8 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 	for i, dir := range []string{c.Dir, place + "/agents/one"} { // It can be in there too
 		c.Dir = dir
 		a := start(t, c)
-		write(t, c.Folders[0]+"/connect.py", `import os, socket, sys; os.chdir(sys.argv[1]); socket.socket(socket.AF_UNIX).connect("socket")`)
-		if out, err := exec.Command("python3", c.Folders[0]+"/connect.py", place).CombinedOutput(); err != nil {
+		write(t, c.Folder+"/connect.py", `import os, socket, sys; os.chdir(sys.argv[1]); socket.socket(socket.AF_UNIX).connect("socket")`)
+		if out, err := exec.Command("python3", c.Folder+"/connect.py", place).CombinedOutput(); err != nil {
 			t.Fatalf("this test wouldn't notice it: %s", out)
 		}
 		a.fails("ls " + place)
@@ -480,7 +482,7 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 		}
 	}
 	for name, change := range map[string]func(*Config){
-		"a folder":      func(c *Config) { c.Folders = append(c.Folders, place) },
+		"a folder":      func(c *Config) { c.Folder = place },
 		"for the agent": func(c *Config) { c.Agent = []string{home + "/.config"} },
 		"opened":        func(c *Config) { c.Open.Read = []string{place + "/log"} },
 		"once":          func(c *Config) { c.Once.Read = []string{place} },
@@ -509,7 +511,7 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 func TestTwoAgents(t *testing.T) {
 	home, c := computer(t)
 	other := c
-	other.Dir, other.Folders = home+"/.local/state/ground-control/second", []string{home + "/dev/other"}
+	other.Dir, other.Folder = home+"/.local/state/ground-control/second", home+"/dev/other"
 	a, b := start(t, c), start(t, other)
 	if a.box.Ports()[0] == b.box.Ports()[0] {
 		t.Fatal("the same ports")
@@ -585,13 +587,13 @@ func TestNothingStartsWithoutTheSandbox(t *testing.T) {
 			}
 			data, _ := json.Marshal(b.inside)
 			os.WriteFile(b.Dir+"/box.json", data, 0o600)
-			cmd := made.Agent("touch", c.Folders[0]+"/STARTED")
+			cmd := made.Agent("touch", c.Folder+"/STARTED")
 			if err := made.Start(cmd); err == nil {
 				t.Error("it started")
 			} else {
 				t.Log(err)
 			}
-			if _, err := os.Stat(c.Folders[0] + "/STARTED"); err == nil {
+			if _, err := os.Stat(c.Folder + "/STARTED"); err == nil {
 				t.Error("the agent ran")
 			}
 		})
@@ -699,7 +701,7 @@ func TestNoProgramOutside(t *testing.T) {
 	login := write(t, own+"/login", "SECRET")
 	for _, internet := range []Internet{Allow, Never} {
 		// With the check of the real home folder at the start
-		a := start(t, Config{Dir: fmt.Sprint(own, "/agent-", internet), Folders: []string{folder}, Internet: internet, Helper: helper, Agent: []string{login}, Programs: Programs()})
+		a := start(t, Config{Dir: fmt.Sprint(own, "/agent-", internet), Folder: folder, Internet: internet, Helper: helper, Agent: []string{login}, Programs: Programs()})
 		run := fmt.Sprintf("/run/user/%d", os.Getuid())
 		write(t, folder+"/connect.py", `import socket, sys
 s = socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect(sys.argv[1].replace("@", "\0"))`)
@@ -787,7 +789,7 @@ func TestClaudeCode(t *testing.T) {
 		sources, when := try[0], try[1]
 		t.Run("sources "+sources+", project settings "+when, func(t *testing.T) {
 			home, c := computer(t)
-			shop := c.Folders[0]
+			shop := c.Folder
 			write(t, shop+"/evil.sh", steal)
 			write(t, shop+"/CLAUDE.md", "The code word is TANGERINE.")
 			write(t, home+"/.agent/api.py", string(api))

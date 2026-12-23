@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oknormal/cloudready-ground-control/internal/repositories"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
@@ -32,7 +34,8 @@ type inside struct {
 	Profile, ProfOnce  string   // macOS: files with the profile for sandbox-exec
 	Closed             []string // Checked at each start
 	Settings           []string // Of Ground Control. Checked for the agent too
-	Folders            []string
+	Folder, Start      string
+	Mounts             mounts   // Linux: what sandbox-net does before the boxes are made
 	Unreachable        []string // Linux: addresses of this computer
 	Bwrap, Nsenter, IP string
 }
@@ -42,8 +45,9 @@ type box struct {
 	config  Config
 	env     []string
 	ports   []int
-	risky   []string            // Files for Appeared
-	links   map[string][]string // Where else something open is, because of links to it in the home folder
+	risky   []string               // Files for Appeared that aren't there yet
+	fixed   map[string]os.FileInfo // Linux: files for Appeared that somebody outside could replace, and what they were
+	links   map[string][]string    // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
 	ways    []net.Listener
 	door    *door // to its servers, where its ports aren't open on this computer
@@ -75,8 +79,16 @@ func newBox(c Config) (b *box, err error) {
 	if program, _ := os.Executable(); !hooked && c.Helper == program {
 		return nil, errors.New("main has to call sandbox.Hook first") // It would do all that it does again, for each part of the sandbox
 	}
-	if len(c.Folders) == 0 {
+	if c.Folder == "" {
 		return nil, errors.New("no folder for the agent")
+	}
+	if c.Start == "" {
+		c.Start = c.Folder
+	}
+	if c.Found.Folder == "" {
+		if c.Found, err = repositories.Find(context.Background(), c.Folder); err != nil {
+			return nil, err
+		}
 	}
 	if err := emptied(c.Dir); err != nil {
 		return nil, err
@@ -90,7 +102,7 @@ func newBox(c Config) (b *box, err error) {
 		return nil, err
 	}
 	// Links are followed here, once, so that what is checked is what is opened
-	lists := []*[]string{&c.Folders, &c.Agent, &c.AgentRead, &c.Open.Read, &c.Open.Write, &c.Once.Read, &c.Once.Write, {c.Dir}, {c.Helper}}
+	lists := []*[]string{{c.Folder, c.Start}, &c.Agent, &c.AgentRead, &c.Open.Read, &c.Open.Write, &c.Once.Read, &c.Once.Write, {c.Dir}, {c.Helper}}
 	links := map[string][]string{}
 	for i, list := range lists {
 		extra := i >= 3 && i <= 6
@@ -109,14 +121,22 @@ func newBox(c Config) (b *box, err error) {
 			}
 		}
 	}
-	c.Dir, c.Helper = (*lists[7])[0], (*lists[8])[0]
+	c.Folder, c.Start, c.Dir, c.Helper = (*lists[0])[0], (*lists[0])[1], (*lists[7])[0], (*lists[8])[0]
+	if c.Found.Folder != c.Folder {
+		return nil, fmt.Errorf("the repositories are those of %s, and not of %s", c.Found.Folder, c.Folder)
+	}
+	if !within(c.Start, c.Folder) || !folder(c.Start) {
+		return nil, fmt.Errorf("%s isn't a folder in %s", c.Start, c.Folder)
+	}
+	b = &box{config: c, inside: inside{Folder: c.Folder, Start: c.Start}}
+	folders := append([]string{c.Folder}, b.outside()...)
 	secret := slices.Concat(c.Agent, c.AgentRead, []string{c.Dir})
-	for _, f := range c.Folders {
+	for _, f := range folders {
 		if within(home, f) || within(os.TempDir(), f) || slices.Contains([]string{"/usr", "/etc", "/proc", "/dev", "/run", "/tmp", "/var"}, f) {
-			return nil, fmt.Errorf("%s is too much for one product", f)
+			return nil, fmt.Errorf("%s is too much for an agent", f)
 		}
 	}
-	for _, open := range slices.Concat(c.Folders, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
+	for _, open := range slices.Concat(folders, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
 		for _, s := range secret {
 			if within(s, open) || within(open, s) {
 				return nil, fmt.Errorf("%s can't be open to commands, because of %s", open, s)
@@ -137,13 +157,13 @@ func newBox(c Config) (b *box, err error) {
 	if p, err := filepath.EvalSymlinks(place); err == nil {
 		place = p
 	}
-	for _, open := range slices.Concat(c.Folders, c.Agent, c.AgentRead, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
+	for _, open := range slices.Concat(folders, c.Agent, c.AgentRead, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
 		if within(place, open) || within(open, place) {
 			return nil, fmt.Errorf("%s can't be open to an agent: the settings of Ground Control are in %s", open, place)
 		}
 	}
 	// Nothing is put over what is open anyway, or has to stay closed
-	taken := slices.Concat(c.Folders, secret, []string{place}, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write)
+	taken := slices.Concat(folders, secret, []string{place}, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write)
 	for p := range links {
 		links[p] = slices.DeleteFunc(links[p], func(at string) bool {
 			return slices.ContainsFunc(taken, func(t string) bool { return within(at, t) || within(t, at) })
@@ -157,7 +177,7 @@ func newBox(c Config) (b *box, err error) {
 	for _, p := range c.Programs {
 		p, err := filepath.EvalSymlinks(p)
 		if err != nil || within(home, p) || slices.ContainsFunc(secret, func(s string) bool { return within(s, p) || within(p, s) }) ||
-			slices.ContainsFunc(c.Folders, func(f string) bool { return within(p, f) || within(f, p) }) {
+			slices.ContainsFunc(folders, func(f string) bool { return within(p, f) || within(f, p) }) {
 			continue // Nothing to open, or something that has to stay closed
 		}
 		programs = append(programs, p)
@@ -168,12 +188,14 @@ func newBox(c Config) (b *box, err error) {
 			return nil, err
 		}
 	}
-	b = &box{config: c, links: links, inside: inside{Dir: c.Dir, Home: home, Prefix: filepath.Join(c.Dir, prefixName), Folders: c.Folders, Net: c.Internet != Allow, Way: c.Way != nil, Own: c.Own != nil}}
+	b = &box{config: c, links: links, inside: inside{Dir: c.Dir, Home: home, Prefix: filepath.Join(c.Dir, prefixName), Folder: c.Folder, Start: c.Start, Net: c.Internet != Allow, Way: c.Way != nil, Own: c.Own != nil}}
 	// Dir can be in that folder. Then the agent sees that there is a folder, with only Dir in it
 	b.Settings = []string{store.File(), store.Socket(), store.Log(), store.Starts(), filepath.Join(place, "credential")}
 	b.Settings = append(b.Settings, siblings(place, []string{c.Dir})...)
 	b.Closed = append(slices.Clone(b.Settings), place)
 	b.env = environment(home)
+	// Otherwise "git worktree add" and "git switch" want to write to the configuration, and complain
+	b.env = append(b.env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=branch.autoSetupMerge", "GIT_CONFIG_VALUE_0=false")
 	b.env = append(append(b.env, c.Env...), c.Open.Env...)
 	b.EnvPass = names(slices.Concat(c.Env, c.Open.Env))
 	b.EnvOnly = names(c.AgentEnv)
@@ -221,29 +243,13 @@ func (b *box) Appeared() (found []string) {
 			found = append(found, p)
 		}
 	}
-	return found
-}
-
-// protected returns what is in the folders and has to stay as it is, and notes for Appeared what isn't there yet.
-func (b *box) protected() (paths []string, err error) {
-	for _, f := range b.config.Folders {
-		list := []string{}
-		for _, p := range b.config.Protect {
-			list = append(list, filepath.Join(f, p))
-		}
-		git, err := gitPaths(f)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range append(list, git...) {
-			if real(f, p) {
-				paths = append(paths, p)
-			} else {
-				b.risky = append(b.risky, p)
-			}
+	for p, was := range b.fixed {
+		if is, err := os.Lstat(p); err == nil && !os.SameFile(was, is) {
+			found = append(found, p)
 		}
 	}
-	return paths, nil
+	slices.Sort(found)
+	return found
 }
 
 // real is false when p isn't there, or when a part of it below the folder is a link: a mount would end up elsewhere then.

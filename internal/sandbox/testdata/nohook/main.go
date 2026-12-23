@@ -19,7 +19,7 @@ func main() {
 	sandbox.Problems(context.Background())
 	program, _ := os.Executable()
 	for _, helper := range []string{"", program} {
-		if box, err := sandbox.New(sandbox.Config{Dir: os.Getenv("STARTS") + "-box", Folders: []string{os.Getenv("FOLDER")}, Helper: helper}); err == nil {
+		if box, err := sandbox.New(sandbox.Config{Dir: os.Getenv("STARTS") + "-box", Folder: os.Getenv("FOLDER"), Helper: helper}); err == nil {
 			box.Close()
 			fmt.Println("it got a sandbox")
 		}

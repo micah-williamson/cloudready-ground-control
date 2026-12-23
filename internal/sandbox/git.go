@@ -1,55 +1,125 @@
 package sandbox
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// gitPaths are the parts of a repository that make git run something. An agent that could write them would get out of the
-// sandbox with the next git command of the person. Nothing here is a guarantee: README.md says what is left.
-//
-// That goes for submodules too, and for worktrees outside of the folder. One inside of it can be changed anyway, and has to be possible to remove.
-func gitPaths(folder string) ([]string, error) {
-	git, err := gitDir(folder)
-	if err != nil {
-		return nil, err
-	}
-	paths := []string{filepath.Join(folder, ".git")}
-	if git == "" {
-		return paths, nil // Only to notice when one appears
-	}
-	if info, err := os.Lstat(paths[0]); err == nil && info.IsDir() {
-		paths = nil // It is written to all the time
-	}
-	hooks := filepath.Join(git, "hooks")
-	if err := os.Mkdir(hooks, 0o755); err != nil && !os.IsExist(err) {
-		return nil, err
-	}
-	// "commondir" makes git take the configuration from elsewhere. In a repository of its own it is never there
-	for _, p := range []string{"config", "hooks", "config.worktree", "commondir"} {
-		paths = append(paths, filepath.Join(git, p))
-	}
-	trees, _ := os.ReadDir(filepath.Join(git, "worktrees"))
-	for _, tree := range trees {
-		if at := line(filepath.Join(git, "worktrees", tree.Name(), "gitdir")); at != "" {
-			if !filepath.IsAbs(at) {
-				at = filepath.Join(git, "worktrees", tree.Name(), at)
-			}
-			if within(at, folder) {
-				continue
-			}
-		}
-		for _, p := range []string{"commondir", "gitdir", "config.worktree"} {
-			paths = append(paths, filepath.Join(git, "worktrees", tree.Name(), p))
-		}
-	}
-	return append(paths, modules(filepath.Join(git, "modules"))...), nil
+// spot is a folder, and the names in it that make Git or Claude Code run something later. An agent that could change those would get
+// out of the sandbox with the next git command of the person, in any of their projects. README.md says what is left.
+type spot struct {
+	base  string // the folder of a project, or a Git folder
+	dir   string // base, or in it
+	names []string
+	git   bool
 }
 
-// modules finds the parts of submodules. The name of one can have slashes in it, and one can have others in it.
-func modules(dir string) (paths []string) {
+var (
+	// "commondir" makes git take the configuration from elsewhere. In a repository of its own it is never there
+	gitNames  = []string{"config", "hooks", "config.worktree", "commondir"}
+	treeNames = []string{"commondir", "gitdir", "config.worktree"}
+)
+
+// gitFolders are those of all repositories, with those of submodules. Worktrees share the one of their repository.
+func (b *box) gitFolders() (list []string) {
+	add := func(p string) {
+		if p != "" && !slices.Contains(list, p) {
+			list = append(append(list, p), modules(filepath.Join(p, "modules"))...)
+		}
+	}
+	for _, p := range b.config.Found.Places {
+		add(p.Common)
+	}
+	for _, p := range b.config.Found.Bare {
+		add(p)
+	}
+	slices.Sort(list)
+	return slices.Compact(list)
+}
+
+// outside are the Git folders that aren't in the folder of the agent, because only a worktree is.
+func (b *box) outside() (list []string) {
+	for _, p := range b.config.Found.Places {
+		if p.Common != "" && p.Broken == nil && !within(p.Common, b.Folder) && !slices.Contains(list, p.Common) {
+			list = append(list, p.Common)
+		}
+	}
+	return list
+}
+
+// roots are the folders where Claude Code or git could be started: that of the agent, and those of all projects in it.
+func (b *box) roots() []string {
+	list := []string{b.Folder}
+	for _, p := range b.config.Found.Places {
+		if p.Path != b.Folder {
+			list = append(list, p.Path)
+		}
+	}
+	return list
+}
+
+// inRoots is what is protected in the folders of projects.
+//
+// This also goes for each worktree that is there at the start: it is the person's by then. The price is that the agent can't remove it.
+func (b *box) inRoots() (list []spot) {
+	for _, root := range b.roots() {
+		in := map[string][]string{}
+		dot := filepath.Join(root, ".git")
+		if info, err := os.Lstat(dot); err != nil && root == b.Folder || err == nil && !info.IsDir() { // A folder is written to all the time
+			in[root] = append(in[root], ".git")
+		}
+		for _, p := range b.config.Protect {
+			p = filepath.Join(root, p)
+			in[filepath.Dir(p)] = append(in[filepath.Dir(p)], filepath.Base(p))
+		}
+		for _, dir := range slices.Sorted(keys(in)) {
+			list = append(list, spot{base: root, dir: dir, names: in[dir]})
+		}
+	}
+	return list
+}
+
+func keys(m map[string][]string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// inGit is what is protected in Git folders, for systems whose rules are about full paths.
+func (b *box) inGit() (list []spot) {
+	for _, git := range b.gitFolders() {
+		os.Mkdir(filepath.Join(git, "hooks"), 0o755) // Mostly it is there. A rule for a folder is simpler than one for what could become one
+		list = append(list, spot{git, git, gitNames, true})
+		trees, _ := os.ReadDir(filepath.Join(git, "worktrees"))
+		for _, tree := range trees {
+			list = append(list, spot{git, filepath.Join(git, "worktrees", tree.Name()), treeNames, true})
+		}
+	}
+	return list
+}
+
+// protected gives full paths, and notes for Appeared what isn't there yet.
+func (b *box) protected(spots []spot) (paths []string) {
+	for _, s := range spots {
+		for _, name := range s.names {
+			if p := filepath.Join(s.dir, name); real(s.base, p) {
+				paths = append(paths, p)
+			} else {
+				b.risky = append(b.risky, p)
+			}
+		}
+	}
+	return paths
+}
+
+// modules finds the Git folders of submodules. The name of one can have slashes in it, and one can have others in it.
+func modules(dir string) (found []string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		one := filepath.Join(dir, e.Name())
@@ -57,53 +127,16 @@ func modules(dir string) (paths []string) {
 			continue
 		}
 		if info, err := os.Lstat(filepath.Join(one, "HEAD")); err != nil || !info.Mode().IsRegular() {
-			paths = append(paths, modules(one)...)
+			found = append(found, modules(one)...)
 			continue
 		}
-		for _, p := range []string{"config", "hooks", "config.worktree", "commondir"} {
-			paths = append(paths, filepath.Join(one, p))
-		}
-		paths = append(paths, modules(filepath.Join(one, "modules"))...)
+		found = append(append(found, one), modules(filepath.Join(one, "modules"))...)
 	}
-	return paths
+	return found
 }
 
-// gitDir is the folder with the repository of a folder, or "" without one. For a worktree it is that of the main folder, elsewhere.
-func gitDir(folder string) (string, error) {
-	dot := filepath.Join(folder, ".git")
-	info, err := os.Lstat(dot)
-	switch {
-	case os.IsNotExist(err):
-		return "", nil
-	case err != nil:
-		return "", err
-	case info.IsDir():
-		return dot, nil
-	case !info.Mode().IsRegular():
-		return "", fmt.Errorf("%s is a link. Agents don't work in such folders", dot)
-	}
-
-	from := func(base, p string) string {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(base, p)
-		}
-		p, _ = filepath.EvalSymlinks(p)
-		return p
-	}
-	// An agent could have written this file to have another folder opened. So the repository has to know this worktree too
-	own := from(folder, strings.TrimPrefix(line(dot), "gitdir: "))
-	if own == "" || from(own, line(filepath.Join(own, "gitdir"))) != dot || filepath.Base(filepath.Dir(own)) != "worktrees" {
-		return "", fmt.Errorf("%s doesn't lead to a repository that knows this folder", dot)
-	}
-	return filepath.Dir(filepath.Dir(own)), nil
-}
-
-// line is what a file of one line says, or nothing.
-func line(p string) string {
-	// Looked at first, because opening a pipe would wait for ever
-	if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	data, _ := os.ReadFile(p)
-	return strings.TrimSpace(string(data))
+// slashed is a path in a folder, as Linux and Git write it.
+func slashed(folder, p string) string {
+	rel, _ := filepath.Rel(folder, p)
+	return strings.TrimPrefix(filepath.ToSlash(rel), "./")
 }
