@@ -49,7 +49,7 @@ The computer sends its messages one after another, in the order in which things 
 | Anything else, or no answer | A message | Sends the same again after a pause, for as long as the connection is there |
 | Anything else, or no answer | `hello` | [Tries again](#losing-the-connection) |
 
-When someone presses "Disconnect" in CloudReady, the server closes the connection. The computer tries to connect again about a second later, gets 401, and stops its agents. There is no message for it. A computer that is offline then hears it when it is back, and until then its agents have only lost their chats.
+When someone presses "Disconnect" in CloudReady, the server closes the connection. The computer tries to connect again about a second later, gets 401, and stops its agents. When the connection was lost before in the last minute, that try can come [later](#losing-the-connection). There is no message for it. A computer that is offline then hears it when it is back, and until then its agents have only lost their chats.
 
 **One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as the folder or a permission, Ground Control connects anew with another `hello`. Its agents don't notice.
 
