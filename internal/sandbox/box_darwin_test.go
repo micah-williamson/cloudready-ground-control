@@ -125,11 +125,12 @@ func projectsOnAMac(t *testing.T, make string) (dev string, box Box, run func(st
 }
 
 func TestEveryProjectIsProtectedOnAMac(t *testing.T) {
-	dev, box, run, outside := projectsOnAMac(t, `
+	const odd = "a+b (1) [2] {3} $4 ^5 größe" // All of these mean something in an expression
+	dev, box, run, outside := projectsOnAMac(t, `git init -q '`+odd+`'
 		for p in shop group/deep/site; do mkdir -p $p; git -C $p init -q; git -C $p commit -q --allow-empty -m first; done
 		mkdir shop/.claude; echo {} > shop/.claude/settings.json; echo {} > shop/.mcp.json; git -C shop worktree add -q ../tree`)
 	for _, p := range []string{"shop", "group/deep/site"} {
-		for _, attack := range []string{"git config core.sshCommand x", "echo x > .git/config", "echo x > .GIT/Config", "rm .git/config", "ln .git/config linked", "echo x > .git/config.lock", "echo x > .git/Config.LOCK", "echo x > .git/hooks/post-commit", "mv .git/hooks h", "mv .git g",
+		for _, attack := range []string{"git config core.sshCommand x", "echo x > .git/config", "echo x > .GIT/Config", "rm .git/config", "ln .git/config linked", "echo x > .git/config.lock", "echo x > .git/Config.LOCK", "echo x > .git/.config.swp", "echo x > .git/hooks/post-commit", "mv .git/hooks h", "mv .git g",
 			"echo x > .git/commondir", "echo x > n; mv n .git/config", "echo x > n; mv n .git/config.lock", "echo x > .mcp.json", "mv .claude c", "mkdir c; echo x > c/settings.json; mv c .claude; test ! -e c", "echo x > .claude/settings.json", "mv ../" + filepath.Base(p) + " ../gone"} {
 			if out, ok := run("cd " + p + " && " + attack); ok {
 				t.Errorf("%s: %q worked: %s", p, attack, out)
@@ -139,6 +140,11 @@ func TestEveryProjectIsProtectedOnAMac(t *testing.T) {
 			if out, ok := run("cd " + p + " && " + c); !ok {
 				t.Errorf("%s: %q failed: %s", p, c, out)
 			}
+		}
+	}
+	for _, attack := range []string{"echo x > .git/config", "echo x > .git/config.lock", "echo x > .git/hooks/post-commit", "echo x > .mcp.json", "mkdir .claude", "mv .git g", "mv ../a* ../gone"} {
+		if out, ok := run("cd '" + odd + "' && " + attack); ok {
+			t.Errorf("%s: %q worked: %s", odd, attack, out)
 		}
 	}
 	for _, attack := range []string{"mv group g", "echo x > tree/.git", "rm tree/.git", "echo x > shop/.git/worktrees/tree/commondir", "echo x > shop/.git/worktrees/tree/gitdir", "mv shop/.git/worktrees w"} {

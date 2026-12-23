@@ -3,7 +3,7 @@ package sandbox
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -122,36 +122,82 @@ type seatbelt struct {
 }
 
 // keep closes names in folders, for writing. It doesn't matter whether something is there already. With `exact` unset, a name also closes
-// those that begin with it: git writes to "config.lock" and renames that to "config", and other programs do the same with names of
-// their own. Who had such a file open would still have it open after that, as the real one.
+// those that begin with it, also after a dot: git writes to "config.lock" and renames that to "config", and other programs do the same with
+// names of their own. Who had such a file open would still have it open after that, as the real one.
 type keep struct {
 	names string // With "|" between them
 	exact bool
 	dirs  []string
 }
 
-// With more in it, one expression could be too much for the system.
-const longest = 1500
+// What the system does with expressions was found out by trying, because nothing describes it:
+//   - A string can have 1023 bytes. With a longer one it doesn't take the profile.
+//   - "^(/a/b)/\.?(x)[^/]*(/|$)" doesn't match /a/b/x. So there is no "?" and no "*" here, and a dot is "[.]". The check at the start tries each of them.
+//   - It makes one automaton of expressions that come one after the other. That takes long with many, and it can only have 64 KB. With a second
+//     condition for each, they stay apart. See apart.
+const longest = 600
 
-func (k keep) expressions() (list []string) {
+func (k keep) expressions() []string {
 	names := []string{}
-	for _, name := range strings.Split(k.names, "|") {
-		names = append(names, anyCase(name))
-	}
-	end := "/(" + strings.Join(names, "|") + ")(/|$)"
-	if !k.exact {
-		end = "/\\.?(" + strings.Join(names, "|") + ")[^/]*(/|$)"
-	}
-	some, size := []string{}, 0
-	for i, dir := range k.dirs {
-		dir = regexp.QuoteMeta(dir)
-		some, size = append(some, dir), size+len(dir)
-		if size > longest || i == len(k.dirs)-1 {
-			list = append(list, "^("+strings.Join(some, "|")+")"+end)
-			some, size = nil, 0
+	all := strings.Split(k.names, "|")
+	for _, name := range all {
+		if k.exact || !slices.ContainsFunc(all, func(n string) bool { return n != name && strings.HasPrefix(name, n) }) {
+			names = append(names, anyCase(name))
 		}
 	}
+	one := strings.Join(names, "|")
+	if k.exact {
+		return under(k.dirs, "/("+one+")(/|$)")
+	}
+	return under(k.dirs, "/([.]("+one+")|"+one+")")
+}
+
+// under gives expressions for what comes after any of these folders.
+func under(dirs []string, end string) (list []string) {
+	dirs = slices.Compact(slices.Sorted(slices.Values(dirs)))
+	for len(dirs) > 0 {
+		n, last := 1, together(dirs[:1], end)
+		for ; n < len(dirs); n++ {
+			next := together(dirs[:n+1], end)
+			if len(quote(next)) > longest {
+				break
+			}
+			last = next
+		}
+		list, dirs = append(list, last), dirs[n:]
+	}
 	return list
+}
+
+// together has what the folders have in common only once.
+func together(dirs []string, end string) string {
+	common := dirs[0]
+	for _, dir := range dirs {
+		for !strings.HasPrefix(dir, common) || dir == common {
+			common = common[:strings.LastIndex(strings.TrimSuffix(common, "/"), "/")+1]
+		}
+	}
+	names := []string{}
+	for _, dir := range dirs {
+		names = append(names, asItIs(strings.TrimPrefix(dir, common)))
+	}
+	return "^" + asItIs(common) + "(" + strings.Join(names, "|") + ")" + end
+}
+
+// asItIs matches a text as it is.
+func asItIs(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		switch {
+		case strings.ContainsRune(".+*?()|{}$", r):
+			b.WriteString("[" + string(r) + "]")
+		case strings.ContainsRune(`[]\^`, r):
+			b.WriteString(`\` + string(r))
+		default:
+			b.WriteString(string(r))
+		}
+	}
+	return b.String()
 }
 
 // anyCase matches a name. The disks of a Mac take .MCP.json for .mcp.json, and for a file that isn't there yet the
@@ -162,7 +208,7 @@ func anyCase(name string) string {
 		if low, up := unicode.ToLower(r), unicode.ToUpper(r); low != up {
 			b.WriteString("[" + string(low) + string(up) + "]")
 		} else {
-			b.WriteString(regexp.QuoteMeta(string(r)))
+			b.WriteString(asItIs(string(r)))
 		}
 	}
 	return b.String()
@@ -188,9 +234,15 @@ func (s seatbelt) String() string {
 	b.WriteString("\n; Files\n")
 	rule("allow file-read* file-test-existence", "subpath", append(append([]string{}, s.read...), s.write...))
 	rule("allow file-write*", "subpath", s.write)
-	rule("deny file-write-unlink", "literal", s.frozen)
+	// The second condition is always true. It is there to keep the expressions apart
+	apart := func(what string, expressions []string) {
+		for _, e := range expressions {
+			fmt.Fprintf(&b, "(deny %s (require-all (regex %s) (require-not (literal \"/\"))))\n", what, quote(e))
+		}
+	}
+	apart("file-write-unlink", under(s.frozen, "$"))
 	for _, k := range s.keeps {
-		rule("deny file-write*", "regex", k.expressions())
+		apart("file-write*", k.expressions())
 	}
 
 	b.WriteString("\n; Network. For the system, 0.0.0.0 is localhost too, and it takes no other address here: such a server is open to the local network\n")
