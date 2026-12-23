@@ -12,6 +12,18 @@ import (
 	"time"
 )
 
+// installed says whether something starts Ground Control at the next login.
+func installed() bool {
+	for _, of := range []func() (string, error){unitFile, entryFile} {
+		if file, err := of(); err == nil {
+			if _, err := os.Lstat(file); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func TestEntry(t *testing.T) {
 	got := entry(`/home/sam/my $tools/100%/ground-control`, []variable{{"PATH", "/usr/bin:/home/sam/`a` \"b\"\\c\nExec=/bad"}})
 	want := "\nExec=env \"PATH=/usr/bin:/home/sam/\\\\`a\\\\` \\\\\"b\\\\\"\\\\\\\\c\\nExec=/bad\" \"/home/sam/my \\\\$tools/100%%/ground-control\" run\n"

@@ -92,7 +92,8 @@ func agent(label, program string, variables []variable) string {
 }
 
 // task is a scheduled task, for the person with this id. conhost starts the program without a window. Priority 5 is the usual one: a task gets a
-// lower one otherwise, and so would its agents.
+// lower one otherwise, and so would its agents. Windows counts a task as running until its conhost has ended, also a moment after "stop", and would
+// ignore a new start then. So the one before is stopped instead. That ends conhost, and not the program.
 func task(person, conhost, program string) string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -113,7 +114,7 @@ func task(person, conhost, program string) string {
     </Principal>
   </Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>StopExisting</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
