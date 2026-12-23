@@ -25,6 +25,8 @@ type start struct {
 	At time.Time `json:"at"`
 	// Told says that CloudReady heard how it ended.
 	Told bool `json:"told"`
+	// Ended is what became of the agent in a terminal that this one took over from, once that is over.
+	Ended protocol.How `json:"ended,omitzero"`
 }
 
 // memory has the starts, the oldest first.
@@ -80,6 +82,16 @@ func (m *memory) set(state protocol.AgentState) error {
 		m.all = m.all[:len(m.all)-1]
 	}
 	return err
+}
+
+// ended remembers what became of the agent that this one took over from.
+func (m *memory) ended(id string, how protocol.How) error {
+	known := m.find(id)
+	if known == nil {
+		return nil
+	}
+	known.Ended = how
+	return m.save()
 }
 
 // told remembers that CloudReady heard about these.

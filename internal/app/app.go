@@ -56,6 +56,8 @@ type App struct {
 	PageProblems func() []sandbox.Problem
 	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
 	Repositories func(ctx context.Context, folder string) ([]string, error)
+	// Terminals gives what finds agents in terminals that are connected to a CloudReady. Without it, none are found, and none can be ended.
+	Terminals func(server string) control.Terminals
 }
 
 // Icon is the one in the taskbar.
@@ -618,11 +620,11 @@ func (a App) approve(ctx context.Context, arguments []string) error {
 			continue
 		}
 		waiting++
-		text := fmt.Sprintf("%s, in %s", one.Product, one.Folder)
+		question := control.StartQuestion(one.Product, one.Folder, one.Takes)
 		if one.Name != "" {
-			text += fmt.Sprintf("\nThe chat is called %q.", one.Name)
+			question.Text += fmt.Sprintf("\nThe chat is called %q.", one.Name)
 		}
-		answer, err := a.Terminal.Ask(ctx, ask.Question{Title: "Start an agent for a new chat?", Text: text, Yes: "Start", No: "Not now"})
+		answer, err := a.Terminal.Ask(ctx, question)
 		if errors.Is(err, ask.ErrNobody) {
 			return errors.New("only a person can answer this. Run it yourself in a terminal")
 		}
@@ -804,7 +806,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	defer unlock()
 	c, err := control.New(control.Config{
 		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox(), Store: a.Store, Journal: a.journal(), Runner: a.Runner,
-		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories,
+		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories, Terminals: a.Terminals,
 	})
 	if err != nil {
 		return err

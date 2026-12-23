@@ -19,6 +19,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/link"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/terminals"
 )
 
 // Config is what a Control works with.
@@ -39,6 +40,8 @@ type Config struct {
 	Programs []string
 	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
 	Repositories func(ctx context.Context, folder string) ([]string, error)
+	// Terminals gives what finds agents in terminals that are connected to this server. Without it, none are found, and none can be ended.
+	Terminals func(server string) Terminals
 }
 
 // Control is Ground Control while it runs.
@@ -54,19 +57,23 @@ type Control struct {
 	projects *projects
 	choosing bool     // the folder is being asked for
 	live     []*agent // in the order in which they came
-	link     *link.Link
-	linked   string             // the credential of the link
-	unlink   context.CancelFunc // ends it
-	again    chan struct{}      // not nil while someone logs in: "Log in" was pressed once more
-	notice   string
-	status   link.Status
-	refused  [Refused]refusal
-	ending   bool
-	back     chan struct{} // closes when the connection is back
-	changed  chan struct{} // closes when anything changes that people see
-	working  sync.WaitGroup
-	life     context.Context // ends when Ground Control should
-	over     context.CancelFunc
+	// The agents in terminals: what finds them, those that it found last, and the hashes that CloudReady was told.
+	finder  Terminals
+	found   []terminals.Terminal
+	named   []string
+	link    *link.Link
+	linked  string             // the credential of the link
+	unlink  context.CancelFunc // ends it
+	again   chan struct{}      // not nil while someone logs in: "Log in" was pressed once more
+	notice  string
+	status  link.Status
+	refused [Refused]refusal
+	ending  bool
+	back    chan struct{} // closes when the connection is back
+	changed chan struct{} // closes when anything changes that people see
+	working sync.WaitGroup
+	life    context.Context // ends when Ground Control should
+	over    context.CancelFunc
 }
 
 // soon is how long a key has to last for an agent that starts now. With less, it gets a new one.
@@ -138,9 +145,11 @@ func (c *Control) stay(ctx context.Context) {
 		if credential == "" {
 			c.Changed(link.Status{State: link.LoggedOut})
 		} else {
-			client := link.NewClient(c.now().Server, credential, c.config.Version)
+			server := c.now().Server
+			client := link.NewClient(server, credential, c.config.Version)
 			line := link.New(client, c, c.out, c.config.Times)
 			here, unlink := context.WithCancel(ctx)
+			searched := c.search(here, server)
 			before = credential
 			c.mu.Lock()
 			if len(c.reload) > 0 { // it can be another credential by now
@@ -150,6 +159,7 @@ func (c *Control) stay(ctx context.Context) {
 			c.mu.Unlock()
 			err := line.Run(here)
 			unlink()
+			<-searched
 			c.mu.Lock()
 			c.link = nil
 			c.mu.Unlock()
@@ -289,6 +299,8 @@ type Agent struct {
 	Permissions protocol.Permissions `json:"permissions"`
 	// Earlier says that it started with other settings than those of now, and keeps them.
 	Earlier bool `json:"earlier"`
+	// Takes says that it takes over from an agent in a terminal.
+	Takes bool `json:"takes"`
 }
 
 func (c *Control) Look() State {
@@ -307,7 +319,7 @@ func (c *Control) Look() State {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.project), State: a.state, Since: a.since,
 			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
-			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings),
+			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings), Takes: a.takes != nil,
 		})
 	}
 	return s
@@ -443,6 +455,8 @@ func (c *Control) Hello() protocol.Hello {
 			open = append(open, protocol.NewKey{Start: a.start})
 		}
 	}
+	c.named = hashes(c.movable())
+	h.Terminals = c.named
 	untold := c.starts.untold()
 	h.Agents = append(h.Agents, untold[max(0, len(untold)-(mostAgents-len(h.Agents))):]...)
 	c.out.Restart(open...)
@@ -490,6 +504,8 @@ func (c *Control) Received(m protocol.FromServer) {
 		c.begin(m)
 	case protocol.Stop:
 		c.end(m.Start)
+	case protocol.End:
+		c.endTerminal(m.Start)
 	case protocol.Answer:
 		c.answer(m)
 	case protocol.Key:
@@ -521,7 +537,9 @@ type agent struct {
 	decided           chan bool
 	again             chan struct{} // the question should come up once more
 	working           bool
-	page              func() error // shows its page, when it has one
+	page              func() error        // shows its page, when it has one
+	takes             *terminals.Terminal // the agent in a terminal that it takes over from
+	closing           bool                // that one is being ended
 	ctx               context.Context
 	stop              context.CancelFunc
 	gone              chan struct{}
@@ -597,9 +615,20 @@ func (c *Control) begin(m protocol.Start) {
 		c.out.Put(protocol.Agent(state))
 	}
 	folder, failure := c.suits()
+	project, takes := folder, (*terminals.Terminal)(nil)
+	if failure == nil && m.Takes != "" {
+		for _, t := range c.movable() {
+			if t.Hash == m.Takes {
+				project, takes = t.Folder, &t
+			}
+		}
+	}
 	switch {
 	case failure != nil:
 		refuse(failure.Reason, failure.Err.Error())
+		return
+	case m.Takes != "" && takes == nil:
+		refuse(protocol.Other, "the agent in a terminal that it should take over from isn't here, or not in the folder")
 		return
 	case slices.ContainsFunc(c.live, func(a *agent) bool { return a.chat == m.Chat }):
 		refuse(protocol.Other, "it has one already")
@@ -609,7 +638,7 @@ func (c *Control) begin(m protocol.Start) {
 		return
 	}
 	a := &agent{
-		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folder: folder, project: folder, settings: c.settings,
+		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folder: folder, project: project, takes: takes, settings: c.settings,
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
 		places: make(chan struct{}, protocol.MaxAsks),
 	}
@@ -706,11 +735,7 @@ func (c *Control) approved(a *agent) error {
 		return nil
 	}
 	c.log("Waiting to be approved on this computer: %s", a.about())
-	question := ask.Question{
-		Title: "Start an agent for a new chat?",
-		Text:  fmt.Sprintf("%s, in %s", a.product.Name, settings.Show(a.folder)),
-		Yes:   "Start", No: "Not now",
-	}
+	question := StartQuestion(a.product.Name, settings.Show(a.project), a.takes != nil)
 	asking, answered := context.WithCancel(a.ctx)
 	defer answered() // takes the question away when it was answered in another place
 	go c.question(asking, a, question)
@@ -729,12 +754,26 @@ func (c *Control) approved(a *agent) error {
 	if failure != nil {
 		return failure
 	}
-	a.folder, a.project, a.settings = folder, folder, c.settings
+	if a.takes == nil {
+		a.project = folder
+	}
+	a.folder, a.settings = folder, c.settings
 	a.state, a.since = protocol.Starting, time.Now()
 	c.saved(c.starts.set(protocol.AgentState{Start: a.start, State: a.state}))
 	c.out.Put(protocol.Agent{Start: a.start, State: a.state})
 	c.tell()
 	return nil
+}
+
+// StartQuestion is what the person is asked before an agent starts, when new chats are set to Ask. `takes` is for one that takes over from an agent in a
+// terminal.
+func StartQuestion(product, folder string, takes bool) ask.Question {
+	q := ask.Question{Title: "Start an agent for a new chat?", Text: fmt.Sprintf("%s, in %s", product, folder), Yes: "Start", No: "Not now"}
+	if takes {
+		q.Title, q.Yes = "Take over the agent in a terminal?", "Take over"
+		q.Text += "\nThe one in the terminal ends when the new one is ready."
+	}
+	return q
 }
 
 // question shows it until it is answered, here or in another place. When it is closed, the chat goes on waiting, and AskAgain brings it back.
@@ -784,7 +823,15 @@ func (c *Control) work(a *agent) error {
 	if err := there(a.folder); err != nil {
 		return err
 	}
-	project := c.startsIn(a.ctx, a.folder, a.product)
+	var project string
+	if a.takes == nil {
+		project = c.startsIn(a.ctx, a.folder, a.product)
+	} else {
+		var err error
+		if project, err = within(a.folder, a.takes.Folder); err != nil { // the folder can be another one by now
+			return fmt.Errorf("the agent in the terminal works elsewhere: %w", err)
+		}
+	}
 	c.mu.Lock()
 	a.project = project
 	job := agents.Job{

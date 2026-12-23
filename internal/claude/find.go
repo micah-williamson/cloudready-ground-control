@@ -23,6 +23,9 @@ import (
 // oldest is the version that this was tried with. An older one could leave out a setting that it doesn't know, without saying so.
 const oldest = "2.1.356"
 
+// Installed gives the full path of the installed Claude Code, without links.
+func Installed() (string, error) { return find() }
+
 // find gives the full path of the installed Claude Code, without links.
 func find() (string, error) {
 	program, err := exec.LookPath("claude")

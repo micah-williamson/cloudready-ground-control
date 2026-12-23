@@ -29,7 +29,7 @@ const patience = 10 * time.Second
 var Quick = link.Times{
 	Pauses:  []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond},
 	Settled: time.Minute, Alive: 100 * time.Millisecond, Quiet: 500 * time.Millisecond, Wait: 50 * time.Millisecond, Request: time.Second,
-	Look: time.Second, Login: 5 * time.Millisecond,
+	Look: time.Second, Login: 5 * time.Millisecond, Search: 5 * time.Millisecond,
 }
 
 // Eventually waits until something is true.

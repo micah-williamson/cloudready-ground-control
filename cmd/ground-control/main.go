@@ -10,6 +10,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/background"
 	"github.com/oknormal/cloudready-ground-control/internal/browser"
 	"github.com/oknormal/cloudready-ground-control/internal/claude"
+	"github.com/oknormal/cloudready-ground-control/internal/control"
 	"github.com/oknormal/cloudready-ground-control/internal/desktop"
 	"github.com/oknormal/cloudready-ground-control/internal/hold"
 	"github.com/oknormal/cloudready-ground-control/internal/link"
@@ -17,6 +18,7 @@ import (
 	"github.com/oknormal/cloudready-ground-control/internal/private"
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
 	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-ground-control/internal/terminals"
 )
 
 // version is set by the build of a release.
@@ -50,6 +52,9 @@ func run() error {
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
 		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
 		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
-		Newest:       func(ctx context.Context) (string, error) { return newest.Release(ctx, newest.Releases) },
+		Terminals: func(server string) control.Terminals {
+			return &terminals.Finder{Server: server, Program: claude.Installed}
+		},
+		Newest: func(ctx context.Context) (string, error) { return newest.Release(ctx, newest.Releases) },
 	}.Do(context.Background(), os.Args[1:])
 }

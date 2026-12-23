@@ -36,14 +36,22 @@ type trial struct {
 	quit func() // and waits until it ended
 	// repositories is what Ground Control finds in its folder, from the next run on.
 	repositories func(context.Context, string) ([]string, error)
+	// terminals is what finds agents in them. Without it, there are none.
+	terminals func(server string) control.Terminals
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
+	r := &trial{}
+	r.set(t, change)
+	return r
+}
+
+func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	r := &trial{t: t, server: fake.NewServer(t), store: settings.Store{Folder: filepath.Join(home, "settings")}, person: fake.NewPerson(),
-		runner: &fake.Runner{}, folder: filepath.Join(home, "shop")}
+	r.t, r.server, r.store, r.person = t, fake.NewServer(t), settings.Store{Folder: filepath.Join(home, "settings")}, fake.NewPerson()
+	r.runner, r.folder = &fake.Runner{}, filepath.Join(home, "shop")
 	os.Mkdir(r.folder, 0o700)
 	r.server.Know(credential)
 	r.change(func(s *settings.Settings) {
@@ -57,7 +65,6 @@ func set(t *testing.T, change func(*settings.Settings)) *trial {
 		t.Fatal(err)
 	}
 	r.run()
-	return r
 }
 
 func (r *trial) change(change func(*settings.Settings)) {
@@ -69,7 +76,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals})
 	if err != nil {
 		r.t.Fatal(err)
 	}

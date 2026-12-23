@@ -146,11 +146,6 @@ func (w *world) look() []Terminal {
 	return found
 }
 
-func runs(cmd *exec.Cmd) bool {
-	all, _ := processes()
-	return slices.ContainsFunc(all, func(p process) bool { return p.pid == cmd.Process.Pid })
-}
-
 func (w *world) ends(t Terminal, want protocol.How) error {
 	w.t.Helper()
 	how, err := w.f.End(context.Background(), t)
@@ -186,7 +181,7 @@ func TestFindsAndEnds(t *testing.T) {
 	}
 
 	w.ends(found[0], protocol.Closed)
-	if runs(first) || !runs(second) {
+	if Runs(first) || !Runs(second) {
 		t.Fatal("the wrong one ended")
 	}
 	w.ends(found[0], protocol.Gone)
@@ -253,7 +248,7 @@ func TestTwoWithOneKey(t *testing.T) {
 		t.Errorf("%+v", now)
 	}
 	w.ends(found[0], protocol.NotClosed)
-	if !runs(parent) || !runs(other) {
+	if !Runs(parent) || !Runs(other) {
 		t.Error("one of them ended")
 	}
 }
@@ -285,7 +280,7 @@ func TestNotTheOneThatItWas(t *testing.T) {
 	// Another CloudReady.
 	w.f.Server = "https://other.example"
 	w.ends(found[0], protocol.NotClosed)
-	if !runs(cmd) {
+	if !Runs(cmd) {
 		t.Fatal("it ended")
 	}
 	w.f.Server = w.server
@@ -307,7 +302,7 @@ func TestOneThatDoesNotEnd(t *testing.T) {
 	if err := w.ends(found[0], protocol.NotClosed); !strings.Contains(err.Error(), "still there") || strings.Contains(err.Error(), k) {
 		t.Error(err)
 	}
-	if !runs(cmd) {
+	if !Runs(cmd) {
 		t.Error("it was forced to end")
 	}
 }

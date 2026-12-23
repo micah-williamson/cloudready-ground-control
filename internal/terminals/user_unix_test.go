@@ -21,7 +21,7 @@ func TestAnotherUser(t *testing.T) {
 	if len(w.look()) != 0 {
 		t.Error("found one of another user")
 	}
-	if how, _ := w.f.End(t.Context(), found[0]); how == protocol.Closed || !runs(cmd) {
+	if how, _ := w.f.End(t.Context(), found[0]); how == protocol.Closed || !Runs(cmd) {
 		t.Error("ended one of another user")
 	}
 }
