@@ -1,6 +1,6 @@
 # sandbox
 
-Runs an agent and its commands with access to the folders of one product.
+Runs an agent and its commands with access to one folder, which can have many projects in it.
 
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
@@ -18,6 +18,25 @@ Runs an agent and its commands with access to the folders of one product.
 - `GROUND_CONTROL_PORTS` contains the ports for servers that the person should see. `Box.Dial` connects to them, and [browser](../browser/README.md) shows them in a window.
 - On Linux and Windows, these ports are only open on the computer with `Allow`. On Windows they are at `127.0.0.2`, see `Limits.Address`, and without `Allow` there are none.
 
+## Protected files
+
+Git and Claude Code run programs that the files of a project name. An agent that could change those files would get out of the sandbox the next time that somebody uses Git there. So these are read-only for it, in every project of the folder:
+
+| Where | What |
+| --- | --- |
+| Each repository, also bare ones and submodules | `.git/config`, `.git/config.worktree`, `.git/hooks`, `.git/commondir` |
+| Each worktree | Its `.git` file, and `commondir`, `gitdir` and `config.worktree` in the repository |
+| The folder itself, and each project | The files of `Config.Protect`, such as `.mcp.json` and `.claude/settings.json` |
+
+[repositories](../repositories) finds the projects when an agent starts, at any depth. It doesn't look into `node_modules` and doesn't follow links. With more than 1000 repositories, or when the search takes longer than 15 seconds, the agent isn't started. A worktree whose repository is outside of the folder gets access to that Git folder too, when both name each other. A `.git` that leads anywhere else opens nothing.
+
+Git doesn't write to `config`: it writes to `config.lock` and renames it. A read-only file isn't enough because of that, as a process that has `config.lock` open keeps it open as the new `config`. So the names that Git uses on the way are closed too:
+
+- On Linux, `.git` and `.claude` are shown through a small file system, [fence](fence), which refuses changes by name. It is always between the agent and these files, so there is no moment without protection when somebody changes the settings outside of the sandbox. `objects`, `lfs` and `refs` are mounted directly, because they are used the most.
+- On macOS and Windows, the rules are for paths, and include these names.
+
+On Linux, single files in the folder of a project, such as `.mcp.json` and the `.git` file of a worktree, are read-only mounts. Linux removes such a mount when somebody outside of the sandbox replaces the file. The mount is made again right away, usually in less than a millisecond, but a process that waits for this moment can open the file. `Box.Appeared` lists files that were replaced.
+
 ## Network
 
 | Mode | Commands | Agent |
@@ -27,6 +46,10 @@ Runs an agent and its commands with access to the folders of one product.
 | `Never` | Localhost only | Internet, or only its own services with `Own` |
 
 On Linux, `Listed` uses a network namespace with only localhost. The filter listens on a Unix socket that is mounted into the sandbox. See [filter](../filter/README.md).
+
+## Linux
+
+Requires bubblewrap, pasta and `/dev/fuse`. `Problems` returns what is missing, with the command that fixes it.
 
 ## Windows
 
@@ -39,15 +62,22 @@ The agent and its commands are in two separate environments. The agent finds thi
 
 ## Limitations
 
-- Code in the project folder isn't sandboxed when it is run outside of the agent. This includes Git, which can run programs configured in a repository. A command can create such a repository inside the project folder.
+- Everything in the folder is readable, in all of its projects.
+- Code in the folder isn't sandboxed when it is run outside of the agent. This includes tests, build scripts, and hooks that are part of the code, such as with `core.hooksPath`.
+- Repositories and worktrees that the agent makes are its own, and it can change their settings. Git runs what is in them, also for whoever uses it there later.
+- Repositories that somebody else makes or clones into the folder while an agent runs aren't protected from that agent. They are from the next one on. On Linux, this doesn't include worktrees of a repository that was there: their files in the repository are protected, but the `.git` file of the worktree isn't.
+- When a protected file is a link, the link stays, but what it leads to can be changed if it is in the folder. `Box.Appeared` lists such files.
 - `/etc`, `/usr` and `/opt` are readable. On Windows, so are `C:\Windows`, the names of installed programs, and the programs in `PATH`.
-- `.git/config` is read-only, so `git config` and `git push -u` fail. The same goes for the settings of submodules and of worktrees outside of the project folder.
+- `git config` and `git push -u` fail in protected repositories. `git worktree remove` fails for worktrees that were there when the agent started.
 - With `Allow`, other devices on the local network are reachable, except on Windows.
 - On Linux, local addresses are blocked as they were when the agent started. With `Allow`, addresses that the computer gets later, such as from a VPN, and its link-local IPv6 addresses are reachable.
 - On macOS, the agent process isn't sandboxed, and other local servers are reachable.
 - On macOS, a server that listens on all addresses (`0.0.0.0`) is reachable from the local network, also with `Never`. Seatbelt can't distinguish it from `127.0.0.1`. Bind servers to `127.0.0.1`.
-- Files that run code later, such as `.mcp.json`, are read-only. If one doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. On macOS they can't.
-- On Windows, the folders of the project can't be renamed or deleted while an agent runs.
+- If a protected file such as `.mcp.json` doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. This doesn't apply to files in `.git`, or in a `.claude` that exists. On Windows, commands can create `.claude/settings.json` when there is no `.claude`. On macOS they can't.
+- On macOS and Windows, only the settings of worktrees that exist at the start are protected.
+- On Linux, commands that change many files in `.git` outside of `objects`, `lfs` and `refs` are slower, because of the file system in between.
+- On Windows, programs other than Git that replace a protected file can write to a name of their own first, which isn't closed.
+- On Windows, nobody can rename or delete the projects, worktrees and repositories in the folder while an agent runs.
 - On Windows, Git Bash up to 2.98.0-rc1 crashes in about 1 of 100 starts in the sandbox, before it runs anything. This is a [bug in its runtime](https://github.com/git-for-windows/msys2-runtime/pull/155), fixed for later versions. Ground Control starts the shell of a command again when this happens. It can't do this for a `sh` that another program starts, such as Git for an alias or a hook.
 - On Windows, programs that connect to a blocked local server wait until they time out.
 - On Windows, no server of the computer can be opened to the agent: `New` returns an error for `Config.Local`. A filter can lead the agent to one, see `Config.Own`.

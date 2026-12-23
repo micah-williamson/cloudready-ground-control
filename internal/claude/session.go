@@ -565,7 +565,7 @@ func (s *session) inBox(ctx context.Context, before int, broken chan<- error) {
 	}
 }
 
-// appeared writes down files that the agent made and that run something outside of the sandbox later.
+// appeared writes down files that run something outside of the sandbox later, and that the agent could have written.
 func (s *session) appeared() {
 	if s.box == nil {
 		return
@@ -578,7 +578,7 @@ func (s *session) appeared() {
 		}
 		s.mu.Unlock()
 		if !is {
-			s.host.Log("The agent made %s. Look at it before you use Claude Code or git there yourself: it can start programs outside of the sandbox", file)
+			s.host.Log("%s was made or replaced while the agent ran. Look at it before you use Claude Code or git there yourself: it can start programs outside of the sandbox", file)
 		}
 	}
 }
