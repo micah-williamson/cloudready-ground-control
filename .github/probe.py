@@ -69,10 +69,9 @@ GIT = "/(" + "|".join(map(c, ("config", "hooks", "commondir"))) + "|[.](" + "|".
 TREE = "/(" + "|".join(map(c, ("commondir", "gitdir", "config.worktree"))) + ")"
 FORMS = {
     "together": lambda x: f"(regex {q(x)})",
-    "subpath first": lambda x: f'(require-all (subpath "{ROOT}") (regex {q(x)}))',
-    "subpath last": lambda x: f'(require-all (regex {q(x)}) (subpath "{ROOT}"))',
-    "not the root": lambda x: f'(require-all (regex {q(x)}) (require-not (literal "/")))',
-    "two expressions": lambda x: f'(require-all (regex {q(x)}) (regex "/"))'}
+    "slashes": lambda x: f'(regex {q(x.replace("^/", "^/+", 1))})',
+    "any after": lambda x: f'(require-all (regex {q(x)}) (regex "^/.*"))',
+    "any after, slashes": lambda x: f'(require-all (regex {q(x)}) (regex "^/+"))'}
 def rules(form, sets): return "".join(f"(deny {what} {form(x)})\n" for what, l in sets for x in l)
 def layout(n, size=300):
     ps = [f"{random.choice(W)}-{random.choice(W)}-{i}" if i % 3 else f"group-{i%7}/{random.choice(W)}{i}" for i in range(n)]
@@ -80,14 +79,14 @@ def layout(n, size=300):
     at = [f"{p}/.git/worktrees/{t.split('/')[-1]}" for p, t in zip(ps, ts)]
     return ps, ts, at, [("file-write*", ex(ps + ts, "/" + c(".mcp.json"), size)), ("file-write*", ex([p + "/.git" for p in ps], GIT, size)), ("file-write*", ex(ps + ts, "/" + c(".claude") + "(/|$)", size)),
         ("file-write*", ex(ts, "/" + c(".git") + "(/|$)", size)), ("file-write*", ex(at, TREE, size)), ("file-write-unlink", ex(ps + ts + [p + "/.git" for p in ps] + [p + "/.git/worktrees" for p in ps] + at, "$", size))]
-for n in (150, 1000):
+for n in (150, 400, 1000):
     for size in (100, 300, 700):
         random.seed(n); sets = layout(n, size)[3]
         for name, form in FORMS.items():
-            if name == "together" and (n > 150 or size != 300): continue
+            if name != "slashes" and size != 300 or name == "together" and n > 150: continue
             compiled(f"{n} projects and worktrees, {size}, {name}", rules(form, sets))
     show()
-for n in (150, 1000):
+for n in (150, 400, 1000):
     shutil.rmtree(os.path.dirname(ROOT), ignore_errors=True)
     random.seed(n); ps, ts, at, _ = layout(n)
     for p, t, a in zip(ps, ts, at):
@@ -102,7 +101,7 @@ for n in (150, 1000):
     for size in (100, 300, 700):
         random.seed(n); sets = layout(n, size)[3]
         for name, form in FORMS.items():
-            if name == "together" and (n > 150 or size != 300): continue
+            if name != "slashes" and size != 300 or name == "together" and n > 150: continue
             got, info = run(rules(form, sets), [(k, f"{ROOT}/{p}") for k, p, _ in what] + [("time", ROOT), ("time", f"{ROOT}/{ps[-1]}")])
             if got is None: say(f"{n}, {size}, {name}: {info}"); continue
             bad = [f"{k} {p} {g}" for (k, p, w), g in zip(what, got) if g != w]
