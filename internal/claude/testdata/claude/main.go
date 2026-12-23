@@ -82,6 +82,13 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case slices.Equal(args, []string{"agents", "--json"}): // what the sessions in terminals do, as the test has written it down
+		data, err := os.ReadFile(filepath.Join(home, ".claude/agents.json"))
+		if err != nil {
+			data = []byte("[]")
+		}
+		os.Stdout.Write(data)
+		return
 	}
 	signal.Ignore(syscall.SIGTERM) // the worst one
 	files := map[string]string{}
