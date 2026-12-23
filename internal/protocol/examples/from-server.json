@@ -7,7 +7,8 @@
     "name": "Agent interactions",
     "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" },
     "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
-    "lasts": 600000
+    "lasts": 600000,
+    "takes": ""
   },
   {
     "type": "start",
@@ -16,8 +17,20 @@
     "name": "",
     "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" },
     "key": "c04e8b27d19f4a63b5e07f8216dc93ab",
-    "lasts": 600000
+    "lasts": 600000,
+    "takes": ""
   },
+  {
+    "type": "start",
+    "start": "start_n6tk3hx9vq2wz8bm4rdf",
+    "chat": "chat_z5mb8rx3kw7qt2hn9vdc",
+    "name": "Faster payment queue",
+    "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" },
+    "key": "e82b5d0c7f4149a6b3d81c60f7a295e4",
+    "lasts": 600000,
+    "takes": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"
+  },
+  { "type": "end", "start": "start_n6tk3hx9vq2wz8bm4rdf" },
   { "type": "key", "start": "start_q4z8nw2kfy7cx5hb9mtj", "key": "91d6f0b3a85c4e27904b7de1f62ac358", "lasts": 600000 },
   { "type": "name", "start": "start_x7r2dv5mbq9tk3wz8nhc", "name": "Why does the queue fill up?" },
   { "type": "stop", "start": "start_q4z8nw2kfy7cx5hb9mtj" },

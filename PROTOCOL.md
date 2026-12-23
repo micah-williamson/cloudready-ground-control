@@ -1,16 +1,19 @@
 # Protocol
 
-This document describes all messages between CloudReady and Ground Control. CloudReady can send five kinds of requests to a computer:
+This document describes all messages between CloudReady and Ground Control. CloudReady can send six kinds of requests to a computer:
 
 | Message | What it asks for |
 | --- | --- |
 | [`start`](#start) | Start an agent for a chat |
 | [`stop`](#stop) | Stop an agent that Ground Control started |
+| [`end`](#end) | End the agent in a terminal that one of Ground Control took over from |
 | [`answer`](#answer) | Pass on what the person said to a permission request |
 | [`key`](#key) | Give an agent that is here a new key for its chat |
 | [`name`](#name) | Call the chat something else in the menu |
 
 **No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, and names to show. The folder and the permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
+
+**The only program that CloudReady can have ended, apart from the agents of Ground Control, is a Claude Code in a terminal** that is connected to this same CloudReady, and only after an agent was started to take over from it. [`end`](#end) says what Ground Control checks before that.
 
 This doesn't make an agent harmless. An agent acts on what is said in its chat, and that comes through CloudReady. Whoever controls the account or the server can have it do what its permissions allow, and can answer its permission requests.
 
@@ -98,7 +101,8 @@ Start an agent for a chat.
   "name": "Agent interactions",
   "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" },
   "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
-  "lasts": 600000
+  "lasts": 600000,
+  "takes": ""
 }
 ```
 
@@ -110,12 +114,28 @@ Start an agent for a chat.
 | `product` | `id` and `name`, a line of 1 to 200 characters. With them the computer picks where in its folder the agent starts |
 | `key` | Connects one agent to this chat, once. Ground Control makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
 | `lasts` | How long the key works when nobody uses it |
+| `takes` | The agent in a terminal that this one takes over from: 64 of `0-9 a-f`, one of those in [`terminals`](#terminals). Empty when there is none |
 
 **The same `start` can arrive twice, and starts one agent.** CloudReady sends it again on each new connection until it has heard an `agent` message about it. The `key` can be another one then.
 
 - Ground Control remembers the ids of starts for 24 hours, also after it was started again.
 - When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Ground Control crashed is `stopped`.
 - **A chat has one agent.** A `start` with another id, for a chat whose agent is still there, starts nothing. It gets `failed` with `other`. To replace an agent, CloudReady sends `stop` first, and `start` after it has heard `stopped`.
+
+**With `takes`, the new agent starts in the folder that the one in the terminal is in.** That one goes on until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
+
+```json
+{
+  "type": "start",
+  "start": "start_n6tk3hx9vq2wz8bm4rdf",
+  "chat": "chat_z5mb8rx3kw7qt2hn9vdc",
+  "name": "Faster payment queue",
+  "product": { "id": "prod_w5h9kx3nq7tb2mdz8vfr", "name": "CloudReady" },
+  "key": "e82b5d0c7f4149a6b3d81c60f7a295e4",
+  "lasts": 600000,
+  "takes": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"
+}
+```
 
 ### `stop`
 
@@ -126,6 +146,24 @@ Stop the agent of a start. Also when it still waits for approval: then nobody ha
 ```
 
 The computer says `stopped`, also when it doesn't know that start. When the agent had ended before, it says again how.
+
+### `end`
+
+The agent of this start has taken over, so the one in the terminal can end.
+
+```json
+{ "type": "end", "start": "start_n6tk3hx9vq2wz8bm4rdf" }
+```
+
+It names the start and nothing else. Which program that is about, the computer knows from the `takes` of that start. Ground Control ends the program only when all of this is true:
+
+1. It found the program by itself, and it is on the list of its last look.
+2. The agent of this start is `running`, and its `start` named that program in `takes`.
+3. It is checked again right before: the same process with the same start time, of the same user, which is Claude Code and has the key with that hash on its command line.
+
+On Linux and macOS, the program gets SIGTERM. Claude Code then closes its session, ends the commands that it left running, and gives the terminal back. The session can be continued with `claude --resume`. Windows has no such signal, so the process is closed there. A program that is still there after 10 seconds is left alone: nothing is ever forced.
+
+The computer answers with [`ended`](#ended).
 
 ### `answer`
 
@@ -183,7 +221,8 @@ Opens a connection, and says all that CloudReady knows about the computer.
   "agents": [
     { "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
     { "start": "start_k5bx8hw3zt6nq2mv9rdc", "state": "failed", "reason": "crashed" }
-  ]
+  ],
+  "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
 }
 ```
 
@@ -197,6 +236,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
 | `permissions` | What the person chose. All eight are always there |
 | `sandbox` | `on`, `off`, or `none` on a system that has none |
 | `agents` | At most 100: `start`, `state` and `reason` as in [`agent`](#agent). Those that are here, and those that ended without a message about it having arrived |
+| `terminals` | As in [`terminals`](#terminals) |
 
 **The name of the folder and the permissions are sent so that CloudReady can show them**, such as "On office-desktop, in ~/dev". It can't change them. Nothing else about the files is in a message, apart from what an [`ask`](#ask) shows. What isn't sent: the lists of websites, what the browser that agents can open may reach, and which logins were opened for deploying.
 
@@ -298,6 +338,34 @@ Asks for a [`key`](#key), because a key connects an agent only once.
 
 It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, and one that was approved after its key was over. An agent that lost its chat goes on in the same session. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
 
+### `terminals`
+
+The agents that run in terminals on this computer, without Ground Control. It is always the whole list, each time that it changes. CloudReady offers the person to move the chats of those to Ground Control.
+
+```json
+{ "type": "terminals", "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"] }
+```
+
+Each is the SHA-256 of the key in the address that the agent is connected to, `/mcp/<key>`, in hex. At most 100.
+
+- **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
+- **Only the hash is sent.** It opens nothing, and the key can't be found from it. CloudReady knows which connection has that hash, and ignores those that aren't in a chat of the same person.
+- **Not in the list:** agents of Ground Control itself, agents whose folder isn't in the folder of Ground Control, and those that were connected in another way than with the command from CloudReady.
+
+### `ended`
+
+What became of an [`end`](#end).
+
+```json
+{ "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "ended" }
+```
+
+| `how` | |
+| --- | --- |
+| `ended` | The program ended |
+| `gone` | It had ended before |
+| `failed` | It is still there, or Ground Control didn't end it, because one of the checks failed. The person can close it |
+
 ### `alive`
 
 The [sign of life](#signs-of-life).
@@ -321,6 +389,8 @@ Ground Control tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then o
 | `start` | CloudReady sends it again, until it hears an `agent` about it |
 | `stop` | CloudReady sends it again when an agent is in the `hello` that should have stopped |
 | `ask`, `new-key` | The computer sends those that are open again |
+| `end` | CloudReady sends it again until it hears an `ended`. One that was done already gets the same `ended` again |
+| `terminals` | It is in the `hello` |
 | `answer`, `key` | They come again after the `ask` or the `new-key` |
 | `withdraw` | A request that isn't sent again after a `hello` is over |
 | `name` | CloudReady sends the names of the agents in the `hello` |

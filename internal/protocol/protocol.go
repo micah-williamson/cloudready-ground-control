@@ -33,7 +33,9 @@ const (
 	maxFolder  = 400
 	maxVersion = 40
 	maxAgents  = 100
-	maxLasts   = 60 * 60 * 1000
+	// MaxTerminals is how many agents in terminals CloudReady is told of.
+	MaxTerminals = 100
+	maxLasts     = 60 * 60 * 1000
 )
 
 // FromServer is a message that CloudReady sends.
@@ -72,6 +74,8 @@ type Start struct {
 	Key string `json:"key"`
 	// Milliseconds from now until the key stops working.
 	Lasts int `json:"lasts"`
+	// Takes is the agent in a terminal that this one takes over from: one of those that this computer named in Terminals. Empty for none.
+	Takes string `json:"takes"`
 }
 
 // Product says which one, and what to call it. Where on this computer its project is, only the computer knows.
@@ -98,6 +102,11 @@ type Stop struct {
 	Start string `json:"start"`
 }
 
+// End ends the program in a terminal that the agent of this start took over from. It can't name another one.
+type End struct {
+	Start string `json:"start"`
+}
+
 // Answer is what the person said to an Ask. It counts for that one request, once.
 type Answer struct {
 	Request string `json:"request"`
@@ -119,6 +128,8 @@ type Hello struct {
 	Sandbox     Sandbox     `json:"sandbox"`
 	// The agents that are here, and those that ended without CloudReady having heard it.
 	Agents []AgentState `json:"agents"`
+	// See Terminals.
+	Terminals []string `json:"terminals"`
 }
 
 // Permissions are what the person chose, only to show it. They change on this computer and nowhere else.
@@ -239,6 +250,30 @@ type NewKey struct {
 	Start string `json:"start"`
 }
 
+// Terminals are the agents of this person that run in terminals on this computer, connected to this CloudReady and in the folder of the agents. It is
+// always all of them, each time that they change. Each is the SHA-256 of the key that it connected with, in hex. That opens nothing: only CloudReady
+// knows which chat it belongs to, and nobody can get back to the key from it.
+type Terminals struct {
+	Terminals []string `json:"terminals"`
+}
+
+// Ended is what became of an End.
+type Ended struct {
+	Start string `json:"start"`
+	How   How    `json:"how"`
+}
+
+type How string
+
+const (
+	// Closed: it ended because of this.
+	Closed How = "ended"
+	// Gone: it had ended before.
+	Gone How = "gone"
+	// NotClosed: it is still there, or it wasn't asked to end, because it isn't certain that it is the right one.
+	NotClosed How = "failed"
+)
+
 // Alive is the sign of life.
 type Alive struct{}
 
@@ -299,6 +334,7 @@ func (Start) kind() string     { return "start" }
 func (Key) kind() string       { return "key" }
 func (Name) kind() string      { return "name" }
 func (Stop) kind() string      { return "stop" }
+func (End) kind() string       { return "end" }
 func (Answer) kind() string    { return "answer" }
 
 func (Connected) fromServer() {}
@@ -306,6 +342,7 @@ func (Start) fromServer()     {}
 func (Key) fromServer()       {}
 func (Name) fromServer()      {}
 func (Stop) fromServer()      {}
+func (End) fromServer()       {}
 func (Answer) fromServer()    {}
 
 func (Hello) kind() string     { return "hello" }
@@ -313,6 +350,8 @@ func (Agent) kind() string     { return "agent" }
 func (AskPerson) kind() string { return "ask" }
 func (Withdraw) kind() string  { return "withdraw" }
 func (NewKey) kind() string    { return "new-key" }
+func (Terminals) kind() string { return "terminals" }
+func (Ended) kind() string     { return "ended" }
 func (Alive) kind() string     { return "alive" }
 
 func (Hello) fromComputer()     {}
@@ -320,6 +359,8 @@ func (Agent) fromComputer()     {}
 func (AskPerson) fromComputer() {}
 func (Withdraw) fromComputer()  {}
 func (NewKey) fromComputer()    {}
+func (Terminals) fromComputer() {}
+func (Ended) fromComputer()     {}
 func (Alive) fromComputer()     {}
 
 // ---- What fits
@@ -328,6 +369,7 @@ var (
 	idForm         = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 	keyForm        = regexp.MustCompile(`^[a-z0-9]{32,64}$`)
 	credentialForm = regexp.MustCompile(`^gc_[A-Za-z0-9_-]{43}$`)
+	hashForm       = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	codeForm       = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
 )
 
@@ -339,6 +381,8 @@ func matches(name string, form *regexp.Regexp, value string) error {
 }
 
 func id(name, value string) error { return matches(name, idForm, value) }
+
+func hash(name, value string) error { return matches(name, hashForm, value) }
 
 func key(value string, lasts int) error {
 	return first(matches("key", keyForm, value), between("lasts", lasts, 1, maxLasts))
@@ -406,7 +450,13 @@ func each[T any](name string, all []T, least, most int, check func(T) error) err
 
 func (m Connected) check() error { return id("connection", m.Connection) }
 func (m Start) check() error {
-	return first(id("start", m.Start), id("chat", m.Chat), line("name", m.Name, 0, maxName), m.Product.check(), key(m.Key, m.Lasts))
+	return first(id("start", m.Start), id("chat", m.Chat), line("name", m.Name, 0, maxName), m.Product.check(), key(m.Key, m.Lasts), m.takes())
+}
+func (m Start) takes() error {
+	if m.Takes == "" {
+		return nil
+	}
+	return hash("takes", m.Takes)
 }
 func (p Product) check() error {
 	return first(id("product", p.ID), line("the name of the product", p.Name, 1, maxName))
@@ -414,6 +464,7 @@ func (p Product) check() error {
 func (m Key) check() error    { return first(id("start", m.Start), key(m.Key, m.Lasts)) }
 func (m Name) check() error   { return first(id("start", m.Start), line("name", m.Name, 0, maxName)) }
 func (m Stop) check() error   { return id("start", m.Start) }
+func (m End) check() error    { return id("start", m.Start) }
 func (m Answer) check() error { return id("request", m.Request) }
 
 func (m Hello) check() error {
@@ -426,6 +477,7 @@ func (m Hello) check() error {
 		m.Permissions.Check(),
 		oneOf("sandbox", m.Sandbox, SandboxOn, SandboxOff, SandboxNone),
 		each("agents", m.Agents, 0, maxAgents, AgentState.check),
+		Terminals{m.Terminals}.check(),
 	)
 }
 
@@ -468,7 +520,13 @@ func (m AskPerson) check() error {
 }
 func (m Withdraw) check() error { return id("request", m.Request) }
 func (m NewKey) check() error   { return id("start", m.Start) }
-func (Alive) check() error      { return nil }
+func (m Terminals) check() error {
+	return each("terminals", m.Terminals, 0, MaxTerminals, func(one string) error { return hash("one", one) })
+}
+func (m Ended) check() error {
+	return first(id("start", m.Start), oneOf("how", m.How, Closed, Gone, NotClosed))
+}
+func (Alive) check() error { return nil }
 
 func (m Look) check() error {
 	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Version, Version))

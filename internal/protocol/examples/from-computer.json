@@ -20,7 +20,8 @@
     "agents": [
       { "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
       { "start": "start_k5bx8hw3zt6nq2mv9rdc", "state": "failed", "reason": "crashed" }
-    ]
+    ],
+    "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
   },
   {
     "type": "hello",
@@ -40,7 +41,8 @@
       "deploy": "never"
     },
     "sandbox": "none",
-    "agents": []
+    "agents": [],
+    "terminals": []
   },
   { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "waiting" },
   { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "declined" },
@@ -66,5 +68,10 @@
   },
   { "type": "withdraw", "request": "request_t6mw3zq8xb5kv9hn2rdf" },
   { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
+  { "type": "terminals", "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"] },
+  { "type": "terminals", "terminals": [] },
+  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "ended" },
+  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "gone" },
+  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "failed" },
   { "type": "alive" }
 ]
