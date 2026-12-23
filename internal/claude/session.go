@@ -51,6 +51,7 @@ type session struct {
 	files   int
 	waiting map[string]chan response      // for an answer of Claude Code
 	open    map[string]context.CancelFunc // requests of Claude Code that aren't answered yet
+	replied time.Time                     // when the last of them was
 	granted []string                      // what the next call of a tool may do
 	handed  []string
 	tools   map[string]*use
@@ -113,6 +114,11 @@ type request struct {
 		Original string `json:"originalModel"`
 		Fallback string `json:"fallbackModel"`
 	} `json:"payload"`
+}
+
+// waits says that Claude Code does nothing until the person or Ground Control decided this.
+func (r request) waits() bool {
+	return r.Subtype == "can_use_tool" || r.Subtype == "request_user_dialog" && r.Dialog == flagged
 }
 
 type response struct {
@@ -352,6 +358,10 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 			}
 			switch m.Type {
 			case "control_request":
+				if s.needs[protocol.Unknown] != nil && m.Request.waits() {
+					known() // this is what it waits for, and it only came late
+					odd.Reset(patient)
+				}
 				if !s.asked(ctx, m, broken, working) {
 					s.host.Log("Claude Code asked for something that Ground Control doesn't know: %q %q", m.Request.Subtype, m.Request.Dialog)
 					odd.Reset(patient)
@@ -490,8 +500,8 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				}
 			})
 		case <-odd.C:
-			if s.holds() { // the person is being asked, or a tool of Ground Control works
-				odd.Reset(patient)
+			if left := s.holds(patient); left > 0 {
+				odd.Reset(left)
 				continue
 			}
 			s.host.Log("Claude Code waits for something that Ground Control doesn't know")
@@ -543,9 +553,7 @@ func (s *session) busy(is bool) {
 // asked answers a request of Claude Code. That can take as long as the person does, so it is on the side. It says false for one that it doesn't know, which
 // gets an error.
 func (s *session) asked(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) bool {
-	switch r := m.Request; {
-	case r.Subtype == "can_use_tool", r.Subtype == "mcp_message", r.Subtype == "request_user_dialog" && r.Dialog == flagged:
-	default:
+	if !m.Request.waits() && m.Request.Subtype != "mcp_message" {
 		s.answer(m.RequestID, nil, errors.New("not known"))
 		return false
 	}
@@ -557,6 +565,7 @@ func (s *session) asked(ctx context.Context, m message, broken chan<- error, wor
 		defer func() {
 			s.mu.Lock()
 			delete(s.open, m.RequestID)
+			s.replied = time.Now()
 			s.mu.Unlock()
 			stop()
 		}()

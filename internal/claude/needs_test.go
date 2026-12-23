@@ -1,14 +1,21 @@
 package claude
 
 import (
+	"context"
 	"encoding/json/v2"
+	"fmt"
 	"maps"
+	"os"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/oknormal/cloudready-ground-control/internal/agents"
 	"github.com/oknormal/cloudready-ground-control/internal/fake"
 	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-ground-control/internal/settings"
 )
 
 // heard is how often it was told something.
@@ -74,7 +81,7 @@ func same(a, b map[string]any) bool { return maps.Equal(a, b) }
 
 func needing(t *testing.T) *try {
 	r := computer(t, false)
-	r.runner.Grace = 50 * time.Millisecond
+	r.runner.Grace = time.Hour // how long this lasts is only tried where the test has the clock, see onTheClock
 	r.runner.Again = time.Hour
 	return r.start()
 }
@@ -95,7 +102,7 @@ func TestAFlaggedMessage(t *testing.T) {
 	}
 	step := r.flag()
 	r.wantNeeds("+safeguard")
-	r.unanswered(step) // also not when it takes longer than something unknown can
+	r.unanswered(step)
 	r.choices <- protocol.SwitchModel
 	if got := r.chose(step); !same(got, map[string]any{"behavior": "completed", "result": "retry_fallback"}) {
 		t.Errorf("%v", got)
@@ -229,7 +236,9 @@ func TestAFailedTurn(t *testing.T) {
 }
 
 func TestSomethingUnknown(t *testing.T) {
-	r := needing(t)
+	r := computer(t, false)
+	r.runner.Grace = 50 * time.Millisecond
+	r.start()
 	unknown := map[string]any{"request": map[string]any{"subtype": "something_new"}}
 	if got := r.do(unknown); !strings.Contains(got, `"error":"not known"`) {
 		t.Error(got)
@@ -241,26 +250,147 @@ func TestSomethingUnknown(t *testing.T) {
 	if got := r.do(map[string]any{"request": map[string]any{"subtype": "request_user_dialog", "dialog_kind": "another"}}); !strings.Contains(got, `"error":"not known"`) {
 		t.Error(got)
 	}
-	r.saysText(nil) // it goes on right away
-	r.state("requires_action")
 	r.wantNeeds("+unknown -unknown +unknown")
 	r.state("running")
 	r.wantNeeds("+unknown -unknown +unknown -unknown")
 }
 
-func TestAPermissionIsNothingUnknown(t *testing.T) {
-	r := computer(t, false)
-	r.job.Settings.Permissions.Commands = protocol.Ask
-	r.runner.Grace = 20 * time.Millisecond
-	r.start()
-	r.state("requires_action") // Claude Code says this first
-	step := r.begin(wants("Bash", map[string]any{"command": "make"}))
-	r.eventually("it is asked", func() bool { return len(r.questions()) == 1 })
-	fake.Never(t, "it is told twice", func() bool { return r.needed() != "" })
-	r.answers <- true
-	r.result(step)
-	r.state("running")
-	fake.Never(t, "it is told afterwards", func() bool { return r.needed() != "" })
+// timed is what follows Claude Code, on a clock that only goes on while all of it waits. So the times are exact, however slow the computer is.
+type timed struct {
+	*testing.T
+	*host
+	lines chan message
+}
+
+// onTheClock has no Claude Code: the test writes its lines.
+func onTheClock(t *testing.T, do func(r *timed)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		in, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer in.Close()
+		r := &timed{t, &host{back: make(chan struct{}), answers: make(chan bool), choices: make(chan protocol.Choice)}, make(chan message)}
+		s := &session{runner: &Runner{}, job: agents.Job{Settings: settings.Defaults()}, host: r.host, project: &project{}, in: in, waiting: map[string]chan response{},
+			open: map[string]context.CancelFunc{}, tools: map[string]*use{}, needs: map[protocol.Need]func(){}}
+		s.job.Settings.Permissions.Commands = protocol.Ask
+		ctx, stop := context.WithCancel(t.Context())
+		var working sync.WaitGroup
+		working.Go(func() { s.follow(ctx, r.lines, make(chan error, 1), &tail{}, &working) })
+		r.writes(`{"type": "system", "subtype": "init"}`)
+		do(r)
+		stop()
+		working.Wait()
+	})
+}
+
+func (r *timed) writes(line string) {
+	r.Helper()
+	var m message
+	if err := json.Unmarshal([]byte(line), &m); err != nil {
+		r.Fatal(err)
+	}
+	r.lines <- m
+	synctest.Wait()
+}
+
+// after lets time go by, and then the person has to know this.
+func (r *timed) after(passed time.Duration, want string) {
+	r.Helper()
+	time.Sleep(passed)
+	synctest.Wait()
+	if got := r.needed(); got != want {
+		r.Errorf("the person knows %q, and not %q", got, want)
+	}
+}
+
+const (
+	waits  = `{"type": "system", "subtype": "session_state_changed", "state": "requires_action"}`
+	goesOn = `{"type": "system", "subtype": "session_state_changed", "state": "running"}`
+	soon   = grace - time.Millisecond
+	late   = grace + time.Millisecond
+)
+
+// known are the requests that somebody answers. Claude Code first says that it waits, then for what, and that it goes on once it has the answer.
+var known = map[string]struct {
+	request, told string
+	answer        func(*timed)
+}{
+	"a permission": {`{"type": "control_request", "request_id": "1", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "make"}}}`, "",
+		func(r *timed) { r.answers <- true }},
+	"a flagged message": {`{"type": "control_request", "request_id": "1", "request": {"subtype": "request_user_dialog", "dialog_kind": "refusal_fallback_prompt"}}`, "+safeguard",
+		func(r *timed) { r.choices <- protocol.SwitchModel }},
+}
+
+func TestWhatIsAskedForIsNothingUnknown(t *testing.T) {
+	for what, one := range known {
+		// The answer comes at any time, also right before Ground Control looks again whether something is unknown
+		for _, took := range []time.Duration{0, time.Second, soon, grace, late, 2*grace - time.Millisecond, 2*grace + time.Second, time.Hour} {
+			t.Run(fmt.Sprint(what, " answered after ", took), func(t *testing.T) {
+				onTheClock(t, func(r *timed) {
+					r.writes(waits)
+					r.after(soon, "")
+					r.writes(one.request)
+					r.after(took, one.told)
+					one.answer(r)
+					r.after(soon, one.told)
+					r.writes(goesOn)
+					r.after(time.Hour, one.told)
+				})
+			})
+		}
+	}
+}
+
+func TestSomethingUnknownAfterAnAnswer(t *testing.T) {
+	for what, one := range known {
+		t.Run(what, func(t *testing.T) {
+			onTheClock(t, func(r *timed) {
+				r.writes(waits)
+				r.writes(one.request)
+				r.after(time.Second, one.told)
+				one.answer(r)
+				r.after(late, strings.TrimSpace(one.told+" +unknown"))
+				r.writes(goesOn)
+				r.after(0, strings.TrimSpace(one.told+" +unknown -unknown"))
+			})
+		})
+	}
+}
+
+// When a computer is very busy, what Claude Code waits for can come later than Ground Control has patience.
+func TestWhatIsAskedForLate(t *testing.T) {
+	for what, one := range known {
+		t.Run(what, func(t *testing.T) {
+			onTheClock(t, func(r *timed) {
+				r.writes(waits)
+				r.after(late, "+unknown")
+				r.writes(one.request)
+				r.after(time.Hour, strings.TrimSpace("+unknown -unknown "+one.told))
+				one.answer(r)
+				r.after(soon, strings.TrimSpace("+unknown -unknown "+one.told))
+			})
+		})
+	}
+}
+
+func TestSomethingUnknownThatPasses(t *testing.T) {
+	onTheClock(t, func(r *timed) {
+		const text = `{"type": "assistant", "message": {"content": [{"type": "text", "text": "Hm"}]}}`
+		for _, asks := range []string{waits, `{"type": "control_request", "request_id": "1", "request": {"subtype": "request_user_dialog", "dialog_kind": "another"}}`} {
+			for _, goes := range []string{goesOn, text} {
+				r.writes(asks)
+				r.after(soon, "")
+				r.writes(goes)
+				r.after(time.Hour, "")
+			}
+		}
+		r.writes(waits)
+		r.after(late, "+unknown")
+		r.writes(text)
+		r.after(0, "+unknown -unknown")
+	})
 }
 
 func TestWhatSessionsWaitFor(t *testing.T) {

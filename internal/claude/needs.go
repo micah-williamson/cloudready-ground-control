@@ -134,11 +134,15 @@ func (s *session) wasKept() bool {
 	return was
 }
 
-// holds says whether something that Claude Code asked for is being answered.
-func (s *session) holds() bool {
+// holds says for how long Claude Code can't be waiting for something unknown yet. While the person is asked or a tool of Ground Control works, it waits
+// for that. After an answer it has as long to go on as after anything else.
+func (s *session) holds(patient time.Duration) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.open) > 0
+	if len(s.open) > 0 {
+		return patient
+	}
+	return time.Until(s.replied.Add(patient))
 }
 
 // limited says whether a turn ended because of a usage limit. `last` is the error of the last thing that Claude Code said.
