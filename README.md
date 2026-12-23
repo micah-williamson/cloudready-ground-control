@@ -22,7 +22,10 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 - A CloudReady account
 - Claude Code 2.1.356 or later, installed and logged in
 - On Linux: `bubblewrap` and `passt`. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
+- On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
+
+`ground-control status` shows what is missing.
 
 ## How it works
 
