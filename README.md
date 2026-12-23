@@ -8,8 +8,10 @@ Ground Control runs on your computer and starts a coding agent for each new chat
 
 - **One agent per chat.** Chats run side by side and don't wait for each other.
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
-- **Sandboxed.** Agents work in the folders of their project, without access to your other files and logins.
+- **One folder for all projects.** You choose it once, such as `~/dev`. An agent starts in the project of its chat and can work across the others.
+- **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
+- **Take over from a terminal.** A chat whose agent runs in a terminal can move to Ground Control. The old agent hands over its work.
 - **In your taskbar.** See which agents are running, open their chats, change permissions or stop them.
 - **Linux, macOS and Windows.**
 
@@ -38,10 +40,28 @@ Ground Control is tested automatically on Linux, macOS and Windows. On macOS, th
 
 1. Ground Control opens an outgoing connection to CloudReady. It doesn't open any ports.
 2. When you start a chat, CloudReady asks Ground Control for an agent.
-3. Ground Control checks your settings and starts the agent in your project's folder.
+3. Ground Control checks your settings and starts the agent in your folder, in the project that the chat is about if it finds it.
 4. The agent connects to the chat.
 
 CloudReady can only send a small, fixed set of messages. None of them can contain a command, a path or a setting, and anything unknown is rejected. The [protocol](PROTOCOL.md) describes every message.
+
+## The folder
+
+Ground Control has one folder on each computer, for all of your products in CloudReady. `ground-control install` takes the folder that you run it in, or the one after `--folder`. `ground-control folder <path>` changes it, for agents that start afterwards.
+
+- **Every agent can open everything in the folder**, including the other projects and keys in files such as `.env`. If projects have to be kept apart, choose a smaller folder.
+- **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
+- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules.
+- **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
+
+## Agents in a terminal
+
+When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Ground Control. Claude Code has to work inside the folder, and to be started with the command from CloudReady.
+
+After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts in the same place, reads it, and takes over when it is ready. Then Ground Control asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+
+- Ground Control looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
+- It only ends a program that it found itself, and only after a new agent took over from it. On Linux and macOS it never forces a program to end. On Windows, the program is closed.
 
 ## Permissions
 
@@ -50,7 +70,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Permission | Default |
 | --- | --- |
 | Start an agent for a new chat | Allow |
-| Read and edit files in the project folder | Allow |
+| Read and edit files in the folder | Allow |
 | Run commands | Allow |
 | Create branches and commits | Allow |
 | Push branches and create pull requests | Allow |
@@ -59,8 +79,8 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 
 - **Ask** shows the exact command in the chat. An answer counts once.
 - **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Ground Control pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
-- **Deploying** requires a login that you open for each product with `ground-control logins --add <path>`. With Ask, only the approved command can read it. With Allow, every command of the agent can.
-- **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` in the project are.
+- **Deploying** requires a login that you open with `ground-control logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can.
+- **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` of the project are.
 
 ## Sandbox
 
@@ -93,9 +113,9 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
 - A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
-- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the project folder.
-- Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created inside the project folder.
-- With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
+- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder.
+- Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created in the folder.
+- With the internet set to Allow, an agent can send out anything in the folder, from all projects. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
 - On macOS, devices in your local network can reach a server of an agent that listens on all addresses (`0.0.0.0`), whatever the internet is set to.
 - Use a login for deploying that has no other rights.
@@ -106,13 +126,13 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | Command | Description |
 | --- | --- |
 | `ground-control install` | Connect this computer to CloudReady |
-| `ground-control add` | Use the current folder for another product |
+| `ground-control folder` | Show the folder that agents work in, or change it |
 | `ground-control status` | Show the connection and running agents, and whether github.com has a newer version |
 | `ground-control permissions` | Show or change permissions |
 | `ground-control websites` | Show or change the list of allowed websites |
 | `ground-control logins` | Show or change the logins that agents can use to deploy |
 | `ground-control start`, `stop` | Start or stop Ground Control |
-| `ground-control login`, `logout` | Log in or out of CloudReady. Folders and permissions are kept |
+| `ground-control login`, `logout` | Log in or out of CloudReady. The folder and permissions are kept |
 | `ground-control uninstall` | Disconnect, and remove settings and autostart |
 
 Run `ground-control help` for all commands and options.

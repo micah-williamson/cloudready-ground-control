@@ -96,11 +96,13 @@ The Windows files aren't signed:
 
 ## Connect it
 
-Copy the setup command in CloudReady and run it in the folder of your project:
+Copy the setup command in CloudReady and run it in the folder that agents should work in. With several projects, that is the folder that contains them, such as `~/dev`:
 
 ```sh
 ground-control install --key <key> …
 ```
+
+To choose another folder than the one you are in, add `--folder <path>`. Ground Control has one folder for all products, and agents can open everything in it. `ground-control folder <path>` changes it later. See [The folder](../README.md#the-folder).
 
 If the folder of the program isn't in your PATH, type the full path instead of `ground-control`: `~/.local/bin/ground-control` on Linux and macOS, and `%LocalAppData%\Programs\ground-control\ground-control.exe` on Windows.
 
