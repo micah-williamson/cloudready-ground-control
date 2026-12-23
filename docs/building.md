@@ -34,6 +34,8 @@ This creates the file `ground-control`. It is statically linked, so the same fil
 | Arch Linux | `sudo pacman -S bubblewrap passt iproute2 util-linux` |
 | Alpine Linux | `sudo apk add bash bubblewrap passt iproute2 util-linux-misc` |
 
+The sandbox also uses `/dev/fuse`. On most distributions it is there without a package. The packages of FUSE itself, such as `fuse3`, aren't needed.
+
 `ground-control install` and `ground-control status` check the sandbox. If something is missing, they show what it is and, where known, the command to fix it. Ground Control doesn't install packages or change system settings.
 
 ## macOS
