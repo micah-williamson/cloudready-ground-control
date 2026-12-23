@@ -65,7 +65,7 @@ jobs:
   build-mac:
     name: build for macOS
     needs: version
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     # The secrets for signing are in this environment, which only tags "v*" and the branch main may use
     environment: ${{ (needs.version.outputs.publish == 'true' || github.ref == 'refs/heads/main') && 'signing' || '' }}
     outputs:
