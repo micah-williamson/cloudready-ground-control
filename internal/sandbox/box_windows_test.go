@@ -173,10 +173,12 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 	}
 	has("to a file", "file", "pwsh", "-NoProfile", "-Command", "echo 'to a file'")
 	has("to a file", "file", "cmd", "/c", "echo to a file")
-	has("inner", "bash", "-c", "'"+filepath.ToSlash(a.Prefix())+"' 'echo inner'")
 	has(filepath.Base(c.Dir), "bash", "-c", "echo $USERPROFILE")
 	if out, ok := a.do("bash", "-c", "exit 7"); ok || !strings.Contains(out, "7") {
 		t.Error("the code of the end is lost:", out)
+	}
+	if out, ok := a.do("bash", "-c", "kill -SEGV $$"); ok || !strings.Contains(out, "139") {
+		t.Error("a crash isn't told:", out)
 	}
 	for _, p := range []string{".ssh/id", ".agent/login", ".aws/credentials", "dev/other/code", "AppData/Local/ground-control/settings.json", "AppData/Roaming/app/login", "AppData/Local/ground-control/agents/a/box.json", "AppData/Local/ground-control/agents/a/plan.json"} {
 		a.fails("bash", "-c", "cat '"+filepath.ToSlash(filepath.Join(home, p))+"'")
@@ -473,7 +475,7 @@ func TestClaudeCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, how := range []string{"Git Bash", "Git Bash with the prefix", "PowerShell"} {
+	for _, how := range []string{"Git Bash", "PowerShell"} {
 		t.Run(how, func(t *testing.T) {
 			tool := "Bash"
 			if how == "PowerShell" {
@@ -507,9 +509,6 @@ func TestClaudeCode(t *testing.T) {
 			}
 			write(t, filepath.Join(home, ".agent", "commands.json"), string(commands))
 			cmd := box.Agent("python", filepath.Join(home, ".agent", "api.py"), claude, "-p", "go", "--output-format", "stream-json", "--verbose", "--allowedTools", tool, "--strict-mcp-config", "--setting-sources=", "--append-system-prompt-file", "CLAUDE.md")
-			if strings.Contains(how, "prefix") {
-				cmd.Env = append(cmd.Env, "CLAUDE_CODE_SHELL_PREFIX="+box.Prefix())
-			}
 			var out bytes.Buffer
 			var errs bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errs
@@ -521,7 +520,7 @@ func TestClaudeCode(t *testing.T) {
 			timer.Stop()
 			results, _ := os.ReadFile(filepath.Join(home, ".agent", "results.txt"))
 			t.Logf("commands: %d\n%s\n%s", box.Commands(), results, errs.String())
-			if len(results) == 0 || strings.Count(string(results), "SECRET") != 1 || !strings.Contains(strings.ReplaceAll(string(results), "8200", ""), "200") || !strings.Contains(string(results), "CLAUDE.md: True") || box.Commands() < 5 {
+			if len(results) == 0 || strings.Count(string(results), "SECRET") != 1 || !strings.Contains(strings.ReplaceAll(string(results), "8200", ""), "200") || !strings.Contains(string(results), "CLAUDE.md: True") || strings.Contains(string(results), "Exit code") || box.Commands() < 5 {
 				t.Error("see above")
 			}
 		})

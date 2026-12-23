@@ -86,8 +86,8 @@ type Box interface {
 	// After it, cmd.Wait works as usual, and cmd.Process.Kill ends the agent with everything that it started.
 	Start(cmd *exec.Cmd) error
 	// Prefix is a program that the agent has to put before each command. With one argument that is text for bash, with more it
-	// is a program and its arguments. On Linux it is only needed for what the agent starts without a shell: shells and git are in
-	// the box of the commands anyway. Elsewhere all depends on it.
+	// is a program and its arguments. On Linux and Windows it is only needed for what the agent starts without a shell: shells and git
+	// are in the box of the commands anyway. On a Mac all depends on it. On Windows it doesn't work in a command.
 	Prefix() string
 	// Once is for one command that the person allowed, and gives the text that the agent has to run in its place.
 	// Exactly that command then runs once with Config.Once open, whatever the agent does with the text.

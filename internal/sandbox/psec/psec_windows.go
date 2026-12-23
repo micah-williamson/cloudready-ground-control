@@ -27,6 +27,7 @@ var (
 	setJob    = kernel.NewProc("SetInformationJobObject")
 	assign    = kernel.NewProc("AssignProcessToJobObject")
 	endJob    = kernel.NewProc("TerminateJobObject")
+	queryJob  = kernel.NewProc("QueryInformationJobObject")
 	resume    = kernel.NewProc("ResumeThread")
 )
 
@@ -213,6 +214,14 @@ func NewJob() (syscall.Handle, error) {
 
 // EndJob ends what is in a job.
 func EndJob(job syscall.Handle) { endJob.Call(uintptr(job), 1) }
+
+// Started says how many programs have been in a job so far, with those that ended.
+func Started(job syscall.Handle) uint32 {
+	var info [12]uint32 // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+	const basic, total = 1, 9
+	queryJob.Call(uintptr(job), basic, uintptr(unsafe.Pointer(&info[0])), unsafe.Sizeof(info), 0)
+	return info[total]
+}
 
 // Identity is the SID of the environment that a process is in. Something outside can be opened for it, such as a pipe.
 func Identity(process syscall.Handle) (string, error) {

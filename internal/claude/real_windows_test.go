@@ -110,7 +110,7 @@ func realRun(t *testing.T, claude string, onlyPowerShell bool) {
 		m.add(shell, func(before string) map[string]any {
 			return map[string]any{"command": before[strings.LastIndex(before, "\n")+1:], "description": "x"}
 		}, func(got string) string {
-			if strings.Contains(got, "fatal:") || strings.Contains(got, "error:") {
+			if strings.Contains(got, "fatal:") || strings.Contains(got, "error:") || strings.HasPrefix(got, "Exit code") {
 				return "it failed"
 			}
 			return ""

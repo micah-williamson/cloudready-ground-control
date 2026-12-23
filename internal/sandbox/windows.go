@@ -123,7 +123,7 @@ func (b *box) build() error {
 			protected = append(protected, r)
 		}
 	}
-	shared := psec.Spec{Read: slices.Concat(c.Programs, installed(slices.Concat(c.Folders, []string{b.Home, b.Dir}, c.Closed)), c.Open.Read, protected, []string{b.inside.Prefix, b.shell("box", "box")}),
+	shared := psec.Spec{Read: slices.Concat(c.Programs, installed(slices.Concat(c.Folders, []string{b.Home, b.Dir}, c.Closed)), c.Open.Read, protected, []string{b.shell("box", "box")}),
 		Write: slices.Concat(c.Folders, c.Open.Write, []string{p.Temp}), UI: noClipboard}
 	for _, f := range c.Folders {
 		p.Held = append(p.Held, f)
@@ -470,7 +470,7 @@ func usable(shells map[string]string, try func(program, line string) error) (nam
 			continue
 		}
 		err := try(p, syscall.EscapeArg(p)+s[1])
-		for range 2 { // On ARM, Git Bash crashes now and then as it starts
+		for range 2 { // See crash.go
 			if err != nil {
 				err = try(p, syscall.EscapeArg(p)+s[1])
 			}

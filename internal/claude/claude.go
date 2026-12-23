@@ -188,7 +188,9 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 	}
 	if s.box != nil {
 		*cmd = s.box.Agent(argv...)
-		env = append(env, "CLAUDE_CODE_SHELL_PREFIX="+s.box.Prefix())
+		if runtime.GOOS != "windows" { // There it isn't needed, and would start a second bash in the one of each command
+			env = append(env, "CLAUDE_CODE_SHELL_PREFIX="+s.box.Prefix())
+		}
 	} else {
 		*cmd = exec.Command(argv[0], argv[1:]...)
 		(*cmd).Dir = s.job.Folders[0]

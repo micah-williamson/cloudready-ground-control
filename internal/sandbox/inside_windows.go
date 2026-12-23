@@ -41,7 +41,18 @@ type outside struct {
 	commands *room
 	mu       sync.Mutex
 	once     *room
-	running  map[uint32]syscall.Handle // The job of each command, by the process that asked for it
+	running  map[uint32]*command // By the process that asked for it
+}
+
+type command struct {
+	job  syscall.Handle
+	over bool // Someone ended it, so it isn't started again
+}
+
+// end needs the lock of outside.
+func (c *command) end() {
+	c.over = true
+	psec.EndJob(c.job)
 }
 
 // room is a box with sandbox-stay in it.
@@ -60,7 +71,7 @@ func outer(dir string, argv []string) error {
 	if err != nil {
 		return err
 	}
-	o := &outside{inside: in, dir: dir, running: map[uint32]syscall.Handle{}}
+	o := &outside{inside: in, dir: dir, running: map[uint32]*command{}}
 	data, err := os.ReadFile(filepath.Join(dir, "plan.json"))
 	if err == nil {
 		err = json.Unmarshal(data, &o.plan)
@@ -167,6 +178,7 @@ func outer(dir string, argv []string) error {
 	return nil
 }
 
+// wait gives the code that a program ends with.
 func wait(process syscall.Handle) (code uint32) {
 	syscall.WaitForSingleObject(process, syscall.INFINITE)
 	if err := syscall.GetExitCodeProcess(process, &code); err != nil {
@@ -191,7 +203,7 @@ func (o *outside) env(env []string, home string) (own []string) {
 	}
 	drive := filepath.VolumeName(home)
 	return append(own, "HOME="+home, "USERPROFILE="+home, "HOMEDRIVE="+drive, "HOMEPATH="+strings.TrimPrefix(home, drive), "APPDATA="+filepath.Join(home, "AppData", "Roaming"),
-		"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"), "TEMP="+o.plan.Temp, "TMP="+o.plan.Temp, "TMPDIR="+o.plan.Temp, "ComSpec="+o.plan.Shells["cmd"], "GROUND_CONTROL_SHELL="+o.plan.Shells["bash"])
+		"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"), "TEMP="+o.plan.Temp, "TMP="+o.plan.Temp, "TMPDIR="+o.plan.Temp, "ComSpec="+o.plan.Shells["cmd"])
 }
 
 // What sandbox-stay is told, and what it answers.
@@ -319,13 +331,12 @@ type request struct {
 }
 
 type response struct {
-	Code  uint32
-	Error string
+	Code  int
+	Error string // Said on the error output of the command
 }
 
 func (o *outside) answer(f *os.File, h syscall.Handle) {
-	code, err := o.run(f, h)
-	r := response{Code: code}
+	r, err := o.run(f, h)
 	if err != nil {
 		r = response{Code: 126, Error: err.Error()}
 	}
@@ -336,10 +347,10 @@ func (o *outside) answer(f *os.File, h syscall.Handle) {
 // An agent ends a command by the number of its process, which is that of sandbox-pass.
 var killing = regexp.MustCompile(`(?i)\btaskkill(?:\.exe)?\b.*?/pid\s+(\d+)`)
 
-func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
+func (o *outside) run(f *os.File, h syscall.Handle) (response, error) {
 	client, pid, err := clientOf(h)
 	if err != nil {
-		return 0, err
+		return response{}, err
 	}
 	handed := false
 	defer func() {
@@ -349,38 +360,38 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 	}()
 	var r request
 	if err := json.NewDecoder(f).Decode(&r); err != nil {
-		return 0, err
+		return response{}, err
 	}
 	if m := killing.FindStringSubmatch(r.Name + " " + r.Tail); m != nil && (r.Name == "taskkill" || r.Name == "cmd") {
 		n, _ := strconv.ParseUint(m[1], 10, 32)
 		o.mu.Lock()
-		job, ok := o.running[uint32(n)]
+		running, ok := o.running[uint32(n)]
 		if ok {
-			psec.EndJob(job)
+			running.end()
 		}
 		o.mu.Unlock()
 		if ok {
-			return 0, nil
+			return response{}, nil
 		}
 	}
 	if used, err := os.OpenFile(filepath.Join(o.dir, "used"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
-		return 0, err
+		return response{}, err
 	} else {
 		used.WriteString(".")
 		used.Close()
 	}
 	if slices.Contains(o.broken, r.Name) || r.Name == "sh" && slices.Contains(o.broken, "bash") {
-		return 0, fmt.Errorf("the installed %s doesn't start in the sandbox of Windows. Use %s for commands", r.Name, o.shell)
+		return response{}, fmt.Errorf("the installed %s doesn't start in the sandbox of Windows. Use %s for commands", r.Name, o.shell)
 	}
 	in, c := o.commands, psec.Command{Dir: r.Cwd}
 	env := o.env(o.forCommands(r.Env), o.plan.Home)
 	if m := token.FindStringSubmatch(r.Tail + decoded(r.Tail)); m != nil {
 		g, err := o.granted(m[1])
 		if err != nil {
-			return 0, err
+			return response{}, err
 		}
 		if in, err = o.forOnce(); err != nil {
-			return 0, err
+			return response{}, err
 		}
 		env = append(o.env(o.forCommands(r.Env), o.plan.HomeOnce), g.Env...)
 		c.Program, c.Line = o.text(o.shellFor(r.Name), g.Command)
@@ -390,18 +401,18 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 			c.Program = filepath.Join(filepath.Dir(o.plan.Shells["cmd"]), "taskkill.exe")
 		}
 		if c.Program == "" {
-			return 0, fmt.Errorf("%s doesn't work in the sandbox", r.Name)
+			return response{}, fmt.Errorf("%s doesn't work in the sandbox", r.Name)
 		}
 		c.Line = syscall.EscapeArg(c.Program) + " " + r.Tail
 	} else if len(r.Args) == 1 {
 		c.Program, c.Line = o.text(o.shell, r.Args[0])
 	} else if len(r.Args) > 1 {
 		if c.Program, err = find(r.Args[0], r.Cwd, env); err != nil {
-			return 0, err
+			return response{}, err
 		}
 		c.Line = joined(append([]string{c.Program}, r.Args[1:]...))
 	} else {
-		return 0, errors.New("no command")
+		return response{}, errors.New("no command")
 	}
 	c.Env = append(env, in.env...)
 
@@ -416,7 +427,7 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 		if s == 0 || syscall.DuplicateHandle(client, syscall.Handle(s), me, &c.Streams[i], 0, false, syscall.DUPLICATE_SAME_ACCESS) != nil {
 			if c.Streams[i], err = syscall.Open("NUL", syscall.O_RDWR, 0); err != nil {
 				letGo()
-				return 0, err
+				return response{}, err
 			}
 		}
 		opened = append(opened, c.Streams[i])
@@ -432,7 +443,7 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 		pipe, end, err := throughPipe(file, i == 0)
 		if err != nil {
 			letGo()
-			return 0, err
+			return response{}, err
 		}
 		c.Streams[i], opened = pipe, append(opened, pipe)
 		before := flush
@@ -440,38 +451,66 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 	}
 	if c.Job, err = psec.NewJob(); err != nil {
 		letGo()
-		return 0, err
+		return response{}, err
 	}
 	process, _, err := in.Start(c)
-	letGo()
 	if err != nil {
+		letGo()
 		flush()
 		syscall.CloseHandle(c.Job)
-		return 0, fmt.Errorf("%s can't be started: %w", c.Program, err)
+		return response{}, fmt.Errorf("%s can't be started: %w", c.Program, err)
 	}
-	defer syscall.CloseHandle(process)
+	this := &command{job: c.Job}
 	o.mu.Lock()
-	o.running[pid] = c.Job
+	o.running[pid] = this
 	o.mu.Unlock()
 	var ended atomic.Bool
 	handed = true
+	done := make(chan struct{})
 	go func() {
 		defer syscall.CloseHandle(client)
 		// Whoever asked has gone before the end, so the command goes too. What it left running after its end stays
-		if r, _ := syscall.WaitForSingleObject(client, syscall.INFINITE); r == syscall.WAIT_OBJECT_0 && !ended.Load() {
-			psec.EndJob(c.Job)
-		}
+		r, _ := syscall.WaitForSingleObject(client, syscall.INFINITE)
 		o.mu.Lock()
-		if o.running[pid] == c.Job {
+		if r == syscall.WAIT_OBJECT_0 && !ended.Load() {
+			this.end()
+		}
+		if o.running[pid] == this {
 			delete(o.running, pid)
 		}
 		o.mu.Unlock()
+		<-done
 		syscall.CloseHandle(c.Job)
 	}()
-	code := wait(process)
+	defer close(done)
+	shell := strings.TrimSuffix(strings.ToLower(filepath.Base(c.Program)), ".exe")
+	again := func() bool { // Under the lock, so that nobody ends the command in between
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if this.over {
+			return false
+		}
+		next, _, err := in.Start(c)
+		if err == nil {
+			syscall.CloseHandle(process)
+			process = next
+		}
+		return err == nil
+	}
+	code, before, unstarted := wait(process), uint32(0), false
+	for try := 1; ; try++ {
+		all := psec.Started(c.Job)
+		unstarted = neverStarted(shell, code, all-before)
+		if before = all; !unstarted || try == 3 || !again() {
+			break
+		}
+		code = wait(process)
+	}
+	syscall.CloseHandle(process)
+	letGo()
 	flush()
 	ended.Store(true)
-	return code, nil
+	return response{Code: plain(shell, code), Error: crashed(shell, code, unstarted)}, nil
 }
 
 // throughPipe gives a pipe in place of a file, and takes the file over. After end, all that was written until then is in the file.
@@ -738,9 +777,6 @@ func pass() error {
 	r := request{Name: strings.ToLower(strings.TrimSuffix(strings.ToLower(filepath.Base(program)), ".exe")), Args: os.Args[1:], Env: os.Environ()}
 	pipe, err := os.ReadFile(filepath.Join(filepath.Dir(program), pipeFile))
 	if err != nil {
-		if r.Name == prefixName { // It is in the box of the commands already
-			return direct(r.Args)
-		}
 		return err
 	}
 	line := syscall.GetCommandLine()
@@ -765,22 +801,10 @@ func pass() error {
 		return err
 	}
 	if a.Error != "" {
-		return errors.New(a.Error)
+		fmt.Fprintln(os.Stderr, said+a.Error)
 	}
-	os.Exit(int(a.Code))
+	os.Exit(a.Code)
 	return nil
-}
-
-func direct(args []string) error {
-	switch len(args) {
-	case 0:
-		return errors.New("no command")
-	case 1:
-		args = []string{os.Getenv("GROUND_CONTROL_SHELL"), "-c", args[0]}
-	}
-	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return ended(cmd.Run())
 }
 
 // afterFirst takes the name of the program off a command line, and leaves the rest as it is: programs take it apart in their own ways.

@@ -13,7 +13,7 @@ Runs an agent and its commands with access to the folders of one product.
 - Call `sandbox.Hook()` first in `main`, and build with `CGO_ENABLED=0` on Linux.
 - Create a box with `New`, get the command with `Agent`, and call `Start`, `Wait` and `Close`.
 - `Start` verifies the sandbox and returns an error if it doesn't hold.
-- `Box.Prefix()` is the shell prefix that runs a command inside the sandbox.
+- `Box.Prefix()` is the shell prefix that runs a command inside the sandbox. It isn't needed on Windows.
 - `Config.Open` makes paths and variables available to all commands. `Config.Once` makes them available to one approved command.
 - `GROUND_CONTROL_PORTS` contains the ports for servers that the person should see. `Box.Dial` connects to them, and [browser](../browser/README.md) shows them in a window.
 - On Linux and Windows, these ports are only open on the computer with `Allow`. On Windows they are at `127.0.0.2`, see `Limits.Address`, and without `Allow` there are none.
@@ -48,6 +48,7 @@ The agent and its commands are in two separate environments. The agent finds thi
 - On macOS, a server that listens on all addresses (`0.0.0.0`) is reachable from the local network, also with `Never`. Seatbelt can't distinguish it from `127.0.0.1`. Bind servers to `127.0.0.1`.
 - Files that run code later, such as `.mcp.json`, are read-only. If one doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. On macOS they can't.
 - On Windows, the folders of the project can't be renamed or deleted while an agent runs.
+- On Windows, Git Bash up to 2.98.0-rc1 crashes in about 1 of 100 starts in the sandbox, before it runs anything. This is a [bug in its runtime](https://github.com/git-for-windows/msys2-runtime/pull/155), fixed for later versions. Ground Control starts the shell of a command again when this happens. It can't do this for a `sh` that another program starts, such as Git for an alias or a hook.
 - On Windows, programs that connect to a blocked local server wait until they time out.
 - On Windows, no server of the computer can be opened to the agent: `New` returns an error for `Config.Local`. A filter can lead the agent to one, see `Config.Own`.
 
