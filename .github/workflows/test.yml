@@ -70,8 +70,9 @@ jobs:
           jq -r 'select(.Action == "output" and .Test == null and (.Output | test("^(ok|FAIL|[?]) "))) | .Output | rtrimstr("\n")' test.json
           jq -r 'select(.Action == "skip" and .Test) | (.Package | split("/") | last) + ": " + .Test' test.json | annotate "notice title=Skipped on ${{ matrix.os }}"
           if [ $result != 0 ]; then
-            jq -rjs 'map(select(.Action == "fail") | [.Package, .Test]) as $failed | .[]
-              | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] as $one | any($failed[]; . == $one))))
+            # A test that got stuck has no end. What all others did at that moment is in its output
+            jq -rjs '(map(select(.Action == "pass" or .Action == "skip") | {key: ([.Package, .Test] | tostring), value: true}) | from_entries) as $fine | .[]
+              | select(.Action == "build-output" or (.Action == "output" and ($fine[[.Package, .Test] | tostring] | not)))
               | .Output' test.json > failed.log
             cat failed.log
             grep -vE '^(ok|[?]|=== RUN|=== PAUSE|=== CONT|PASS)' failed.log | annotate "error title=go test on ${{ matrix.os }}"

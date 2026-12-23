@@ -41,7 +41,7 @@ func TestAnAgentShowsAPage(t *testing.T) {
 			fake.LeaveOut(t, "bwrap or unshare doesn't work here")
 		}
 		dir := filepath.Dir(pretend)
-		if fake.World([]string{dir, filepath.Dir(self)}, map[string]string{"GROUND_CONTROL_TEST_BUILT": dir, "GROUND_CONTROL_TEST_SELF": self}, "-test.run=^TestAnAgentShowsAPage$", "-test.v="+fmt.Sprint(testing.Verbose())) != 0 {
+		if fake.World([]string{dir, filepath.Dir(self)}, map[string]string{"GROUND_CONTROL_TEST_BUILT": dir, "GROUND_CONTROL_TEST_SELF": self}, "-test.run=^TestAnAgentShowsAPage$", "-test.timeout=5m", "-test.v="+fmt.Sprint(testing.Verbose())) != 0 {
 			t.Error("it failed in the world of the tests")
 		}
 		return

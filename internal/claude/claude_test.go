@@ -285,8 +285,14 @@ func (r *try) start() *try {
 	go func() { r.over <- r.runner.Run(ctx, r.job, r.host) }()
 	r.Cleanup(func() {
 		stop()
-		if r.over != nil {
-			<-r.over
+		if r.over == nil {
+			return
+		}
+		select {
+		case <-r.over:
+		case <-time.After(time.Minute):
+			all := make([]byte, 1<<20)
+			r.Errorf("it doesn't end. %s\n%s", r.logged(), all[:runtime.Stack(all, true)])
 		}
 	})
 	r.eventually("it runs", func() bool {
@@ -443,6 +449,9 @@ type started struct {
 func (r *try) starts() (all []started) {
 	r.Helper()
 	for line := range strings.Lines(r.file("started")) {
+		if !strings.HasSuffix(line, "\n") {
+			break // it is being written
+		}
 		var s started
 		if err := json.Unmarshal([]byte(line), &s); err != nil {
 			r.Fatal(err)
