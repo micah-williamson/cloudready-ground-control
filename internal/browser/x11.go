@@ -2,6 +2,7 @@ package browser
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -42,7 +43,7 @@ type ids struct{ base, mask uint32 }
 var xDisplay = regexp.MustCompile(`^(?:unix|unix/)?:([0-9]{1,5})(?:\.[0-9]+)?$`)
 
 // newX asks the X server for a key of an untrusted program. The key ends a minute after the last window that used it.
-func newX(dir string, env []string) (*xScreen, error) {
+func newX(ctx context.Context, dir string, env []string) (*xScreen, error) {
 	display := value(env, "DISPLAY")
 	m := xDisplay.FindStringSubmatch(display)
 	if m == nil {
@@ -50,14 +51,14 @@ func newX(dir string, env []string) (*xScreen, error) {
 	}
 	x := &xScreen{socket: "/tmp/.X11-unix/X" + m[1], display: display, env: env}
 	file := filepath.Join(dir, "x-key")
-	made := exec.Command("xauth", "-f", file, "generate", display, ".", "untrusted", "timeout", "60")
+	made := exec.CommandContext(ctx, "xauth", "-f", file, "generate", display, ".", "untrusted", "timeout", "60")
 	made.Env = env
 	said, err := made.CombinedOutput()
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, Problem("xauth is missing, which gives the window its own access to the screen")
 	}
 	// It also ends without an error when it failed
-	listed := exec.Command("xauth", "-f", file, "list")
+	listed := exec.CommandContext(ctx, "xauth", "-f", file, "list")
 	listed.Env = env
 	key, listErr := listed.Output()
 	os.Remove(file)
@@ -253,7 +254,9 @@ func (x *xScreen) check() error {
 // raise brings the window in front of the others, which the browser can't do by itself. With `use`, the window also gets the keyboard. Ground Control
 // asks for this with the key of the person, and only for windows that came through connect.
 func (x *xScreen) raise(use bool) (there bool, err error) {
-	listed := exec.Command("xauth", "list", x.display)
+	ctx, done := context.WithTimeout(context.Background(), patient)
+	defer done()
+	listed := exec.CommandContext(ctx, "xauth", "list", x.display)
 	listed.Env = x.env
 	said, _ := listed.Output() // without a key, the X server may know the person anyway
 	var key []byte

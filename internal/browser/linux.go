@@ -95,7 +95,7 @@ func start(ctx context.Context, c Config, s Server, port int) (_ window, err err
 		args = append(args, "--perms", "0700", "--dir", "/run/screen", "--ro-bind", file, "/run/screen/wayland-0")
 		inEnv = append(inEnv, "XDG_RUNTIME_DIR=/run/screen", "WAYLAND_DISPLAY=wayland-0")
 	case value(env, "DISPLAY") != "":
-		screen, err := newX(c.Dir, env)
+		screen, err := newX(ctx, c.Dir, env)
 		if err != nil {
 			return nil, err
 		}

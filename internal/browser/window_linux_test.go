@@ -420,7 +420,7 @@ func TestNoWindowWithoutItsSandbox(t *testing.T) {
 			return string(out)
 		}
 		run("generate", value(env, "DISPLAY"), ".", "trusted")
-		x, err := newX(t.TempDir(), env)
+		x, err := newX(t.Context(), t.TempDir(), env)
 		if err != nil {
 			t.Fatal(err)
 		}

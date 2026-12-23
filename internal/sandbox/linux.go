@@ -863,7 +863,7 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 			return insideTry(ctx, bwrap, pasta)
 		}
 		cmd := exec.CommandContext(ctx, program, "sandbox-try", bwrap, pasta)
-		cmd.Env = append(os.Environ(), trying+"=1")
+		cmd.Env, cmd.WaitDelay = append(os.Environ(), trying+"=1"), time.Second
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return errors.New(cmp.Or(strings.TrimPrefix(string(bytes.TrimSpace(out)), said), err.Error()))
@@ -876,14 +876,24 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 	return list
 }
 
+// tryFor is how long each of the two can take. They mostly need less than a tenth of a second.
+const tryFor = 20 * time.Second
+
 // insideTry makes a network, and a box in a box, which is what agents need. Some systems only allow a part of that.
 func insideTry(ctx context.Context, bwrap, pasta string) error {
 	box := []string{bwrap, "--unshare-user", "--unshare-pid", "--unshare-net", "--dev-bind", "/", "/", "--proc", "/proc", "--"}
 	network := []string{pasta, "--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"}
 	for _, argv := range [][]string{append(slices.Concat(box, box), find("true")), append(network, find("true"))} {
+		ctx, done := context.WithTimeout(ctx, tryFor)
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-		cmd.Env = clean
-		if out, err := cmd.CombinedOutput(); err != nil {
+		cmd.Env, cmd.WaitDelay = clean, time.Second
+		out, err := cmd.CombinedOutput()
+		late := ctx.Err() != nil
+		done()
+		if late {
+			return fmt.Errorf("%s didn't end", filepath.Base(argv[0]))
+		}
+		if err != nil {
 			return errors.New(cmp.Or(string(bytes.TrimSpace(out)), err.Error()))
 		}
 	}
