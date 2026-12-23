@@ -53,6 +53,7 @@ func (r *trial) stops(n int) {
 	fake.Eventually(r.t, "it stopped", func() bool { return len(r.Look().Agents) == 0 })
 }
 
+// again starts Ground Control anew, for the nth connection. The one before has to be there already, or nobody knows which of them is the nth.
 func (r *trial) again(connection int) {
 	r.t.Helper()
 	r.quit()
@@ -62,11 +63,12 @@ func (r *trial) again(connection int) {
 
 func TestWhereAnAgentStarts(t *testing.T) {
 	r := set(t, nil)
+	r.server.Connected(1)
 	made := r.dirs("app", "clients/shop", "old/shop", "docs")
 	app, shop, old, docs := made[0], made[1], made[2], made[3]
 	found := []string{app, shop}
 	r.repositories = func(context.Context, string) ([]string, error) { return found, nil }
-	r.again(1)
+	r.again(2)
 
 	// The only repository with the name of the product, however it is written
 	a, at := r.starts(1)
@@ -102,7 +104,7 @@ func TestWhereAnAgentStarts(t *testing.T) {
 		}
 	}
 	r.stops(2)
-	r.again(2)
+	r.again(3)
 	if _, at = r.starts(3); at != docs {
 		t.Errorf("in %s", at)
 	}
@@ -116,7 +118,7 @@ func TestWhereAnAgentStarts(t *testing.T) {
 		if err := private.Write(r.store.Projects(), []byte(data)); err != nil {
 			t.Fatal(err)
 		}
-		r.again(3 + i)
+		r.again(4 + i)
 		if _, at = r.starts(4 + i); at != shop {
 			t.Errorf("%q: in %s", path, at)
 		}
@@ -125,7 +127,7 @@ func TestWhereAnAgentStarts(t *testing.T) {
 	// A broken file is thrown away.
 	r.quit()
 	private.Write(r.store.Projects(), []byte(`[{"product":`))
-	r.again(6)
+	r.again(7)
 	if _, at = r.starts(7); at != shop || !strings.Contains(r.log(), "list of projects was broken") {
 		t.Errorf("in %s\n%s", at, r.log())
 	}
@@ -135,8 +137,9 @@ func quoted(path string) string { return `"` + strings.ReplaceAll(path, `\`, `\\
 
 func TestWhenTheRepositoriesCannotBeListed(t *testing.T) {
 	r := set(t, nil)
+	r.server.Connected(1)
 	r.repositories = func(context.Context, string) ([]string, error) { return nil, errors.New("too many") }
-	r.again(1)
+	r.again(2)
 	if _, at := r.starts(1); at != r.folder {
 		t.Errorf("in %s", at)
 	}
