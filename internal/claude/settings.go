@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -170,7 +171,7 @@ func instructions(job agents.Job, box sandbox.Box, page bool) string {
 		if ports := box.Ports(); page {
 			say("- When you made something that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)
 		} else if len(ports) > 0 && job.Settings.Permissions.Internet == protocol.Allow {
-			say("- For a page that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS). They open it as http://127.0.0.1:%d, on this computer only.", ports[0], ports[len(ports)-1], ports[0])
+			say("- For a page that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS). They open it as http://%s:%d, on this computer only.", ports[0], ports[len(ports)-1], cmp.Or(box.Limits().Address, "127.0.0.1"), ports[0])
 		}
 	}
 	say("- `git push` doesn't work. Use the tools of %s instead: push for one branch, pull_request, merge, and fetch when `git fetch` wants a login. Hooks before a push don't run there, so run such checks yourself.", own)

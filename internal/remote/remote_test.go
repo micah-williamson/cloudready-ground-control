@@ -239,6 +239,45 @@ func TestFetch(t *testing.T) {
 	hub.Git(t, r.folder, "rev-parse", "origin/again")
 }
 
+func TestFetchInPowerShell(t *testing.T) {
+	if _, err := exec.LookPath("pwsh"); err != nil {
+		t.Skip("there is no PowerShell here")
+	}
+	r := set(t, nil)
+	other := t.TempDir()
+	hub.Git(t, other, "clone", "-q", r.hub.Folder+"/shop.git", ".")
+	hub.Git(t, other, "switch", "-qc", "theirs#1")
+	hub.Git(t, other, "commit", "-q", "--allow-empty", "-m", "of someone else")
+	hub.Git(t, other, "push", "-q", "origin", "theirs#1")
+	run := func() {
+		t.Helper()
+		done, err := r.Fetch(t.Context(), "", "origin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		into := t.TempDir()
+		if err := done.Put(into, "it's x"); err != nil {
+			t.Fatal(err)
+		}
+		command := done.PowerShell
+		for file := range done.Files {
+			command = strings.ReplaceAll(command, "{}/"+file, "'"+strings.ReplaceAll(filepath.ToSlash(filepath.Join(into, "it's x", file)), "'", "''")+"'")
+		}
+		cmd := exec.Command("pwsh", "-NoProfile", "-NonInteractive", "-Command", command)
+		cmd.Dir = r.folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %s", command, out)
+		}
+	}
+	run() // with a bundle
+	if got := hub.Git(t, r.folder, "log", "-1", "--format=%s", "origin/theirs#1"); got != "of someone else" {
+		t.Error(got)
+	}
+	hub.Git(t, other, "push", "-q", "origin", "theirs#1:again")
+	run() // without one
+	hub.Git(t, r.folder, "rev-parse", "origin/again")
+}
+
 func TestLinkInTheWay(t *testing.T) {
 	into, outside := t.TempDir(), t.TempDir()
 	file := filepath.Join(outside, "file")

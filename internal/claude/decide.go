@@ -33,7 +33,7 @@ const never = "The person doesn't allow this on their computer (%s). Don't look 
 func (s *session) decide(ctx context.Context, tool string, input jsontext.Value) verdict {
 	switch tool {
 	case "Bash", "PowerShell", "Monitor":
-		return s.command(ctx, input)
+		return s.command(ctx, tool, input)
 	case "Read", "Glob", "Grep":
 		return s.file(ctx, input, false)
 	case "Edit", "Write", "NotebookEdit":
@@ -87,7 +87,18 @@ func label(of protocol.Asked) string {
 	}[of]
 }
 
-func (s *session) command(ctx context.Context, input jsontext.Value) verdict {
+// look reads a command as the shell of the tool does. Which one Monitor takes on Windows depends on what is installed, so it is read as both there.
+func look(tool, command string) commands.Found {
+	switch {
+	case tool == "PowerShell":
+		return commands.LookPowerShell(command)
+	case tool == "Monitor" && runtime.GOOS == "windows":
+		return commands.LookEither(command)
+	}
+	return commands.Look(command)
+}
+
+func (s *session) command(ctx context.Context, tool string, input jsontext.Value) verdict {
 	var fields map[string]jsontext.Value
 	var command string
 	if err := json.Unmarshal(input, &fields); err != nil || json.Unmarshal(fields["command"], &command) != nil || strings.TrimSpace(command) == "" {
@@ -96,7 +107,7 @@ func (s *session) command(ctx context.Context, input jsontext.Value) verdict {
 	if s.wasHanded(command) {
 		return verdict{allow: true}
 	}
-	f := commands.Look(command)
+	f := look(tool, command)
 	use := "Use the tool %s of " + own + " for this. In a command it has no login."
 	switch {
 	case f.Push:
@@ -181,10 +192,15 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 		path = filepath.Join(s.job.Folders[0], path)
 	}
 	path = resolved(filepath.Clean(path))
+	// On Windows, the temporary folder of a sandboxed agent is beside the settings of Ground Control, and it reads what it wrote there
+	if runtime.GOOS == "windows" && s.box != nil && within(path, resolved(s.shared)) {
+		return verdict{allow: true}
+	}
 	if within(path, resolved(s.runner.Store.Folder)) {
 		return no("The settings of Ground Control are closed for agents.")
 	}
 	for _, folder := range s.job.Folders {
+		folder = resolved(folder) // It can be reached through a link
 		if !within(path, folder) {
 			continue
 		}
@@ -225,11 +241,12 @@ func protected(folder, path string) bool {
 
 // resolved follows the links in a path, as far as it is there.
 func resolved(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	if to, err := followed(path); err == nil {
+		return to
 	}
 	if above := filepath.Dir(path); above != path {
-		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		// A junction of Windows counts as irregular
+		if info, err := os.Lstat(path); err == nil && info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return string(filepath.Separator) // a link to nowhere: a file would be made there, so it counts as outside
 		}
 		return filepath.Join(resolved(above), filepath.Base(path))

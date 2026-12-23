@@ -28,7 +28,7 @@ import (
 
 // The variables are those of the tests of the sandbox: GROUND_CONTROL_TEST_TOOLS has a pasta that isn't installed, and with
 // GROUND_CONTROL_TEST_REQUIRE=1 nothing is left out. GROUND_CONTROL_TEST_SELF is a build of testdata/self to use, such as one that has an
-// AppArmor profile.
+// AppArmor profile. GROUND_CONTROL_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
 var self, pretend string
 
 func TestMain(m *testing.M) {
@@ -49,11 +49,15 @@ func TestMain(m *testing.M) {
 		ending = ".exe"
 	}
 	self, pretend = filepath.Join(dir, "self"+ending), filepath.Join(dir, "claude"+ending)
-	for to, from := range map[string]string{self: "./testdata/self", pretend: "./testdata/claude"} {
-		build := exec.Command("go", "build", "-o", to, from)
-		build.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if out, err := build.CombinedOutput(); err != nil {
-			panic(string(out))
+	if built := os.Getenv("GROUND_CONTROL_TEST_BUILT"); built != "" {
+		self, pretend = filepath.Join(built, "self"+ending), filepath.Join(built, "claude"+ending)
+	} else {
+		for to, from := range map[string]string{self: "./testdata/self", pretend: "./testdata/claude"} {
+			build := exec.Command("go", "build", "-o", to, from)
+			build.Env = append(os.Environ(), "CGO_ENABLED=0")
+			if out, err := build.CombinedOutput(); err != nil {
+				panic(string(out))
+			}
 		}
 	}
 	if p := os.Getenv("GROUND_CONTROL_TEST_SELF"); p != "" {
@@ -77,6 +81,7 @@ type host struct {
 	withdrew int
 	page     func() error
 	refused  []string
+	base     string // where CloudReady is, for the addresses with a new key
 }
 
 func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
@@ -115,7 +120,7 @@ func (h *host) NewKey(context.Context) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.keys++
-	return fmt.Sprintf("http://127.0.0.1:9/mcp/NEWKEY%d", h.keys), nil
+	return fmt.Sprintf("%s/mcp/NEWKEY%d", h.base, h.keys), nil
 }
 
 func (h *host) Reconnected() <-chan struct{} { h.mu.Lock(); defer h.mu.Unlock(); return h.back }
@@ -158,24 +163,29 @@ func leaveOut(t *testing.T, why string) {
 func computer(t *testing.T, boxed bool) *try {
 	t.Helper()
 	if boxed {
-		if runtime.GOOS != "linux" {
-			t.Skip("the sandbox was only tried on Linux")
+		switch {
+		case runtime.GOOS == "darwin":
+			t.Skip("these weren't tried with the sandbox of macOS")
+		case !sandbox.Supported():
+			leaveOut(t, "this computer has no sandbox")
 		}
 		if p := sandbox.Problems(t.Context()); len(p) > 0 {
 			leaveOut(t, fmt.Sprint(p))
 		}
 	}
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := homeFolder(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
 	store := settings.Store{Folder: filepath.Join(home, ".config", "ground-control")}
 	t.Setenv("GROUND_CONTROL_HOME", store.Folder)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "of another one")
-	r := &try{T: t, host: &host{back: make(chan struct{}), answers: make(chan bool, 10)}, home: home, folder: filepath.Join(home, "dev", "shop"),
+	// The sandbox of Windows can't lead to a CloudReady on this computer while the internet is open, so theirs is elsewhere
+	cloudready := "http://127.0.0.1:9"
+	if runtime.GOOS == "windows" {
+		cloudready = "https://cloudready.example"
+	}
+	r := &try{T: t, host: &host{back: make(chan struct{}), answers: make(chan bool, 10), base: cloudready}, home: home, folder: filepath.Join(home, "dev", "shop"),
 		runner: &Runner{Store: store, Self: self, Pauses: slices.Repeat([]time.Duration{10 * time.Millisecond}, 4)}}
 	r.write(".claude/.credentials.json", "SECRET-LOGIN")
 	r.write(".claude/settings.json", "{}")
@@ -198,12 +208,63 @@ func computer(t *testing.T, boxed bool) *try {
 	r.write("bin/"+name, string(program))
 	os.Chmod(home+"/bin/"+name, 0o755)
 	t.Setenv("PATH", filepath.Join(home, "bin")+string(filepath.ListSeparator)+os.Getenv("PATH"))
-	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: "Shop", Address: "http://127.0.0.1:9/mcp/FIRSTKEY", Folders: []string{r.folder}, Settings: settings.Defaults(),
+	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: "Shop", Address: cloudready + "/mcp/FIRSTKEY", Folders: []string{r.folder}, Settings: settings.Defaults(),
 		Sandbox: protocol.SandboxOff}
 	if boxed {
 		r.job.Sandbox = protocol.SandboxOn
 	}
 	return r
+}
+
+// homeFolder makes an empty one. On Windows it is in that of the person, as in the tests of the sandbox: the temporary folder is opened to
+// programs in other ways.
+func homeFolder(t *testing.T) string {
+	t.Helper()
+	dir := ""
+	if runtime.GOOS == "windows" {
+		real, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dir, err = os.MkdirTemp(real, "gc-home-"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { sandbox.Remove(dir) })
+		t.Setenv("LOCALAPPDATA", filepath.Join(dir, "AppData", "Local"))
+		t.Setenv("APPDATA", filepath.Join(dir, "AppData", "Roaming"))
+	} else {
+		dir = t.TempDir()
+	}
+	home, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// link makes a link to a folder. On Windows it is a junction, which needs no rights, as a symbolic link does there.
+func link(t *testing.T, to, at string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", at, to).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+}
+
+// quoted is a path as a word of a command of bash, also of Git Bash.
+func quoted(path string) string { return "'" + filepath.ToSlash(path) + "'" }
+
+// closed says whether a command couldn't open a file. On Linux it isn't there for it, and Windows refuses it.
+func closed(said string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.Contains(said, "FAILED") && !strings.Contains(said, "SECRET")
+	}
+	return strings.Contains(said, "No such file")
 }
 
 func (r *try) write(path, text string) {
@@ -257,7 +318,11 @@ func (r *try) ends() error {
 
 func (r *try) eventually(what string, is func() bool) {
 	r.Helper()
-	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+	wait := 20 * time.Second
+	if runtime.GOOS == "windows" { // where the sandbox takes its time to start
+		wait = time.Minute
+	}
+	for end := time.Now().Add(wait); !is(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			r.Fatalf("never happened: %s. %s", what, r.logged())
 		}
@@ -516,10 +581,12 @@ func TestPermissions(t *testing.T) {
 
 func TestLinksOutOfTheFolder(t *testing.T) {
 	r := computer(t, true)
-	os.Symlink(r.home+"/.ssh", r.folder+"/link")
-	os.Symlink(r.home+"/nowhere", r.folder+"/dangling")
-	os.Remove(r.folder + "/CLAUDE.md")
-	os.Symlink(r.home+"/.ssh/id", r.folder+"/CLAUDE.md")
+	link(t, filepath.Join(r.home, ".ssh"), filepath.Join(r.folder, "link"))
+	link(t, filepath.Join(r.home, "nowhere"), filepath.Join(r.folder, "dangling"))
+	if runtime.GOOS != "windows" { // A junction can't lead to a file
+		os.Remove(r.folder + "/CLAUDE.md")
+		os.Symlink(r.home+"/.ssh/id", r.folder+"/CLAUDE.md")
+	}
 	r.start()
 	for _, path := range []string{"/link/id", "/link/new", "/dangling"} {
 		if may := r.may("Write", map[string]any{"file_path": r.folder + path}); !strings.Contains(may, "outside") {
@@ -528,6 +595,34 @@ func TestLinksOutOfTheFolder(t *testing.T) {
 	}
 	if strings.Contains(r.starts()[0].Files["--append-system-prompt-file"], "SECRET") {
 		t.Error("a link instead of CLAUDE.md gave it a file of the person")
+	}
+}
+
+func TestWhereALinkLeads(t *testing.T) {
+	home := homeFolder(t)
+	folder, secret := filepath.Join(home, "shop"), filepath.Join(home, "secret")
+	for _, d := range []string{folder, secret} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(secret, "CLAUDE.md"), []byte("SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link(t, secret, filepath.Join(folder, ".claude"))
+	link(t, filepath.Join(home, "nowhere"), filepath.Join(folder, "dangling"))
+	for path, want := range map[string]string{
+		filepath.Join(folder, ".claude", "CLAUDE.md"):   filepath.Join(secret, "CLAUDE.md"),
+		filepath.Join(folder, ".claude", "new", "file"): filepath.Join(secret, "new", "file"),
+		filepath.Join(folder, "new"):                    filepath.Join(folder, "new"),
+		filepath.Join(folder, "dangling"):               string(filepath.Separator),
+	} {
+		if got := resolved(path); !strings.EqualFold(got, want) { // Windows has no upper and lower case
+			t.Errorf("%s leads to %s, and not %s", path, got, want)
+		}
+	}
+	if got := project([]string{folder}); strings.Contains(got, "SECRET") {
+		t.Error("a link gave the agent a file from elsewhere:", got)
 	}
 }
 
@@ -556,7 +651,7 @@ func TestAsk(t *testing.T) {
 		t.Error("an answer was remembered")
 	}
 	asks(true, "Bash", map[string]any{"command": "npm test && npm run deploy"}, "deploy: npm test && npm run deploy")
-	asks(true, "Edit", map[string]any{"file_path": r.folder + "/README.md", "new_string": "x"}, "edit: "+settings.Show(r.folder+"/README.md"))
+	asks(true, "Edit", map[string]any{"file_path": r.folder + "/README.md", "new_string": "x"}, "edit: "+settings.Show(filepath.Join(r.folder, "README.md")))
 	before := len(r.questions())
 	if r.may("Read", map[string]any{"file_path": r.folder + "/README.md"}) != "yes" || len(r.questions()) != before {
 		t.Error("reading was asked about")
@@ -590,7 +685,11 @@ func TestNever(t *testing.T) {
 	if may := r.may("WebFetch", map[string]any{"url": "https://example.com"}); may == "yes" {
 		t.Error("it has the internet")
 	}
-	if got := r.run("cat /proc/net/route"); strings.Count(strings.TrimSpace(got), "\n") > 0 {
+	if runtime.GOOS == "windows" {
+		if got := r.run("curl -sS -m 5 https://example.com 2>&1"); !strings.Contains(got, "FAILED") {
+			t.Error("commands have the internet", got)
+		}
+	} else if got := r.run("cat /proc/net/route"); strings.Count(strings.TrimSpace(got), "\n") > 0 {
 		t.Error("commands have the internet", got)
 	}
 }
@@ -602,11 +701,11 @@ func TestTheSandbox(t *testing.T) {
 	r.job.Logins, r.job.Settings.Permissions.Deploy = []string{login}, protocol.Ask
 	r.start()
 	for _, path := range []string{"/.ssh/id", "/.claude/.credentials.json", "/.claude.json", "/dev/other/code", "/.config/ground-control/settings.json"} {
-		if got := r.run("cat " + r.home + path); !strings.Contains(got, "No such file") {
+		if got := r.run("cat " + quoted(r.home+path)); !closed(got) {
 			t.Errorf("a command could open %s: %s", path, got)
 		}
 	}
-	if got := r.run("cat " + login); strings.Contains(got, "SECRET") {
+	if got := r.run("cat " + quoted(login)); strings.Contains(got, "SECRET") {
 		t.Error("every command could open the login for deploying")
 	}
 	if got := r.do(map[string]any{"own": r.home + "/.claude/.credentials.json"}); got != "SECRET-LOGIN" {
@@ -618,12 +717,19 @@ func TestTheSandbox(t *testing.T) {
 	if got := r.run("echo x > new; cat new"); got != "x\n" {
 		t.Error(got)
 	}
-	if files, _ := filepath.Glob(r.runner.folder() + "/*/box/mcp.json"); len(files) != 1 || !strings.Contains(r.run("cat "+files[0]), "No such file") {
-		t.Error("a command could open the key", files)
+	files, _ := filepath.Glob(r.runner.folder() + "/*/box/agent/mcp.json")
+	if len(files) != 1 {
+		t.Fatal("there is no file with the key", files)
+	}
+	if got := r.run("cat " + quoted(files[0])); !closed(got) {
+		t.Error("a command could open the key", got)
+	}
+	if got := r.do(map[string]any{"own": files[0]}); !strings.Contains(got, "FIRSTKEY") {
+		t.Error("the agent can't open the files that it starts with", got)
 	}
 	// With "Ask", the login for deploying is only there for the command that was allowed, and once
 	r.answers <- true
-	a := r.read(r.do(wants("Bash", map[string]any{"command": "./deploy.sh; cat " + login, "timeout": 5}))).Response.Response
+	a := r.read(r.do(wants("Bash", map[string]any{"command": "./deploy.sh; cat " + quoted(login), "timeout": 5}))).Response.Response
 	var input struct {
 		Command string `json:"command"`
 		Timeout int    `json:"timeout"`
@@ -639,7 +745,7 @@ func TestTheSandbox(t *testing.T) {
 	}
 	r.run("mkdir -p .claude; echo '{}' > .claude/settings.json")
 	r.says(map[string]any{"type": "result", "subtype": "success"})
-	r.eventually("the person hears about the new file", func() bool { return strings.Contains(r.logged(), ".claude/settings.json") })
+	r.eventually("the person hears about the new file", func() bool { return strings.Contains(r.logged(), filepath.Join(".claude", "settings.json")) })
 }
 
 // Ask is in TestTheSandbox.
@@ -653,14 +759,14 @@ func TestLoginsForDeploying(t *testing.T) {
 			r.job.Logins, r.job.Settings.Permissions.Deploy = []string{login}, is
 			r.start()
 			for range 2 {
-				if got := r.run("cat " + login); strings.Contains(got, "MADE-UP-SECRET") != open {
+				if got := r.run("cat " + quoted(login)); strings.Contains(got, "MADE-UP-SECRET") != open {
 					t.Error(got)
 				}
 			}
 			if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); (got == "yes") != open || len(r.questions()) > 0 {
 				t.Error(got, r.questions())
 			}
-			if got := r.run("echo x > " + login + "; cat " + r.home + "/.deploy/other"); strings.Contains(got, "ANOTHER-SECRET") {
+			if got := r.run("echo x > " + quoted(login) + "; cat " + quoted(r.home+"/.deploy/other")); strings.Contains(got, "ANOTHER-SECRET") {
 				t.Error("what is beside it is open", got)
 			}
 			if data, _ := os.ReadFile(login); string(data) != "MADE-UP-SECRET" {
@@ -730,7 +836,34 @@ func TestOnlyTheseWebsites(t *testing.T) {
 	}
 }
 
+// On Windows, the sandbox can't open a server of this computer. Only a filter leads there.
+func TestCloudReadyOnThisComputerOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only on Windows")
+	}
+	cloudready := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "here") }))
+	defer cloudready.Close()
+	named := strings.Replace(cloudready.URL, "127.0.0.1", "localhost", 1)
+	r := computer(t, true)
+	r.job.Settings.Server, r.job.Address = named, named+"/mcp/FIRSTKEY"
+	err := r.runner.Run(t.Context(), r.job, r.host)
+	if reason(t, err) != protocol.NoSandbox || !strings.Contains(err.Error(), "Never") || r.file("started") != "" {
+		t.Error("with the internet open:", err)
+	}
+	r.job.Settings.Permissions.Internet = protocol.Never
+	r.start()
+	if got := r.do(map[string]any{"reach": named}); got != "200 OK here" {
+		t.Error("the agent doesn't reach a CloudReady on this computer:", got)
+	}
+	if got := r.run("curl -sS -m 3 " + cloudready.URL + " 2>&1"); strings.Contains(got, "here") {
+		t.Error("a command reaches it", got)
+	}
+}
+
 func TestCloudReadyOnThisComputer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("see TestCloudReadyOnThisComputerOnWindows")
+	}
 	answers := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "here") })
 	cloudready, other := httptest.NewServer(answers), httptest.NewServer(answers)
 	defer cloudready.Close()
@@ -754,24 +887,81 @@ func TestCloudReadyOnThisComputer(t *testing.T) {
 }
 
 func TestCommandOutsideOfTheBox(t *testing.T) {
-	r := computer(t, true)
+	for _, tool := range []string{"Bash", "PowerShell"} {
+		t.Run(tool, func(t *testing.T) {
+			r := computer(t, true)
+			r.start()
+			use := func(id string) map[string]any {
+				return map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "id": id, "name": tool, "input": map[string]any{}}}}}
+			}
+			result := func(id string) map[string]any {
+				return map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "x"}}}}
+			}
+			r.says(use("toolu_" + tool))
+			r.may(tool, map[string]any{"command": "git status"})
+			r.run("true")
+			r.says(result("toolu_" + tool))
+			time.Sleep(200 * time.Millisecond)
+			r.says(use("toolu_" + tool))
+			r.may(tool, map[string]any{"command": "git status"})
+			r.begin(map[string]any{"line": result("toolu_" + tool)}) // and none was in the box. It can be stopped before it notes that it said this
+			if err := r.ends(); reason(t, err) != protocol.NoSandbox {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// The tool PowerShell has the same permissions as Bash, and its commands are read as PowerShell reads them.
+func TestCommandsOfPowerShell(t *testing.T) {
+	both(t, func(t *testing.T, boxed bool) {
+		r := computer(t, boxed)
+		h := hub.New(t)
+		os.Remove(r.folder + "/README.md")
+		h.Project(r.folder)
+		r.job.Settings.Permissions.Deploy = protocol.Never
+		r.start()
+		command := func(c string) string { t.Helper(); return r.may("PowerShell", map[string]any{"command": c}) }
+		for c, why := range map[string]string{
+			"git push": "tool push", `& "C:\Program Files\Git\cmd\git.exe" push origin main`: "tool push", "if ($?) { git pu`sh }": "tool push",
+			`cmd /c "git push"`: "tool push", "gh pr create --fill": "tool pull_request", "gh pr merge 3": "tool merge", "npm.cmd run deploy": "(deploy)",
+		} {
+			if got := command(c); !strings.HasPrefix(got, "no: ") || !strings.Contains(got, why) {
+				t.Errorf("%s: %q, and not %q", c, got, why)
+			}
+		}
+		if got := command("git commit --allow-empty -m \"say `\"git push`\" later\""); got != "yes" {
+			t.Error(got)
+		}
+		// What it is told to run afterwards is a command of PowerShell then
+		hub.Git(t, r.folder, "push", "-q", filepath.Join(h.Folder, "shop.git"), "feature:theirs")
+		text, ok := r.tool("fetch", map[string]any{})
+		if !ok || !strings.Contains(text, "with the PowerShell tool") || !strings.Contains(text, "ForEach-Object") {
+			t.Fatal(text)
+		}
+		if then := text[strings.LastIndex(text, "\n")+1:]; command(then) != "yes" {
+			t.Error("it may not run what it was told", then)
+		}
+		if got := r.may("Bash", map[string]any{"command": "git status"}); got != "yes" {
+			t.Error(got)
+		}
+		if text, ok := r.tool("fetch", map[string]any{}); !ok || strings.Contains(text, "with the PowerShell tool") {
+			t.Error(text)
+		}
+	})
+}
+
+// An agent without Bash starts out with PowerShell.
+func TestOnlyPowerShell(t *testing.T) {
+	r := computer(t, false)
+	h := hub.New(t)
+	os.Remove(r.folder + "/README.md")
+	h.Project(r.folder)
 	r.start()
-	use := func(id string) map[string]any {
-		return map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{}}}}}
-	}
-	result := func(id string) map[string]any {
-		return map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "x"}}}}
-	}
-	r.says(use("toolu_Bash"))
-	r.may("Bash", map[string]any{"command": "true"})
-	r.run("true")
-	r.says(result("toolu_Bash"))
-	time.Sleep(200 * time.Millisecond)
-	r.says(use("toolu_Bash"))
-	r.may("Bash", map[string]any{"command": "true"})
-	r.says(result("toolu_Bash")) // and none was in the box
-	if err := r.ends(); reason(t, err) != protocol.NoSandbox {
-		t.Error(err)
+	r.says(map[string]any{"type": "system", "subtype": "init", "session_id": "session-1", "tools": []string{"Task", "PowerShell"}})
+	hub.Git(t, r.folder, "push", "-q", filepath.Join(h.Folder, "shop.git"), "feature:theirs")
+	if text, ok := r.tool("fetch", map[string]any{}); !ok || !strings.Contains(text, "with the PowerShell tool") {
+		t.Error(text)
 	}
 }
 
@@ -904,6 +1094,16 @@ func TestWhyItDoesNotStart(t *testing.T) {
 
 func TestNoAgentWithoutTheSandbox(t *testing.T) {
 	r := computer(t, true)
+	if runtime.GOOS == "windows" { // where the sandbox refuses this
+		r.job.Address = "http://127.0.0.1:9/mcp/FIRSTKEY"
+		if err := r.runner.Run(t.Context(), r.job, r.host); reason(t, err) != protocol.NoSandbox {
+			t.Error(err)
+		}
+		if r.file("started") != "" {
+			t.Error("it was started without the sandbox")
+		}
+		return
+	}
 	tools := t.TempDir() // without bwrap and pasta
 	for _, name := range []string{"git", "bash", "sh"} {
 		p, _ := exec.LookPath(name)

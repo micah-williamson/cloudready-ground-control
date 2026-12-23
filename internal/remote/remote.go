@@ -54,9 +54,11 @@ type Action struct {
 // Done is what the agent hears.
 type Done struct {
 	Text string
-	// Then is a command that the agent has to run in its folder, because nobody else runs git there.
+	// Then is a command that the agent has to run in its folder, because nobody else runs git there. It is for bash.
 	Then string
-	// Files are for that command, and have to be put where it finds them. Then has "{}" for that folder.
+	// PowerShell is the same command for PowerShell, where Then isn't one of that too.
+	PowerShell string
+	// Files are for that command, and have to be put where it finds them. The command has "{}/" and the name for each of them.
 	Files map[string]string
 }
 
@@ -306,6 +308,8 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 		Then:  "git update-ref --stdin < {}/refs",
 		Files: map[string]string{"refs": refs},
 	}
+	// PowerShell can't give a file to a program as it is: it puts line ends of Windows on each line, which git takes for a part of the name
+	done.PowerShell = "Get-Content -LiteralPath {}/refs | ForEach-Object { $one = $_ -split ' '; git update-ref $one[1] $one[2] }"
 	bundle := filepath.Join(r.own, "fetched.bundle")
 	os.Remove(bundle)
 	news, err := r.git(ctx, repository, "rev-list", "--max-count=1", "--glob=refs/remote/*", "--not", "--glob=refs/folder/*")
@@ -318,6 +322,7 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 		}
 		done.Files["bundle"] = bundle
 		done.Then = "git bundle unbundle {}/bundle > /dev/null && " + done.Then
+		done.PowerShell = "git bundle unbundle {}/bundle | Out-Null; if ($LASTEXITCODE -eq 0) { " + done.PowerShell + " }"
 	}
 	return done, nil
 }

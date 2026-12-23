@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -265,6 +266,22 @@ func TestServersAndPages(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "localhost", pageAddress} {
 		a.fails("bash", "-c", fmt.Sprintf("curl -sS -m 3 http://%s:%d", host, port))
 	}
+	// What shows a page connects with Dial
+	near := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return a.Dial(ctx, mine[0])
+	}}}
+	if r, err := near.Get("http://page/dial"); err != nil {
+		t.Error(err)
+	} else {
+		body, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if string(body) != "page /dial" {
+			t.Error("Dial gets", string(body))
+		}
+	}
+	if c, err := a.Dial(t.Context(), port); !errors.Is(err, ErrNotItsPort) {
+		t.Error("Dial reaches a server of the person", c, err)
+	}
 	addresses, _ := net.InterfaceAddrs()
 	for _, at := range addresses {
 		if ip := at.(*net.IPNet).IP; ip.To4() != nil && !ip.IsLoopback() {
@@ -286,6 +303,21 @@ func TestServersAndPages(t *testing.T) {
 		if out := d.works("bash", "-c", "sleep 1; node look.js"); out != "page /look" {
 			t.Error("the browser saw", out)
 		}
+	}
+}
+
+// Without Allow the computer can't open ports, and a server of this computer can't be opened to agents at all.
+func TestNoPortsAndNoLocal(t *testing.T) {
+	_, c := computer(t)
+	c.Internet = Never
+	if b := start(t, c); len(b.Ports()) != 0 {
+		t.Error(b.Ports())
+	}
+	c.Internet, c.Local = Allow, 8765
+	c.Dir = filepath.Join(filepath.Dir(c.Dir), "b")
+	if b, err := New(c); err == nil {
+		b.Close()
+		t.Error("it takes a server of this computer")
 	}
 }
 

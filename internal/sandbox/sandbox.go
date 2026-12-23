@@ -44,12 +44,12 @@ type Way interface {
 
 // Config says what is open. All paths are full paths and have to exist, except Protect. The rest is closed.
 type Config struct {
-	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New
+	Dir     string   // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New, which makes "agent" in it for files that only the agent reads
 	Folders []string // The folders of the product. The first is where the agent starts
 	Internet
-	Ports int // How many ports the agent gets for pages that the person looks at. On Linux with Allow, and on Windows, they are open on this computer. See Box.Ports
+	Ports int // How many ports the agent gets for pages that the person looks at. See Box.Ports
 	// Local is a port of this computer that the agent and its commands reach, with Allow on Linux. Only for a CloudReady of the person's own. Nothing else
-	// on this computer is open to them.
+	// on this computer is open to them. On Windows, New returns an error for it.
 	Local int
 
 	// With Listed, both are needed. HTTPS_PROXY and so on lead to them, and what ignores those has no network. Own can be used with Never too
@@ -95,7 +95,7 @@ type Box interface {
 	// Commands counts what went into the box of the commands. If an agent ran one and this didn't grow, it went past it: stop it.
 	Commands() int
 	// Ports are those of the agent, for pages that the person looks at. No other agent has them. With Allow they are open on 127.0.0.1 of this
-	// computer. Otherwise only Dial reaches them, except on a Mac, where ports can't be closed.
+	// computer. Otherwise only Dial reaches them on Linux, and Windows has none. On a Mac, ports can't be closed.
 	Ports() []int
 	// Dial connects to one of Ports, and to nothing else.
 	Dial(ctx context.Context, port int) (net.Conn, error)

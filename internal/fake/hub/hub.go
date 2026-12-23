@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -40,6 +41,9 @@ func New(t *testing.T) *Hub {
 	}
 	where, err := exec.Command("git", "--exec-path").Output()
 	backend := filepath.Join(strings.TrimSpace(string(where)), "git-http-backend")
+	if runtime.GOOS == "windows" {
+		backend += ".exe"
+	}
 	if _, missing := os.Stat(backend); err != nil || missing != nil {
 		t.Skip("git-http-backend isn't here")
 	}
@@ -58,7 +62,7 @@ func New(t *testing.T) *Hub {
 	home := os.Getenv("HOME")
 	write(t, filepath.Join(home, ".git-credentials"), h.WithLogin("")+"\n")
 	// The empty one takes out those of the system. On a Mac that is the Keychain, which waits for a dialog in a new home folder
-	write(t, filepath.Join(home, ".gitconfig"), "[credential]\n\thelper =\n\thelper = store\n[user]\n\tname = T\n\temail = t@example.com\n")
+	write(t, filepath.Join(home, ".gitconfig"), "[safe]\n\tdirectory = *\n[credential]\n\thelper =\n\thelper = store\n[user]\n\tname = T\n\temail = t@example.com\n")
 	return h
 }
 

@@ -86,6 +86,9 @@ func newBox(c Config) (b *box, err error) {
 			remove(c.Dir)
 		}
 	}()
+	if err := os.Mkdir(filepath.Join(c.Dir, "agent"), 0o700); err != nil {
+		return nil, err
+	}
 	// Links are followed here, once, so that what is checked is what is opened
 	lists := []*[]string{&c.Folders, &c.Agent, &c.AgentRead, &c.Open.Read, &c.Open.Write, &c.Once.Read, &c.Once.Write, {c.Dir}, {c.Helper}}
 	links := map[string][]string{}

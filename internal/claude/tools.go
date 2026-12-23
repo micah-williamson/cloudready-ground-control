@@ -159,7 +159,13 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 	if done.Then == "" {
 		return done.Text, nil
 	}
-	then := done.Then
+	s.mu.Lock()
+	powershell := s.powershell
+	s.mu.Unlock()
+	then, quote := done.Then, func(path string) (string, error) { return syntax.Quote(path, syntax.LangBash) }
+	if powershell && done.PowerShell != "" {
+		then, quote = done.PowerShell, func(path string) (string, error) { return "'" + quotes.Replace(path) + "'", nil }
+	}
 	if len(done.Files) > 0 {
 		s.mu.Lock()
 		s.files++
@@ -168,19 +174,28 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 		if err := done.Put(s.shared, name); err != nil {
 			return "", fmt.Errorf("the files couldn't be given to you: %w", err)
 		}
-		seen, err := syntax.Quote(filepath.ToSlash(filepath.Join(s.seen, name)), syntax.LangBash)
-		if err != nil {
-			return "", err
+		for file := range done.Files {
+			seen, err := quote(filepath.ToSlash(filepath.Join(s.seen, name, file)))
+			if err != nil {
+				return "", err
+			}
+			then = strings.ReplaceAll(then, "{}/"+file, seen)
 		}
-		then = strings.ReplaceAll(then, "{}", seen)
 	}
 	s.hand(then)
 	where := s.job.Folders[0]
 	if w.Folder != "" {
 		where = w.Folder
 	}
-	return fmt.Sprintf("%s\n\nNow run exactly this in %s:\n%s", done.Text, where, then), nil
+	with := ""
+	if powershell {
+		with = " with the PowerShell tool"
+	}
+	return fmt.Sprintf("%s\n\nNow run exactly this%s in %s:\n%s", done.Text, with, where, then), nil
 }
+
+// quotes writes what ends a string in single quotes twice, as PowerShell reads it.
+var quotes = strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛")
 
 // hand remembers a command that Ground Control gave the agent, which needs no permission of its own.
 func (s *session) hand(command string) {

@@ -47,9 +47,20 @@ type plan struct {
 	Ports                 []int
 }
 
+// Supported says whether this Windows has the sandbox: Windows 11 does from version 24H2 on, and Windows Server doesn't. It can still lack
+// something: see Problems.
+func Supported() bool {
+	_, _, err := psec.Supported()
+	return err == nil
+}
+
 func New(c Config) (Box, error) {
 	if _, _, err := psec.Supported(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNone, err)
+	}
+	if c.Local != 0 {
+		return nil, errors.New("the sandbox of Windows can't open a server of this computer to agents, such as a CloudReady that runs here. " +
+			"With their internet on \"Only these websites\" or \"Never\", a filter leads them there")
 	}
 	for _, f := range c.Folders {
 		for _, name := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC"} {
@@ -153,7 +164,7 @@ func (b *box) build() error {
 	if c.Own == nil {
 		p.Agent = online(shared)
 	}
-	p.Agent.Read = slices.Concat(shared.Read, c.AgentRead, []string{filepath.Join(b.Dir, "shell")})
+	p.Agent.Read = slices.Concat(shared.Read, c.AgentRead, []string{filepath.Join(b.Dir, "shell"), filepath.Join(b.Dir, "agent")})
 	p.Agent.Write = slices.Concat(shared.Write, c.Agent)
 	// The real ones are closed to the agent, so nothing depends on that it takes ours
 	p.Agent.Deny = realShells(p.Shells)
@@ -176,7 +187,8 @@ func (b *box) build() error {
 			*w.at = l.Addr().String()
 		}
 	}
-	if c.Ports > 0 {
+	// The ports are open on this computer, which only Allow lets them be
+	if c.Ports > 0 && c.Internet == Allow {
 		if b.ports, err = takePorts(c.Ports); err != nil {
 			return err
 		}
@@ -417,7 +429,7 @@ func (p payload) exec() error                { return ErrNone }
 // Problems says what is missing for a sandbox. It tries one, because the number of a version says little about what works in it.
 func Problems(ctx context.Context) []Problem {
 	if _, _, err := psec.Supported(); err != nil {
-		return []Problem{{What: "This Windows has no sandbox for agents. It needs Windows 11, version 24H2 or later, with the latest updates"}}
+		return []Problem{{What: "This Windows has no sandbox for agents. It needs Windows 11, version 24H2 or later, with the updates of October 2026 or later"}}
 	}
 	failed := func(err error) []Problem {
 		return []Problem{{What: "The sandbox of Windows doesn't work: " + err.Error()}}

@@ -116,7 +116,7 @@ func TestLogins(t *testing.T) {
 }
 
 func TestLoginsAreAskedForWithDeploy(t *testing.T) {
-	if noSandbox {
+	if noSandbox() {
 		t.Skip("nothing is closed without a sandbox")
 	}
 	r := set(t)

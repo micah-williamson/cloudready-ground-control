@@ -383,7 +383,7 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 			return 0, err
 		}
 		env = append(o.env(o.forCommands(r.Env), o.plan.HomeOnce), g.Env...)
-		c.Program, c.Line = o.text(g.Command)
+		c.Program, c.Line = o.text(o.shellFor(r.Name), g.Command)
 	} else if r.Name != prefixName {
 		c.Program = o.plan.Shells[r.Name]
 		if r.Name == "taskkill" {
@@ -394,7 +394,7 @@ func (o *outside) run(f *os.File, h syscall.Handle) (uint32, error) {
 		}
 		c.Line = syscall.EscapeArg(c.Program) + " " + r.Tail
 	} else if len(r.Args) == 1 {
-		c.Program, c.Line = o.text(r.Args[0])
+		c.Program, c.Line = o.text(o.shell, r.Args[0])
 	} else if len(r.Args) > 1 {
 		if c.Program, err = find(r.Args[0], r.Cwd, env); err != nil {
 			return 0, err
@@ -538,10 +538,21 @@ func decoded(tail string) string {
 	return ""
 }
 
+// shellFor is the shell for a command that was allowed once, after a program of this name asked for it. One of PowerShell has to stay with it.
+func (o *outside) shellFor(asked string) string {
+	switch {
+	case asked != "pwsh" && asked != "powershell":
+		return o.shell
+	case o.plan.Shells["pwsh"] != "" && !slices.Contains(o.broken, "pwsh"):
+		return "pwsh"
+	}
+	return asked
+}
+
 // text is how a command that is only text is run.
-func (o *outside) text(command string) (program, line string) {
-	program = o.plan.Shells[o.shell]
-	if o.shell == "bash" {
+func (o *outside) text(shell, command string) (program, line string) {
+	program = o.plan.Shells[shell]
+	if shell == "bash" {
 		return program, joined([]string{program, "-c", command})
 	}
 	return program, joined([]string{program, "-NoProfile", "-NonInteractive", "-Command", command})

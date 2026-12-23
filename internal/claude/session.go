@@ -51,6 +51,8 @@ type session struct {
 	handed  []string
 	tools   map[string]*use
 	told    []string // files that appeared
+	// The agent uses PowerShell: it has no other shell, or it ran its last command with it
+	powershell bool
 }
 
 // use is a tool that runs now.
@@ -66,6 +68,7 @@ type message struct {
 	Subtype string         `json:"subtype"`
 	Session string         `json:"session_id"`
 	Parent  string         `json:"parent_tool_use_id"` // of a subagent
+	Tools   jsontext.Value `json:"tools"`              // that it has, when it begins
 	Error   jsontext.Value `json:"error"`
 	IsError bool           `json:"is_error"`
 	Result  jsontext.Value `json:"result"`
@@ -331,6 +334,12 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 						s.host.Running()
 					}
 					s.id = m.Session
+					var has []string
+					if json.Unmarshal(m.Tools, &has) == nil && slices.Contains(has, "PowerShell") && !slices.Contains(has, "Bash") {
+						s.mu.Lock()
+						s.powershell = true
+						s.mu.Unlock()
+					}
 					for _, server := range m.Servers { // told again with each turn
 						if server.Name == "cloudready" && server.Status == "failed" && tries == 0 {
 							s.host.Log("It couldn't reach CloudReady")
@@ -462,7 +471,12 @@ func (s *session) asked(ctx context.Context, m message, broken chan<- error, wor
 			if v.input == nil {
 				v.input = r.Input
 			}
-			if s.box != nil && r.Tool == "Bash" {
+			if shellTool(r.Tool) {
+				s.mu.Lock()
+				s.powershell = r.Tool == "PowerShell"
+				s.mu.Unlock()
+			}
+			if s.box != nil && shellTool(r.Tool) {
 				s.mu.Lock()
 				u := s.tools[r.Use]
 				if u == nil {
@@ -517,16 +531,19 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 				}
 				heard = heard || !b.IsError && (time.Since(u.begun) > real || strings.Contains(string(b.Content), "<message"))
 			}
-			if u.name == "Bash" && u.before >= 0 && !b.IsError {
+			if shellTool(u.name) && u.before >= 0 && !b.IsError {
 				working.Go(func() { s.inBox(ctx, u.before, broken) })
 			}
-			if u.name == "Bash" {
+			if shellTool(u.name) {
 				s.appeared()
 			}
 		}
 	}
 	return heard
 }
+
+// shellTool says whether a tool runs commands in a shell that has to be in the box.
+func shellTool(name string) bool { return name == "Bash" || name == "PowerShell" }
 
 // inBox checks that a command that ran was in the box for commands. If Claude Code ever starts them in another way, it has to stop.
 func (s *session) inBox(ctx context.Context, before int, broken chan<- error) {

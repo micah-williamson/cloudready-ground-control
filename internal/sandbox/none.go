@@ -15,6 +15,8 @@ func Problems(context.Context) []Problem {
 	return []Problem{{What: "This system has no sandbox"}}
 }
 
+func (b *box) Limits() Limits { return Limits{} }
+
 func kill(cmd *exec.Cmd)                     { cmd.Process.Kill() }
 func runInside(string, []string) error       { return errors.New("unknown") }
 func (in *inside) enter(payload, bool) error { return ErrNone }

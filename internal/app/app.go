@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -263,10 +264,9 @@ func (a App) install(ctx context.Context, arguments []string) error {
 }
 
 // lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for, and before they can
-// show a page. It only says it, and
-// installs nothing.
+// show a page. It only says it, and installs nothing.
 func (a App) lacking(ctx context.Context, s settings.Settings) {
-	if a.Problems == nil || noSandbox || s.Sandbox == protocol.SandboxOff {
+	if a.Problems == nil || s.Sandbox == protocol.SandboxOff {
 		return
 	}
 	ctx, done := context.WithTimeout(ctx, 20*time.Second)
@@ -277,6 +277,13 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 		pages = a.PageProblems()
 	}
 	if len(problems)+len(pages) == 0 {
+		return
+	}
+	if noSandbox() {
+		// There is no window for pages on such a computer either
+		for _, p := range problems {
+			fmt.Fprintf(a.Out, "\n%s. Agents start here without a sandbox.\n", p.What)
+		}
 		return
 	}
 	say := func(title string, list []sandbox.Problem) {
@@ -299,7 +306,7 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 // advise says what the settings don't prevent.
 func (a App) advise(s settings.Settings) {
 	fmt.Fprintln(a.Out)
-	if s.Sandbox == protocol.SandboxOff || noSandbox {
+	if s.Sandbox == protocol.SandboxOff || noSandbox() {
 		fmt.Fprintln(a.Out, "Without the sandbox, an agent can open whatever you can, push to main with a script, and change these settings.")
 	} else {
 		fmt.Fprintln(a.Out, "The sandbox keeps commands in the folder. It catches mistakes and most tricks, but it isn't a guarantee.")
@@ -308,13 +315,13 @@ func (a App) advise(s settings.Settings) {
 	case protocol.Allow:
 		fmt.Fprintln(a.Out, "The internet is open, so an agent could send away what is in the folder, including keys.")
 	case protocol.Listed:
-		if s.Sandbox == protocol.SandboxOff || noSandbox {
+		if s.Sandbox == protocol.SandboxOff || noSandbox() {
 			fmt.Fprintln(a.Out, "\"Only these websites\" is part of the sandbox. Without it, agents reach all of the internet.")
 		} else {
 			fmt.Fprintln(a.Out, "Agents only reach the websites on your list: ground-control websites. Some of them take data, such as GitHub, so a script could still send\nsomething away there.")
 		}
 	}
-	if !noSandbox && s.NeedsLogins() && slices.ContainsFunc(s.Products, func(p settings.Product) bool { return len(p.Logins) > 0 }) {
+	if !noSandbox() && s.NeedsLogins() && slices.ContainsFunc(s.Products, func(p settings.Product) bool { return len(p.Logins) > 0 }) {
 		if s.Permissions.Deploy == protocol.Allow {
 			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened for its product: ground-control logins")
 		} else {
@@ -326,8 +333,9 @@ func (a App) advise(s settings.Settings) {
 
 func (a App) journal() *journal.Journal { return journal.Open(a.Store.Log()) }
 
-// noSandbox is for systems where Ground Control has none.
-const noSandbox = runtime.GOOS == "windows"
+// noSandbox is for computers where Ground Control has none: a Windows that is too old for it, and Windows Server. It only asks once, and not as
+// this package starts, because the programs of the sandbox start it too.
+var noSandbox = sync.OnceValue(func() bool { return !sandbox.Supported() })
 
 func system() protocol.System {
 	if runtime.GOOS == "darwin" {
@@ -518,7 +526,7 @@ func (a App) websites(_ context.Context, arguments []string) error {
 			fmt.Fprintln(a.Out, w)
 		}
 	}
-	if now.Permissions.Internet != protocol.Listed || now.Sandbox == protocol.SandboxOff || noSandbox {
+	if now.Permissions.Internet != protocol.Listed || now.Sandbox == protocol.SandboxOff || noSandbox() {
 		fmt.Fprintln(a.Out, "\nThe list doesn't count now. It does with the sandbox on, and with: ground-control permissions --internet listed")
 	}
 	return nil
@@ -534,7 +542,7 @@ func (a App) show(s settings.Settings) {
 	}
 	fmt.Fprintln(a.Out, "Sandbox:")
 	on := "On"
-	if noSandbox {
+	if noSandbox() {
 		on = "No sandbox on this system"
 	} else if s.Sandbox == protocol.SandboxOff {
 		on = "Off, so the ones below don't count"
@@ -729,7 +737,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	}
 	defer unlock()
 	c, err := control.New(control.Config{
-		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox, Store: a.Store, Journal: a.journal(), Runner: a.Runner,
+		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox(), Store: a.Store, Journal: a.journal(), Runner: a.Runner,
 		Desktop: a.Desktop, Times: a.Times,
 	})
 	if err != nil {

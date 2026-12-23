@@ -45,9 +45,11 @@ type Runner struct {
 	Store settings.Store
 	// Screen gives the variables with which a program finds the screen, for the window with a page. Without it there is no such window.
 	Screen func() []string
-	// The rest is for tests. Self is this program, More are further arguments for Claude Code, and Pauses are those before it is told to listen again.
+	// The rest is for tests. Self is this program, More are further arguments for Claude Code and Env further variables, and Pauses are those
+	// before it is told to listen again.
 	Self   string
 	More   []string
+	Env    []string
 	Pauses []time.Duration
 
 	cleaned sync.Once
@@ -63,7 +65,7 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err != nil {
 		return err
 	}
-	if err := ready(ctx, program); err != nil {
+	if err := ready(ctx, program, r.Env); err != nil {
 		return err
 	}
 	work := filepath.Join(r.folder(), strings.ToLower(rand.Text()[:8]))
@@ -128,6 +130,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		return nil, err
 	}
 	dir := filepath.Join(work, "box")
+	own := filepath.Join(dir, "agent") // what only Claude Code reads
 	closing := []func(){}
 	all := func() {
 		for _, f := range closing {
@@ -162,14 +165,14 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 	} else {
 		s.page = nil
 		s.shared, s.seen = filepath.Join(work, "shared"), filepath.Join(work, "shared")
-		for _, d := range []string{dir, s.shared} {
+		for _, d := range []string{own, s.shared} {
 			if err := os.MkdirAll(d, 0o700); err != nil {
 				return nil, err
 			}
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	args, err := arguments(s.job, dir, instructions(s.job, s.box, s.page != nil), s.resume)
+	args, err := arguments(s.job, own, instructions(s.job, s.box, s.page != nil), s.resume)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +195,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		(*cmd).Env = remote.Environment()
 	}
 	c := *cmd
-	c.Env = append(c.Env, env...)
+	c.Env = append(append(c.Env, env...), s.runner.Env...)
 	c.Stdin, c.Stdout, c.Stderr = s.inR, s.outW, said
 	c.WaitDelay = 2 * time.Second // when something still has the pipe
 	var held *hold.Held

@@ -118,7 +118,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	sandbox := "isn't a guarantee"
-	if noSandbox {
+	if noSandbox() {
 		sandbox = "Without the sandbox"
 	}
 	has(t, said, "sam@example.com", "including keys", sandbox, "Connected to CloudReady")
@@ -196,7 +196,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 }
 
 func TestWhatTheSandboxLacks(t *testing.T) {
-	if noSandbox {
+	if noSandbox() {
 		t.Skip("there is no sandbox here")
 	}
 	r := set(t)
@@ -226,6 +226,25 @@ func TestWhatTheSandboxLacks(t *testing.T) {
 	if has(t, said, "Agents can't show you pages", "\nsudo apt install xauth\n"); strings.Contains(said, why) {
 		t.Errorf("only the window lacks something, and it says:\n%s", said)
 	}
+}
+
+// Such as a Windows that is too old for the sandbox
+func TestAComputerWithoutASandbox(t *testing.T) {
+	real := noSandbox
+	noSandbox = func() bool { return true }
+	t.Cleanup(func() { noSandbox = real })
+	r := set(t)
+	r.Problems = func(context.Context) []sandbox.Problem {
+		return []sandbox.Problem{{What: "This Windows has no sandbox"}}
+	}
+	r.person.Answers <- ask.Yes
+	said, err := r.install("--sandbox", "on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const why = "This Windows has no sandbox. Agents start here without a sandbox."
+	has(t, said, why, "Without the sandbox, an agent can open whatever you can")
+	has(t, r.must("status"), why, "No sandbox on this system")
 }
 
 func TestInstallThatDoesNotGoOn(t *testing.T) {

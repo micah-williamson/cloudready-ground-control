@@ -94,7 +94,7 @@ func opening(now settings.Settings, product settings.Product, paths []string) st
 // means says who can read an open login, as Deploy is set now.
 func means(s settings.Settings) string {
 	switch {
-	case noSandbox:
+	case noSandbox():
 		return "There is no sandbox on this system, so agents can open all logins that you can."
 	case s.Sandbox == protocol.SandboxOff:
 		return "The sandbox is off, so agents can open all logins that you can."
@@ -193,7 +193,7 @@ func (a App) product(ctx context.Context, s settings.Settings, named string) (se
 // offer asks which logins agents may read, for each of these products that has none. Only what the person picks is opened. Without a terminal it
 // says how to do it.
 func (a App) offer(ctx context.Context, now settings.Settings, products []settings.Product) error {
-	if noSandbox || !now.NeedsLogins() {
+	if noSandbox() || !now.NeedsLogins() {
 		return nil
 	}
 	ctx, done := context.WithTimeout(ctx, 10*time.Minute)
