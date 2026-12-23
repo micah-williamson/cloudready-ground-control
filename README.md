@@ -34,7 +34,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 
 [Installing Ground Control](docs/installing.md) has the steps for each system, with how to check a download. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
-Ground Control is tested automatically on Linux, macOS and Windows. On macOS, these tests don't cover Claude Code in the sandbox. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+Ground Control is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
 
 ## How it works
 
@@ -51,7 +51,7 @@ Ground Control has one folder on each computer, for all of your products in Clou
 
 - **Every agent can open everything in the folder**, including the other projects and keys in files such as `.env`. If projects have to be kept apart, choose a smaller folder.
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
-- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules.
+- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. On macOS, very long paths can lower this limit: agents then don't start, and the local log says that the folder is too large.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
 
 ## Agents in a terminal

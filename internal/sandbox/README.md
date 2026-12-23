@@ -98,4 +98,4 @@ With the installed profile, the pasta that Ground Control starts runs under a pr
 go test ./internal/sandbox
 ```
 
-The Linux tests require bubblewrap and pasta, the Windows tests a supported version, and are skipped otherwise. `main_test.go` lists the environment variables.
+The Linux tests require bubblewrap and pasta, the Windows tests a supported version, and are skipped otherwise. The automatic tests for macOS run on macOS 15 with an Intel processor. The sandbox hasn't been tested on Apple silicon. `main_test.go` lists the environment variables.
