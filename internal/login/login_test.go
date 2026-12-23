@@ -35,7 +35,7 @@ func TestCancelBeforeTheAnswer(t *testing.T) {
 	if _, err := store.Change(func(s *settings.Settings) error { s.Server = server.URL; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := login.Login{Store: store, Version: "1.0.0", Computer: "desk", System: protocol.Linux, Every: time.Millisecond}.In(ctx, func(string, string) {
+	_, err := login.Login{Store: store, Version: "1.0.0", Computer: "desk", System: protocol.Linux, Every: time.Millisecond}.In(ctx, func(string, string) {
 		t.Error("there is no code to show")
 	})
 	if err == nil {
