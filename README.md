@@ -23,6 +23,7 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 - A CloudReady account
 - Claude Code 2.1.356 or later, installed and logged in
 - On Linux: `bubblewrap` and `passt`. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
+- On Ubuntu 24.04 and later: an AppArmor profile for Ground Control. `ground-control status` shows the command that installs it, which needs `sudo` once
 - On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
 - For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
@@ -91,6 +92,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 - Code written by an agent runs with your full access when you run it yourself.
 - With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
+- On macOS, devices in your local network can reach a server of an agent that listens on all addresses (`0.0.0.0`), whatever the internet is set to.
 - Use a login for deploying that has no other rights.
 - Protect your main branch in your Git host, in addition to the permission here.
 
