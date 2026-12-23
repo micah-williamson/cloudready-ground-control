@@ -7,9 +7,27 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// python is the program itself. /usr/bin/python3 looks for it each time, in all of Xcode, and can't keep what it found when it is in the sandbox. On a busy
+// computer, that takes longer than a command has here.
+var python = func() func(*testing.T) string {
+	find := sync.OnceValues(func() (string, error) {
+		out, err := exec.Command("/usr/bin/xcrun", "--find", "python3").Output()
+		return strings.TrimSpace(string(out)), err
+	})
+	return func(t *testing.T) string {
+		t.Helper()
+		path, err := find()
+		if err != nil || !filepath.IsAbs(path) {
+			t.Fatalf("no Python: %q, %v", path, err)
+		}
+		return "'" + path + "'"
+	}
+}()
 
 func TestCommandsOnAMac(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
@@ -44,7 +62,7 @@ func TestCommandsOnAMac(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			return string(out), err == nil
 		}
-		for _, c := range []string{"grep LINKED ~/.npmrc && grep LINKED " + home + "/.npmrc", "cat code && echo x > made && echo x > ~/note && cat ~/note", "echo x > $TMPDIR/x", "/usr/bin/python3 -c 'import socket; socket.create_server((\"127.0.0.1\", 0))'"} {
+		for _, c := range []string{"grep LINKED ~/.npmrc && grep LINKED " + home + "/.npmrc", "cat code && echo x > made && echo x > ~/note && cat ~/note", "echo x > $TMPDIR/x", python(t) + " -c 'import socket; socket.create_server((\"127.0.0.1\", 0))'"} {
 			if out, ok := run(c); !ok {
 				t.Errorf("%q failed: %s", c, out)
 			}
@@ -58,7 +76,7 @@ func TestCommandsOnAMac(t *testing.T) {
 			}
 		}
 		// Seatbelt can't tell this from 127.0.0.1. When this fails, it can: then close it, and change Limits and README.md
-		if out, ok := run("/usr/bin/python3 -c 'import socket; socket.create_server((\"0.0.0.0\", 0))'"); ok != box.Limits().ServersShared {
+		if out, ok := run(python(t) + " -c 'import socket; socket.create_server((\"0.0.0.0\", 0))'"); ok != box.Limits().ServersShared {
 			t.Errorf("a server on all addresses: %v %s", ok, out)
 		}
 		if _, ok := run("curl -sS -m 10 -o /dev/null https://example.com"); ok != (internet == Allow) {
@@ -167,9 +185,9 @@ func TestEveryProjectIsProtectedOnAMac(t *testing.T) {
 // git replaces its settings. Who had the new file open before it got its name would still have it open after that.
 func TestSettingsReplacedFromOutsideOnAMac(t *testing.T) {
 	dev, _, run, outside := projectsOnAMac(t, "mkdir shop; git -C shop init -q")
-	done := make(chan string)
+	done, program := make(chan string), python(t)
 	go func() {
-		out, _ := run(`/usr/bin/python3 -c '
+		out, _ := run(program + ` -c '
 import os, time
 held, end = [], time.time() + 6
 while time.time() < end:
