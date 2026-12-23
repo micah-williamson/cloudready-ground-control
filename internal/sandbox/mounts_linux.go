@@ -288,6 +288,14 @@ func insideKeep(dir string) error {
 		}
 		go func() { failed <- s.Serve() }()
 	}
+	// Linux gives the number of a file that is gone to one that is made later, and Appeared would take that for the same one. It can't while the
+	// file is open here. The fence does the same for its folders
+	files := m.fixed()
+	for _, p := range files {
+		if _, err := fence.Open(top(m.Shared, p), p); err != nil {
+			return fmt.Errorf("%s can't be protected: %w", p, err)
+		}
+	}
 	// The rights of the person are enough for all but mounting. As the administrator that it is here, it could open what they closed
 	const version, mounting = 0x20080522, 1 << unix.CAP_SYS_ADMIN
 	header := unix.CapUserHeader{Version: version}
@@ -299,7 +307,6 @@ func insideKeep(dir string) error {
 	if n, _ := os.Stdin.Read(make([]byte, 1)); n != 1 {
 		return errors.New("nobody waits for this")
 	}
-	files := m.fixed()
 	watch, err := unix.InotifyInit1(unix.IN_CLOEXEC)
 	if err != nil {
 		return err
