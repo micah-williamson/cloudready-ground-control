@@ -411,3 +411,42 @@ func TestWhatMacOSSays(t *testing.T) {
 		t.Error("a folder out of nothing")
 	}
 }
+
+func TestWhichOnesAreBlocked(t *testing.T) {
+	w := set(t)
+	one, other := key(), key()
+	alone, _ := w.start(w.version(installed), "yes", command(w.server+"/mcp/"+one)...)
+	above, _ := w.start(w.version(installed), "parent", command(w.server+"/mcp/"+other)...)
+	child := 0
+	for end := time.Now().Add(5 * time.Second); child == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		all, err := processes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range all {
+			if p.parent == above.Process.Pid {
+				child = p.pid
+			}
+		}
+	}
+	waits := map[int]protocol.Waits{}
+	w.f.States = func(context.Context) (map[int]protocol.Waits, error) { return waits, nil }
+	is := func(want ...protocol.BlockedTerminal) {
+		t.Helper()
+		slices.SortFunc(want, func(a, b protocol.BlockedTerminal) int { return strings.Compare(a.Terminal, b.Terminal) })
+		w.look()
+		if got, err := w.f.Blocked(t.Context()); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%v, %v", got, err)
+		}
+	}
+	is()
+	waits[os.Getpid()] = protocol.WaitsInput // one that isn't connected to this CloudReady
+	is()
+	waits[alone.Process.Pid] = protocol.WaitsPermission
+	waits[child] = protocol.WaitsDialog // Claude Code can be below the program with the same command line that started it
+	is(protocol.BlockedTerminal{Terminal: hashOf(one), Waits: protocol.WaitsPermission}, protocol.BlockedTerminal{Terminal: hashOf(other), Waits: protocol.WaitsDialog})
+	w.f.States = func(context.Context) (map[int]protocol.Waits, error) { return nil, errors.New("no") }
+	if got, err := w.f.Blocked(t.Context()); err == nil || got != nil {
+		t.Error(got)
+	}
+}

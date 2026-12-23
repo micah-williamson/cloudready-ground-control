@@ -25,8 +25,9 @@ import (
 // Side is this end of the connection. Its functions have to come back soon: nothing is read meanwhile.
 type Side interface {
 	// Hello gives the first message for a new connection. In the same moment it has to restart the Outbox with the requests that are still open, so
-	// that nothing gets lost or comes twice.
-	Hello() protocol.Hello
+	// that nothing gets lost or comes twice. `version` is the protocol of this connection: with protocol.Before, nothing goes in the Outbox that it doesn't
+	// have. When CloudReady doesn't speak it, there is another Hello right away.
+	Hello(version int) protocol.Hello
 	// Opened says that CloudReady has that Hello.
 	Opened(protocol.Hello)
 	// Received is something that CloudReady asks for.
@@ -184,19 +185,14 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 	quiet := time.AfterFunc(l.times.Quiet, func() { end(fmt.Errorf("nothing was heard for %v", l.times.Quiet)) })
 	defer quiet.Stop()
 	drain(l.renew) // the Hello that comes now has it already
-	hello := l.side.Hello()
-	data, err := protocol.Write(hello)
-	if err != nil {
-		return 0, fmt.Errorf("this computer can't say hello: %w", err)
+	hello, answer, err := l.greet(ctx, protocol.Version)
+	if errors.Is(err, errBefore) { // it is asked for the newest one each time, because it can be updated between two connections
+		hello, answer, err = l.greet(ctx, protocol.Before)
 	}
-	answer, err := l.client.post(ctx, "/connection", data)
 	if err != nil {
 		return 0, cause(ctx, err)
 	}
 	defer answer.Body.Close()
-	if err := l.greeted(answer); err != nil {
-		return 0, err
-	}
 	events := reader{in: bufio.NewReader(answer.Body), heard: func() { quiet.Reset(l.times.Quiet) }}
 	first, err := events.next()
 	if err != nil {
@@ -260,8 +256,29 @@ func cause(ctx context.Context, err error) error {
 	return err
 }
 
+// errBefore says that CloudReady doesn't speak protocol.Version, but the one before.
+var errBefore = errors.New("CloudReady speaks the version before this one")
+
+// greet says hello in one version. Without an error, the connection is there, and what comes over it is in the answer.
+func (l *Link) greet(ctx context.Context, version int) (protocol.Hello, *http.Response, error) {
+	hello := l.side.Hello(version)
+	data, err := protocol.Write(hello)
+	if err != nil {
+		return hello, nil, fmt.Errorf("this computer can't say hello: %w", err)
+	}
+	answer, err := l.client.post(ctx, "/connection", data)
+	if err != nil {
+		return hello, nil, err
+	}
+	if err := l.greeted(answer, version); err != nil {
+		answer.Body.Close()
+		return hello, nil, err
+	}
+	return hello, answer, nil
+}
+
 // greeted looks at how CloudReady answered the Hello.
-func (l *Link) greeted(answer *http.Response) error {
+func (l *Link) greeted(answer *http.Response, version int) error {
 	switch answer.StatusCode {
 	case http.StatusOK:
 		if kind, _, _ := mime.ParseMediaType(answer.Header.Get("Content-Type")); kind != "text/event-stream" {
@@ -281,7 +298,10 @@ func (l *Link) greeted(answer *http.Response) error {
 		if err != nil {
 			return fmt.Errorf("CloudReady speaks another version, but doesn't say which: %w", err)
 		}
-		if slices.Contains(speaks.Speaks, protocol.Version) {
+		if version == protocol.Version && !slices.Contains(speaks.Speaks, version) && slices.Contains(speaks.Speaks, protocol.Before) {
+			return errBefore
+		}
+		if slices.Contains(speaks.Speaks, version) {
 			return errors.New("CloudReady refused a version that it speaks")
 		}
 		if slices.Max(speaks.Speaks) > protocol.Version {

@@ -13,12 +13,12 @@ import (
 
 // ReadFromServer reads what CloudReady sent. An error means that it is refused: nothing of it counts.
 func ReadFromServer(data []byte) (FromServer, error) {
-	return read[FromServer](data, MaxFromServer, Connected{}, Start{}, Key{}, Name{}, Stop{}, End{}, Answer{})
+	return read[FromServer](data, MaxFromServer, Connected{}, Start{}, Key{}, Name{}, Stop{}, End{}, Answer{}, Choose{})
 }
 
 // ReadFromComputer is the other side, for tests with a server of their own.
 func ReadFromComputer(data []byte) (FromComputer, error) {
-	return read[FromComputer](data, MaxFromComputer, Hello{}, Agent{}, AskPerson{}, Withdraw{}, NewKey{}, Terminals{}, Ended{}, Alive{})
+	return read[FromComputer](data, MaxFromComputer, Hello{}, Agent{}, AskPerson{}, Needs{}, Withdraw{}, NewKey{}, Terminals{}, Blocked{}, Ended{}, Alive{})
 }
 
 // Write gives a message as JSON on one line. An error means that the other side would refuse it.

@@ -368,6 +368,47 @@
       }
     },
     {
+      "why": "A choice that there isn't",
+      "message": {
+        "type": "choose",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "choice": "rephrase"
+      }
+    },
+    {
+      "why": "A choice that says nothing",
+      "message": {
+        "type": "choose",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd"
+      }
+    },
+    {
+      "why": "A choice with a model",
+      "message": {
+        "type": "choose",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "choice": "switch-model",
+        "model": "another"
+      }
+    },
+    {
+      "why": "A choice with other words for the message",
+      "message": {
+        "type": "choose",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "choice": "keep-model",
+        "text": "Something else"
+      }
+    },
+    {
+      "why": "A choice for a chat, and for no request",
+      "message": {
+        "type": "choose",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "choice": "switch-model"
+      }
+    },
+    {
       "why": "A message of the computer",
       "message": {
         "type": "alive"
@@ -589,7 +630,7 @@
       "why": "Another protocol",
       "message": {
         "type": "hello",
-        "protocol": 3,
+        "protocol": 4,
         "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
@@ -862,6 +903,127 @@
       "message": {
         "type": "ended",
         "start": "start_n6tk3hx9vq2wz8bm4rdf"
+      }
+    },
+    {
+      "why": "A need that there isn't",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "rate-limit"
+      }
+    },
+    {
+      "why": "A need of nobody",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "kind": "unknown"
+      }
+    },
+    {
+      "why": "A need with what Claude Code says",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "turn-failed",
+        "text": "API Error"
+      }
+    },
+    {
+      "why": "A failed turn that resets",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "turn-failed",
+        "resets": "2026-12-23T18:00:00Z"
+      }
+    },
+    {
+      "why": "A limit that resets at a time in words",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "usage-limit",
+        "resets": "6pm"
+      }
+    },
+    {
+      "why": "A limit that resets on a day that there isn't",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "usage-limit",
+        "resets": "2026-13-41T18:00:00Z"
+      }
+    },
+    {
+      "why": "A limit that resets at the time of another place",
+      "message": {
+        "type": "needs",
+        "request": "request_r5tz8mk2wq7xb4nc9hvd",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "kind": "usage-limit",
+        "resets": "2026-12-23T18:00:00+01:00"
+      }
+    },
+    {
+      "why": "A blocked agent that waits for something that there isn't",
+      "message": {
+        "type": "blocked",
+        "terminals": [
+          {
+            "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04",
+            "waits": "permission prompt"
+          }
+        ]
+      }
+    },
+    {
+      "why": "A blocked agent that says nothing about why",
+      "message": {
+        "type": "blocked",
+        "terminals": [
+          {
+            "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"
+          }
+        ]
+      }
+    },
+    {
+      "why": "Where a blocked agent is",
+      "message": {
+        "type": "blocked",
+        "terminals": [
+          {
+            "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04",
+            "waits": "dialog",
+            "folder": "~/dev"
+          }
+        ]
+      }
+    },
+    {
+      "why": "The key of a blocked agent, and not its hash",
+      "message": {
+        "type": "blocked",
+        "terminals": [
+          {
+            "terminal": "b7d2049fc16e4a538e0d7261fa93c5b8",
+            "waits": "dialog"
+          }
+        ]
+      }
+    },
+    {
+      "why": "Blocked agents without saying which",
+      "message": {
+        "type": "blocked"
       }
     },
     {

@@ -61,6 +61,8 @@ type Control struct {
 	finder  Terminals
 	found   []terminals.Terminal
 	named   []string
+	blocked []protocol.BlockedTerminal // those in terminals that wait for something, as CloudReady should know them
+	speaks  int                        // the protocol of this connection, or of the last one
 	link    *link.Link
 	linked  string             // the credential of the link
 	unlink  context.CancelFunc // ends it
@@ -293,6 +295,8 @@ type Agent struct {
 	Working bool `json:"working"`
 	// Asks is how many requests wait for the person in the chat.
 	Asks int `json:"asks"`
+	// Needs is why it can't go on by itself, or empty. When there is more than one reason, it is the one where the person can do the most.
+	Needs protocol.Need `json:"needs"`
 	// Page says that OpenPage has something to show.
 	Page bool `json:"page"`
 	// Permissions that it started with. They can be others than those of now.
@@ -318,7 +322,7 @@ func (c *Control) Look() State {
 	for _, a := range c.live {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.project), State: a.state, Since: a.since,
-			Asks: len(a.asks), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
+			Asks: len(a.asks), Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
 			Earlier: a.state != protocol.Waiting && others(a.settings, c.settings), Takes: a.takes != nil,
 		})
 	}
@@ -435,11 +439,12 @@ func (c *Control) StopAll() []*agent {
 // ---- The connection
 
 // Hello says all that counts, and starts the outbox anew with the requests that are still open.
-func (c *Control) Hello() protocol.Hello {
+func (c *Control) Hello(version int) protocol.Hello {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.speaks = version
 	h := protocol.Hello{
-		Protocol: protocol.Version, Version: c.config.Version, Name: c.config.Computer, System: c.config.System,
+		Protocol: version, Version: c.config.Version, Name: c.config.Computer, System: c.config.System,
 		Permissions: c.settings.Permissions, Sandbox: c.sandbox(c.settings), Agents: []protocol.AgentState{},
 	}
 	if c.settings.Folder != "" {
@@ -451,9 +456,17 @@ func (c *Control) Hello() protocol.Hello {
 		for _, q := range a.asks {
 			open = append(open, q.message)
 		}
+		for _, n := range a.needs {
+			if c.knowsNeeds() {
+				open = append(open, n.message)
+			}
+		}
 		if a.newKey != nil {
 			open = append(open, protocol.NewKey{Start: a.start})
 		}
+	}
+	if c.knowsNeeds() {
+		open = append(open, protocol.Blocked{Terminals: c.blocked})
 	}
 	c.named = hashes(c.movable())
 	h.Terminals = c.named
@@ -462,6 +475,9 @@ func (c *Control) Hello() protocol.Hello {
 	c.out.Restart(open...)
 	return h
 }
+
+// knowsNeeds says whether the CloudReady of this connection knows Needs, Blocked and Choose.
+func (c *Control) knowsNeeds() bool { return c.speaks > protocol.Before }
 
 // mostAgents is how many can be in a hello.
 const mostAgents = 100
@@ -474,6 +490,13 @@ func (c *Control) Opened(h protocol.Hello) {
 	close(c.back)
 	c.back = make(chan struct{})
 	c.log("Connected to CloudReady")
+	if !c.knowsNeeds() { // such as after an update of CloudReady was taken back
+		for _, a := range c.live {
+			for _, n := range a.needs {
+				n.cant()
+			}
+		}
+	}
 }
 
 // Arrived says that CloudReady knows about this message.
@@ -508,6 +531,8 @@ func (c *Control) Received(m protocol.FromServer) {
 		c.endTerminal(m.Start)
 	case protocol.Answer:
 		c.answer(m)
+	case protocol.Choose:
+		c.choose(m)
 	case protocol.Key:
 		c.key(m)
 	case protocol.Name:
@@ -533,6 +558,7 @@ type agent struct {
 	until             time.Time     // when the key is over, by the clock on the wall
 	newKey            chan struct{} // closes when the key comes that was asked for
 	asks              []*request
+	needs             []*need
 	places            chan struct{} // for what it asks at once
 	decided           chan bool
 	again             chan struct{} // the question should come up once more
@@ -560,6 +586,32 @@ type refusal struct {
 type request struct {
 	message protocol.AskPerson
 	answer  chan bool
+}
+
+// need is why an agent can't go on by itself.
+type need struct {
+	message protocol.Needs
+	choice  chan protocol.Choice // only for a Safeguard. It closes when CloudReady can't ask that
+}
+
+func (n *need) cant() {
+	if n.choice != nil {
+		close(n.choice)
+		n.choice = nil
+	}
+}
+
+// kinds is how many Needs an agent can have that don't take a place: one of each kind but Safeguard.
+const kinds = 3
+
+// most is the need where the person can do the most.
+func (a *agent) most() protocol.Need {
+	for _, kind := range []protocol.Need{protocol.Safeguard, protocol.Unknown, protocol.TurnFailed, protocol.UsageLimit} {
+		if slices.ContainsFunc(a.needs, func(n *need) bool { return n.message.Kind == kind }) {
+			return kind
+		}
+	}
+	return ""
 }
 
 func (a *agent) about() string {
@@ -644,7 +696,7 @@ func (c *Control) begin(m protocol.Start) {
 	a := &agent{
 		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folder: folder, project: project, takes: takes, settings: c.settings,
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
-		places: make(chan struct{}, protocol.MaxAsks),
+		places: make(chan struct{}, protocol.MaxAsks-kinds),
 	}
 	if c.settings.Permissions.NewChat != protocol.Allow {
 		a.state = protocol.Waiting
@@ -709,6 +761,9 @@ func (c *Control) run(a *agent) {
 		c.out.Put(protocol.Withdraw{Request: q.message.Request})
 	}
 	a.asks = nil
+	for _, n := range slices.Clone(a.needs) {
+		c.drop(a, n)
+	}
 	c.live = slices.DeleteFunc(c.live, func(one *agent) bool { return one == a })
 	for i, r := range c.refused {
 		if r.by == a {
@@ -896,6 +951,46 @@ func (c *Control) answer(m protocol.Answer) {
 	}
 }
 
+// choose is what the person chose. It only counts for a Safeguard that waits for it, so only once.
+func (c *Control) choose(m protocol.Choose) {
+	for _, a := range c.live {
+		for _, n := range a.needs {
+			if n.message.Request != m.Request || n.choice == nil {
+				continue
+			}
+			c.log("The choice in chat %s for %s: %s", a.chat, m.Request, m.Choice)
+			a.needs = slices.DeleteFunc(a.needs, func(one *need) bool { return one == n })
+			n.choice <- m.Choice
+			c.tell()
+			return
+		}
+	}
+	c.log("Ignored a choice for %s, which doesn't wait for one", m.Request)
+}
+
+// raise tells CloudReady about a need. One that doesn't know them isn't told.
+func (c *Control) raise(a *agent, n *need) {
+	a.needs = append(a.needs, n)
+	if c.knowsNeeds() {
+		c.out.Put(n.message)
+	}
+	c.log("Chat %s needs the person, as %s: %s", a.chat, n.message.Request, n.message.Kind)
+	c.tell()
+}
+
+// drop takes it back, if it is still there.
+func (c *Control) drop(a *agent, n *need) {
+	i := slices.Index(a.needs, n)
+	if i < 0 {
+		return
+	}
+	a.needs = slices.Delete(a.needs, i, i+1)
+	if c.knowsNeeds() {
+		c.out.Put(protocol.Withdraw{Request: n.message.Request})
+	}
+	c.tell()
+}
+
 // ---- What an agent needs
 
 type host struct {
@@ -1034,6 +1129,67 @@ func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder 
 		h.c.tell()
 	}
 	return false, err
+}
+
+func (h host) Choose(ctx context.Context) (protocol.Choice, error) {
+	select {
+	case h.a.places <- struct{}{}:
+		defer func() { <-h.a.places }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-h.a.ctx.Done():
+		return "", h.a.ctx.Err()
+	}
+	choice := make(chan protocol.Choice, 1)
+	n := h.need(protocol.Safeguard, choice)
+	h.c.mu.Lock()
+	if err := h.a.ctx.Err(); err != nil {
+		h.c.mu.Unlock()
+		return "", err
+	}
+	if h.c.speaks != 0 && !h.c.knowsNeeds() {
+		h.c.mu.Unlock()
+		return "", agents.ErrCantAsk
+	}
+	h.c.raise(h.a, n)
+	h.c.mu.Unlock()
+
+	err := agents.ErrCantAsk
+	select {
+	case chosen, ok := <-choice:
+		if ok {
+			return chosen, nil
+		}
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-h.a.ctx.Done():
+		err = h.a.ctx.Err()
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	h.c.drop(h.a, n)
+	return "", err
+}
+
+func (h host) Needs(kind protocol.Need, resets time.Time) (over func()) {
+	n := h.need(kind, nil)
+	if !resets.IsZero() && kind == protocol.UsageLimit {
+		n.message.Resets = resets.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if h.a.ctx.Err() == nil {
+		h.c.raise(h.a, n)
+	}
+	return func() {
+		h.c.mu.Lock()
+		defer h.c.mu.Unlock()
+		h.c.drop(h.a, n)
+	}
+}
+
+func (h host) need(kind protocol.Need, choice chan protocol.Choice) *need {
+	return &need{protocol.Needs{Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Kind: kind}, choice}
 }
 
 func (h host) NewKey(ctx context.Context) (string, error) {

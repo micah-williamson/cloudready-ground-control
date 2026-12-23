@@ -54,6 +54,17 @@ Ground Control has one folder on each computer, for all of your products in Clou
 - **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. On macOS, very long paths can lower this limit: agents then don't start, and the local log says that the folder is too large.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
 
+## When an agent can't continue
+
+Ground Control tells CloudReady, so that you see it in the chat and not only in a log:
+
+- **A message was flagged.** When Claude's safeguards flag a message, you choose in the chat: another model does it, or it isn't done and you write a new one. Nothing happens until you choose. Ground Control has Claude Code ask, also when your own settings let it switch by itself. If it switches without asking all the same, such as because of a setting of your organization, the agent is told to say so in the chat. After "not done", the message is still in the history of the agent, so a later one can be flagged again. You are asked again then.
+- **The usage limit is reached.** The chat shows when it ends, if Claude Code says that. The agent continues by itself afterwards.
+- **A turn failed.** The last message may not be done.
+- **Something else.** Ground Control doesn't know what Claude Code waits for.
+
+What Claude Code says about it stays in the log on your computer. This needs a CloudReady that knows it. With an older one, a flagged message isn't done, and no other model gets it.
+
 ## Agents in a terminal
 
 When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Ground Control. Claude Code has to work inside the folder, and to be started with the command from CloudReady.
@@ -61,6 +72,8 @@ When a chat is connected to Claude Code in a terminal on the same computer, Clou
 After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts in the same place, reads it, and takes over when it is ready. Then Ground Control asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
 - Ground Control looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
+- When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. This also counts for one outside of the folder, but that one can't be moved.
+- Two questions aren't recognised: whether you trust a folder, and the login when Claude Code starts for the first time. Claude Code doesn't list a session before they are answered.
 - It only ends a program that it found itself, and only after a new agent took over from it. On Linux and macOS it never forces a program to end. On Windows, the program is closed.
 
 ## Permissions

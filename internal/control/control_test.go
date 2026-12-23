@@ -422,8 +422,9 @@ func TestAskingForMoreThanCloudReadyTakes(t *testing.T) {
 		}
 		return all
 	}
-	fake.Eventually(t, "as many as it takes", func() bool { return len(asked()) == protocol.MaxAsks })
-	fake.Never(t, "more than that", func() bool { return len(asked()) > protocol.MaxAsks })
+	most := protocol.MaxAsks - 3 // the others are for a usage limit, a failed turn and something unknown
+	fake.Eventually(t, "as many as it takes", func() bool { return len(asked()) == most })
+	fake.Never(t, "more than that", func() bool { return len(asked()) > most })
 	for i := range cap(got) {
 		fake.Eventually(t, "the next one", func() bool { return len(asked()) > i })
 		r.server.Send(protocol.Answer{Request: asked()[i].Request, Allow: true})

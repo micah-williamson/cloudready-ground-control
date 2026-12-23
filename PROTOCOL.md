@@ -1,6 +1,6 @@
 # Protocol
 
-This document describes all messages between CloudReady and Ground Control. CloudReady can send six kinds of requests to a computer:
+This document describes all messages between CloudReady and Ground Control. CloudReady can send seven kinds of requests to a computer:
 
 | Message | What it asks for |
 | --- | --- |
@@ -8,10 +8,11 @@ This document describes all messages between CloudReady and Ground Control. Clou
 | [`stop`](#stop) | Stop an agent that Ground Control started |
 | [`end`](#end) | End the agent in a terminal that one of Ground Control took over from |
 | [`answer`](#answer) | Pass on what the person said to a permission request |
+| [`choose`](#choose) | Pass on what the person chose after Claude's safeguards flagged a message |
 | [`key`](#key) | Give an agent that is here a new key for its chat |
 | [`name`](#name) | Call the chat something else in the menu |
 
-**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, and names to show. The folder and the permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
+**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, one of two choices, and names to show. The folder and the permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
 
 **The only program that CloudReady can have ended, apart from the agents of Ground Control, is a Claude Code in a terminal** that is connected to this same CloudReady, and only after an agent was started to take over from it. [`end`](#end) says what Ground Control checks before that.
 
@@ -59,7 +60,7 @@ Both sides refuse a message when any of this is true. Then nothing in it counts:
 
 - Its `type` isn't in this document, or belongs to the other side
 - It has a field that isn't here. `path` in a `start` isn't ignored: the whole message is refused
-- A field is missing or `null`. Only `reason` can be missing, and only where it says so
+- A field is missing or `null`. Only `reason` and `resets` can be missing, and only where it says so
 - A value doesn't fit, or it is too large
 
 Ground Control writes in its log that it refused something, and of what type, but not what was in it: that could be a key. The connection stays. CloudReady answers with 400.
@@ -175,6 +176,23 @@ What the person said to an [`ask`](#ask), in the chat.
 
 It counts for that one request, once. It can't change the command, and there is no way to allow something for longer. An answer to a request that isn't open is ignored.
 
+### `choose`
+
+What the person chose for a [`needs`](#needs) of the kind `safeguard`, in the chat.
+
+```json
+{ "type": "choose", "request": "request_r5tz8mk2wq7xb4nc9hvd", "choice": "switch-model" }
+```
+
+| `choice` | |
+| --- | --- |
+| `switch-model` | The other model that Claude Code offers does the message, and the session stays on it |
+| `keep-model` | The message isn't done. The person can write another one |
+
+It counts for that one request, once, and only for a `safeguard`. Any other is ignored. Ground Control passes the choice to Claude Code as it is. It never chooses by itself, however long nobody answers, and it doesn't send the message again or change it.
+
+After `keep-model`, the flagged message stays in the history of the agent, and Ground Control tells the agent to listen to its chat again. Claude's safeguards can flag that as well. Then there is another `needs`, and the person chooses again.
+
 ### `key`
 
 The answer to a [`new-key`](#new-key).
@@ -202,8 +220,8 @@ Opens a connection, and says all that CloudReady knows about the computer.
 ```json
 {
   "type": "hello",
-  "protocol": 2,
-  "version": "0.2.0",
+  "protocol": 3,
+  "version": "0.3.0",
   "name": "office-desktop",
   "system": "linux",
   "folder": "~/dev",
@@ -318,15 +336,52 @@ An agent has at most 20 of these open. Ground Control keeps what is more until o
 - CloudReady passes it on to the page of that chat, and doesn't keep it. It only remembers the id and the answer, until the agent has ended.
 - After a new connection, Ground Control sends each request that is still open again, with the same id. If CloudReady has an answer already, it sends that again.
 
+### `needs`
+
+An agent can't continue by itself, and why.
+
+```json
+{ "type": "needs", "request": "request_r5tz8mk2wq7xb4nc9hvd", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "safeguard" }
+```
+
+```json
+{
+  "type": "needs",
+  "request": "request_c3hx7vn9kt2mw5zq8bdr",
+  "start": "start_q4z8nw2kfy7cx5hb9mtj",
+  "kind": "usage-limit",
+  "resets": "2026-12-23T18:00:00Z"
+}
+```
+
+| Field | |
+| --- | --- |
+| `request` | Id, which Ground Control makes |
+| `start` | Which agent |
+| `kind` | One of those below |
+| `resets` | When the limit is over: a time in UTC, with seconds. Only for `usage-limit`, and only when Claude Code says it |
+
+| `kind` | | It is withdrawn when |
+| --- | --- | --- |
+| `safeguard` | Claude's safeguards flagged a message, and Claude Code asks whether another model should do it. The answer is a [`choose`](#choose) | Claude Code takes the question back |
+| `usage-limit` | The account can't use Claude Code for now | The agent is back at work |
+| `turn-failed` | A turn ended with an error, so the last message may not be done. Also after a flagged message that Claude Code has no other model for | The agent hears a new message, or says something in the chat |
+| `unknown` | It waits for something that Ground Control doesn't know | The agent continues |
+
+- **What Claude Code says about it isn't sent**, because that can have anything in it. It is in the log on the computer.
+- All of them are also withdrawn when the agent ends.
+- An agent has at most 20 `ask` and `needs` open, both together.
+- After a new connection, Ground Control sends each one that is still open again, with the same id. If CloudReady has a choice already, it sends that again.
+
 ### `withdraw`
 
-Nobody has to answer that request any more, such as when the turn of the agent was interrupted or it was stopped.
+Nobody has to answer that `ask` or `needs` any more, such as when the turn of the agent was interrupted or it was stopped.
 
 ```json
 { "type": "withdraw", "request": "request_t6mw3zq8xb5kv9hn2rdf" }
 ```
 
-An `answer` that was on its way counts for nothing.
+An `answer` or a `choose` that was on its way counts for nothing.
 
 ### `new-key`
 
@@ -351,6 +406,35 @@ Each is the SHA-256 of the key in the address that the agent is connected to, `/
 - **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code or Node.js, which older versions of Claude Code run in, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
 - **Only the hash is sent.** It opens nothing, and the key can't be found from it. CloudReady knows which connection has that hash, and ignores those that aren't in a chat of the same person.
 - **Not in the list:** agents of Ground Control itself, agents whose folder isn't in the folder of Ground Control, and those that were connected in another way than with the command from CloudReady.
+
+### `blocked`
+
+The agents in terminals that wait for something which can only be answered there. It is always the whole list, each time that it changes, and once on each new connection.
+
+```json
+{
+  "type": "blocked",
+  "terminals": [
+    { "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04", "waits": "permission" },
+    { "terminal": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9", "waits": "input" },
+    { "terminal": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b", "waits": "dialog" },
+    { "terminal": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35", "waits": "other" }
+  ]
+}
+```
+
+`terminal` is the hash as in [`terminals`](#terminals). At most 100.
+
+| `waits` | For |
+| --- | --- |
+| `permission` | Being allowed something |
+| `input` | An answer to a question of the agent |
+| `dialog` | An answer to a dialog of Claude Code itself |
+| `other` | Something else |
+
+- **It can have agents that aren't in `terminals`**: those that are connected to this CloudReady and work outside of the folder of Ground Control. They are only reported. A `start` can't take over from them.
+- **What is asked isn't sent.** Ground Control doesn't know it either: it asks Claude Code with `claude agents --json`, and that only says what kind of thing a session waits for.
+- **Not recognised:** the question whether a folder is trusted, and the login when Claude Code starts for the first time. Claude Code has no session yet that it could list.
 
 ### `ended`
 
@@ -388,10 +472,11 @@ Ground Control tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then o
 | That an agent ended | In `agents` too, until a message about it or a `hello` with it has arrived |
 | `start` | CloudReady sends it again, until it hears an `agent` about it |
 | `stop` | CloudReady sends it again when an agent is in the `hello` that should have stopped |
-| `ask`, `new-key` | The computer sends those that are open again |
+| `ask`, `needs`, `new-key` | The computer sends those that are open again |
 | `end` | CloudReady sends it again until it hears an `ended`. One that was done already gets the same `ended` again |
 | `terminals` | It is in the `hello` |
-| `answer`, `key` | They come again after the `ask` or the `new-key` |
+| `blocked` | The computer sends it again after each `connected` |
+| `answer`, `choose`, `key` | They come again after the `ask`, the `needs` or the `new-key` |
 | `withdraw` | A request that isn't sent again after a `hello` is over |
 | `name` | CloudReady sends the names of the agents in the `hello` |
 
@@ -399,12 +484,18 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Versions
 
-`protocol` is one number for all of this, now 2. It isn't the version of Ground Control.
+`protocol` is one number for all of this, now 3. It isn't the version of Ground Control.
+
+| `protocol` | |
+| --- | --- |
+| 3 | New: `needs`, `blocked` and `choose` |
+| 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |
 
 - **Every change is a new number**, also a new field or a new reason, because both sides refuse what they don't know.
+- **Ground Control speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
 - **CloudReady speaks several at once**, and to each computer only the one that its `hello` has. Someone who doesn't update keeps what they have.
 - **CloudReady reads `type` and `protocol` first**, before it checks the rest. Those two stay as they are in every version.
-- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [2, 3] }`. Ground Control then:
+- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2] }`. Ground Control then:
   - connects with the highest that it speaks as well, or
   - when all of them are newer than its own, says that there is a new version, and doesn't try again until it was updated, or
   - when all of them are older, tries again once a minute: CloudReady is about to be updated.
@@ -418,14 +509,14 @@ These are plain requests with one answer, for `ground-control install`, `login`,
 Whose setup key is this? The person sees that on the desktop and has to agree before the computer connects.
 
 ```json
-{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 2 }
+{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 3 }
 ```
 
 ```json
 { "account": "sam@example.com" }
 ```
 
-`protocol` is that of the Ground Control that asks, and 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions). The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
+`protocol` is that of the Ground Control that asks. 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions), and then Ground Control asks again with 2. The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
 
 ### `POST /api/ground-control/setup`
 

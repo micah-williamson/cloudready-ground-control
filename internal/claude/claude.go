@@ -2,12 +2,14 @@
 //
 //	claude.go     starts it, once more after a crash, and stops it
 //	session.go    talks to it while it runs, and keeps it in its chat
+//	needs.go      says when it can't go on by itself, and has the person choose after its safeguards flagged a message
 //	decide.go     answers what it wants to do
 //	tools.go      the tools that it gets from Ground Control, for pushing and pull requests
 //	page.go       one more, which shows a page to the person
 //	project.go    another one, with which it says what it works on
 //	settings.go   its settings, arguments and instructions
 //	find.go       where it is, and whether it can start
+//	states.go     what the sessions in terminals wait for
 //
 // Codex and Copilot would each be another agents.Runner. What isn't about Claude Code is in packages of its own: sandbox, hold, commands and remote.
 package claude
@@ -53,6 +55,8 @@ type Runner struct {
 	More   []string
 	Env    []string
 	Pauses []time.Duration
+	// Grace is how long something unknown has to last before the person is told, and Again how long until a usage limit is tried again.
+	Grace, Again time.Duration
 
 	cleaned sync.Once
 }
@@ -108,7 +112,7 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	resume := ""
 	for again := false; ; again = true {
 		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
-			tools: map[string]*use{}}
+			tools: map[string]*use{}, needs: map[protocol.Need]func(){}}
 		err := s.run(ctx, work)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -211,6 +215,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 	env := []string{
 		"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", // the memory is shared with the person's own sessions
 		"CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+		"CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1", // it says when it waits for something
 	}
 	if s.box != nil {
 		*cmd = s.box.Agent(argv...)

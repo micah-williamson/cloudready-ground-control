@@ -83,6 +83,9 @@ type host struct {
 	page     func() error
 	refused  []string
 	projects []string
+	needs    []string // such as "+unknown", and "-unknown" when it was taken back
+	choices  chan protocol.Choice
+	old      bool   // CloudReady can't ask for a choice
 	base     string // where CloudReady is, for the addresses with a new key
 }
 
@@ -123,6 +126,36 @@ func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string)
 		return false, ctx.Err()
 	}
 }
+
+func (h *host) Choose(ctx context.Context) (protocol.Choice, error) {
+	if h.old {
+		return "", agents.ErrCantAsk
+	}
+	h.note("+safeguard")
+	select {
+	case choice := <-h.choices:
+		return choice, nil
+	case <-ctx.Done():
+		h.note("-safeguard")
+		return "", ctx.Err()
+	}
+}
+
+func (h *host) Needs(kind protocol.Need, resets time.Time) func() {
+	h.note("+" + string(kind))
+	if !resets.IsZero() {
+		h.note("until " + resets.UTC().Format(time.RFC3339))
+	}
+	return func() { h.note("-" + string(kind)) }
+}
+
+func (h *host) note(what string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.needs = append(h.needs, what)
+}
+
+func (h *host) needed() string { h.mu.Lock(); defer h.mu.Unlock(); return strings.Join(h.needs, " ") }
 
 func (h *host) NewKey(context.Context) (string, error) {
 	h.mu.Lock()
@@ -193,7 +226,7 @@ func computer(t *testing.T, boxed bool) *try {
 	if runtime.GOOS == "windows" {
 		cloudready = "https://cloudready.example"
 	}
-	r := &try{T: t, host: &host{back: make(chan struct{}), answers: make(chan bool, 10), base: cloudready}, home: home, folder: filepath.Join(home, "dev", "shop"),
+	r := &try{T: t, host: &host{back: make(chan struct{}), answers: make(chan bool, 10), choices: make(chan protocol.Choice, 10), base: cloudready}, home: home, folder: filepath.Join(home, "dev", "shop"),
 		runner: &Runner{Store: store, Self: self, Pauses: slices.Repeat([]time.Duration{10 * time.Millisecond}, 4)}}
 	r.write(".claude/.credentials.json", "SECRET-LOGIN")
 	r.write(".claude/settings.json", "{}")

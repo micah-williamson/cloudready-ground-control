@@ -26,14 +26,30 @@ type finder struct {
 	there  []terminals.Terminal
 	trouble,
 	refuses error // why one doesn't end
-	ends []string
-	hold chan struct{} // ending one waits for it, when it is there
+	ends    []string
+	blocked []protocol.BlockedTerminal
+	unread  error // why it isn't known which ones are blocked
+	reads   int
+	hold    chan struct{} // ending one waits for it, when it is there
 }
 
 func (f *finder) Look(context.Context) ([]terminals.Terminal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.there), f.trouble
+}
+
+func (f *finder) Blocked(context.Context) ([]protocol.BlockedTerminal, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	return slices.Clone(f.blocked), f.unread
+}
+
+func (f *finder) block(err error, all ...protocol.BlockedTerminal) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blocked, f.unread = all, err
 }
 
 func (f *finder) End(_ context.Context, t terminals.Terminal) (protocol.How, error) {

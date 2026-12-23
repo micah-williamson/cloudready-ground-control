@@ -8,11 +8,16 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
-// Version is the number of the protocol. Every change of a message is a new number.
-const Version = 2
+// Version is the number of the protocol. Every change of a message is a new number. Before is the one that Ground Control still speaks with a CloudReady
+// that doesn't know this one: without Needs, Blocked and Choose.
+const (
+	Version = 3
+	Before  = 2
+)
 
 // The most bytes that one message can have.
 const (
@@ -112,6 +117,21 @@ type Answer struct {
 	Request string `json:"request"`
 	Allow   bool   `json:"allow"`
 }
+
+// Choose is what the person chose for a Needs that is a Safeguard. It counts for that one, once.
+type Choose struct {
+	Request string `json:"request"`
+	Choice  Choice `json:"choice"`
+}
+
+type Choice string
+
+const (
+	// SwitchModel has the message done by the other model that Claude Code offers.
+	SwitchModel Choice = "switch-model"
+	// KeepModel leaves the message undone. The person can write another one.
+	KeepModel Choice = "keep-model"
+)
 
 // ---- From this computer
 
@@ -240,7 +260,29 @@ const (
 	AskedBrowserInternet Asked = "browser-internet"
 )
 
-// Withdraw takes a request back, such as when the turn of the agent was interrupted. An answer that comes after that counts for nothing.
+// Needs says that an agent can't go on by itself, and why. What Claude Code says about it stays in the log on this computer.
+type Needs struct {
+	Request string `json:"request"`
+	Start   string `json:"start"`
+	Kind    Need   `json:"kind"`
+	// Resets is when the limit is over, such as "2026-12-23T18:00:00Z". Only with UsageLimit, and only when Claude Code says it.
+	Resets string `json:"resets,omitzero"`
+}
+
+type Need string
+
+const (
+	// Safeguard: the safeguards of Claude flagged a message. The person says with a Choose what happens, and nothing does until then.
+	Safeguard Need = "safeguard"
+	// UsageLimit: the account can't use Claude Code for now.
+	UsageLimit Need = "usage-limit"
+	// TurnFailed: a turn ended with an error, so the last message may not be done.
+	TurnFailed Need = "turn-failed"
+	// Unknown: it waits for something that Ground Control doesn't know.
+	Unknown Need = "unknown"
+)
+
+// Withdraw takes a request or a Needs back, such as when the turn of the agent was interrupted. An answer that comes after that counts for nothing.
 type Withdraw struct {
 	Request string `json:"request"`
 }
@@ -256,6 +298,27 @@ type NewKey struct {
 type Terminals struct {
 	Terminals []string `json:"terminals"`
 }
+
+// Blocked are the agents in terminals that wait for something which can only be answered there. It is always all of them, each time that they change and
+// on each new connection. They can also be outside of the folder of the agents, so one that is in here and not in Terminals can't be taken over from.
+type Blocked struct {
+	Terminals []BlockedTerminal `json:"terminals"`
+}
+
+type BlockedTerminal struct {
+	// The hash, as in Terminals.
+	Terminal string `json:"terminal"`
+	Waits    Waits  `json:"waits"`
+}
+
+type Waits string
+
+const (
+	WaitsPermission Waits = "permission" // to be allowed something
+	WaitsInput      Waits = "input"      // for an answer to a question of the agent
+	WaitsDialog     Waits = "dialog"     // on a dialog of Claude Code itself
+	WaitsOther      Waits = "other"
+)
 
 // Ended is what became of an End.
 type Ended struct {
@@ -336,6 +399,7 @@ func (Name) kind() string      { return "name" }
 func (Stop) kind() string      { return "stop" }
 func (End) kind() string       { return "end" }
 func (Answer) kind() string    { return "answer" }
+func (Choose) kind() string    { return "choose" }
 
 func (Connected) fromServer() {}
 func (Start) fromServer()     {}
@@ -344,22 +408,27 @@ func (Name) fromServer()      {}
 func (Stop) fromServer()      {}
 func (End) fromServer()       {}
 func (Answer) fromServer()    {}
+func (Choose) fromServer()    {}
 
 func (Hello) kind() string     { return "hello" }
 func (Agent) kind() string     { return "agent" }
 func (AskPerson) kind() string { return "ask" }
+func (Needs) kind() string     { return "needs" }
 func (Withdraw) kind() string  { return "withdraw" }
 func (NewKey) kind() string    { return "new-key" }
 func (Terminals) kind() string { return "terminals" }
+func (Blocked) kind() string   { return "blocked" }
 func (Ended) kind() string     { return "ended" }
 func (Alive) kind() string     { return "alive" }
 
 func (Hello) fromComputer()     {}
 func (Agent) fromComputer()     {}
 func (AskPerson) fromComputer() {}
+func (Needs) fromComputer()     {}
 func (Withdraw) fromComputer()  {}
 func (NewKey) fromComputer()    {}
 func (Terminals) fromComputer() {}
+func (Blocked) fromComputer()   {}
 func (Ended) fromComputer()     {}
 func (Alive) fromComputer()     {}
 
@@ -371,6 +440,7 @@ var (
 	credentialForm = regexp.MustCompile(`^gc_[A-Za-z0-9_-]{43}$`)
 	hashForm       = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	codeForm       = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
+	timeForm       = regexp.MustCompile(`^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 )
 
 func matches(name string, form *regexp.Regexp, value string) error {
@@ -466,10 +536,13 @@ func (m Name) check() error   { return first(id("start", m.Start), line("name", 
 func (m Stop) check() error   { return id("start", m.Start) }
 func (m End) check() error    { return id("start", m.Start) }
 func (m Answer) check() error { return id("request", m.Request) }
+func (m Choose) check() error {
+	return first(id("request", m.Request), oneOf("choice", m.Choice, SwitchModel, KeepModel))
+}
 
 func (m Hello) check() error {
 	return first(
-		between("protocol", m.Protocol, Version, Version),
+		between("protocol", m.Protocol, Before, Version),
 		line("version", m.Version, 1, maxVersion),
 		line("name", m.Name, 1, maxName),
 		m.System.check(),
@@ -518,10 +591,30 @@ func (m AskPerson) check() error {
 		text("exact", m.Exact, 1, MaxExact), line("folder", m.Folder, 1, maxFolder),
 	)
 }
+func (m Needs) check() error {
+	return first(id("request", m.Request), id("start", m.Start), oneOf("kind", m.Kind, Safeguard, UsageLimit, TurnFailed, Unknown), m.resets())
+}
+func (m Needs) resets() error {
+	if m.Resets == "" {
+		return nil
+	}
+	if m.Kind != UsageLimit {
+		return fmt.Errorf("only a usage limit resets")
+	}
+	if _, err := time.Parse(time.RFC3339, m.Resets); err != nil {
+		return fmt.Errorf("resets isn't a time")
+	}
+	return matches("resets", timeForm, m.Resets)
+}
 func (m Withdraw) check() error { return id("request", m.Request) }
 func (m NewKey) check() error   { return id("start", m.Start) }
 func (m Terminals) check() error {
 	return each("terminals", m.Terminals, 0, MaxTerminals, func(one string) error { return hash("one", one) })
+}
+func (m Blocked) check() error {
+	return each("terminals", m.Terminals, 0, MaxTerminals, func(one BlockedTerminal) error {
+		return first(hash("terminal", one.Terminal), oneOf("waits", one.Waits, WaitsPermission, WaitsInput, WaitsDialog, WaitsOther))
+	})
 }
 func (m Ended) check() error {
 	return first(id("start", m.Start), oneOf("how", m.How, Closed, Gone, NotClosed))
@@ -529,7 +622,7 @@ func (m Ended) check() error {
 func (Alive) check() error { return nil }
 
 func (m Look) check() error {
-	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Version, Version))
+	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Before, Version))
 }
 func (m Looked) check() error { return line("account", m.Account, 1, maxAccount) }
 func (m Connect) check() error {

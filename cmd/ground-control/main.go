@@ -55,7 +55,7 @@ func run() error {
 		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
 		Repositories: repositories.Paths,
 		Terminals: func(server string) control.Terminals {
-			return &terminals.Finder{Server: server, Program: claude.Installed}
+			return &terminals.Finder{Server: server, Program: claude.Installed, States: claude.States}
 		},
 		Newest: func(ctx context.Context) (string, error) { return newest.Release(ctx, newest.Releases) },
 	}.Do(context.Background(), os.Args[1:])

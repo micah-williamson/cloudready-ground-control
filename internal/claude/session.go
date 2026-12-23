@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -56,6 +57,14 @@ type session struct {
 	told    []string // files that appeared
 	// The agent uses PowerShell: it has no other shell, or it ran its last command with it
 	powershell bool
+	switches   int    // how often the person chose another model, before Claude Code said that it switched
+	kept       bool   // they chose that a flagged message isn't done
+	after      string // what it hears after this turn
+
+	// Only follow has these
+	needs  map[protocol.Need]func() // what the person knows about, and how to take it back
+	limit  limit
+	resets time.Time // what they know about the usage limit
 }
 
 // use is a tool that runs now.
@@ -79,6 +88,11 @@ type message struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 	} `json:"mcp_servers"`
+	State     string   `json:"state"`           // of the session
+	Limit     limit    `json:"rate_limit_info"` // when it changes
+	APIError  string   `json:"api_error"`
+	Original  string   `json:"original_model"` // before a switch
+	Fallback  string   `json:"fallback_model"`
 	RequestID string   `json:"request_id"`
 	Request   request  `json:"request"`
 	Response  response `json:"response"`
@@ -94,6 +108,11 @@ type request struct {
 	Input   jsontext.Value `json:"input"`
 	Server  string         `json:"server_name"`
 	Message jsontext.Value `json:"message"`
+	Dialog  string         `json:"dialog_kind"`
+	Payload struct {
+		Original string `json:"originalModel"`
+		Fallback string `json:"fallbackModel"`
+	} `json:"payload"`
 }
 
 type response struct {
@@ -124,6 +143,9 @@ const (
 	// How long a command can take to show up in the box.
 	shows = 5 * time.Second
 )
+
+// speaks are the tools with which it says something in the chat.
+var speaks = []string{"mcp__cloudready__reply", "mcp__cloudready__ask"}
 
 // The pauses before it is told to listen again, when it stops again and again.
 var pauses = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
@@ -268,7 +290,9 @@ func (s *session) control(ctx context.Context, what map[string]any) error {
 
 // follow does what is needed for each line, until it is over.
 func (s *session) follow(ctx context.Context, lines <-chan message, ended chan error, said *tail, working *sync.WaitGroup) error {
-	s.send(map[string]any{"type": "control_request", "request_id": own, "request": map[string]any{"subtype": "initialize", "sdkMcpServers": []string{own}}})
+	s.send(map[string]any{"type": "control_request", "request_id": own, "request": map[string]any{"subtype": "initialize", "sdkMcpServers": []string{own},
+		"supportedDialogKinds": []string{flagged}}})
+	defer s.fine()
 	if s.resume == "" {
 		s.say(first)
 	} else {
@@ -285,7 +309,17 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 	next := time.NewTimer(time.Hour)
 	next.Stop()
 	defer next.Stop()
+	odd := time.NewTimer(time.Hour) // since when it may wait for something unknown
+	odd.Stop()
+	defer odd.Stop()
+	patient := cmp.Or(s.runner.Grace, grace)
+	known := func() { // it goes on
+		odd.Stop()
+		s.fine(protocol.Unknown)
+	}
 	idle, tries, helping := false, 0, false
+	failed := ""        // the error of the last thing that it said
+	var later time.Time // when it is tried again after a usage limit
 	helped := make(chan struct{})
 	var last error // why it ended, while its last lines are read
 	exit := (<-chan error)(ended)
@@ -318,8 +352,12 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 			}
 			switch m.Type {
 			case "control_request":
-				s.asked(ctx, m, broken, working)
+				if !s.asked(ctx, m, broken, working) {
+					s.host.Log("Claude Code asked for something that Ground Control doesn't know: %q %q", m.Request.Subtype, m.Request.Dialog)
+					odd.Reset(patient)
+				}
 			case "control_cancel_request":
+				known()
 				s.mu.Lock()
 				if stop := s.open[m.RequestID]; stop != nil {
 					stop()
@@ -352,6 +390,18 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 						}
 					}
 				}
+				switch m.Subtype {
+				case "session_state_changed":
+					if m.State == "requires_action" {
+						odd.Reset(patient) // what it asks for comes right after this
+					} else {
+						known()
+					}
+				case "model_refusal_fallback":
+					s.switched(m)
+				}
+			case "rate_limit_event":
+				s.limit = m.Limit
 			case "assistant", "user":
 				if string(m.Error) == `"authentication_failed"` {
 					return notLoggedIn()
@@ -359,18 +409,43 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				if m.Parent == "" {
 					idle = false
 					next.Stop()
+					known()
+					if failed = word(m.Error); m.Type == "assistant" && failed == "" {
+						later = time.Time{}
+						s.next("")
+						s.fine(protocol.UsageLimit)
+					}
 				}
-				if s.used(ctx, m, broken, working) {
+				heard, spoke := s.used(ctx, m, broken, working)
+				if heard {
 					tries = 0
+				}
+				if spoke {
+					s.fine(protocol.TurnFailed)
 				}
 			case "result":
 				s.busy(false)
 				s.appeared()
 				// It should be in listen all the time. When it isn't, nobody hears the chat
 				idle = true
-				if m.IsError {
+				known()
+				kept := s.wasKept() // Claude Code can call that an error as well
+				if m.IsError && !kept {
 					s.host.Log("A turn ended with an error: %s", m.Result)
 				}
+				if kept {
+					tries = 0
+				} else if m.IsError && s.limited(m, failed) {
+					// It ends by itself, so this isn't a try. Each one costs nothing until then
+					s.limits()
+					later = s.retry()
+					next.Reset(min(checks, time.Until(later)))
+					continue
+				} else if m.IsError {
+					s.need(protocol.TurnFailed, time.Time{})
+				}
+				later = time.Time{} // whatever ended this turn, it wasn't the limit
+				s.fine(protocol.UsageLimit)
 				if tries < len(wait) {
 					next.Reset(wait[tries])
 					continue
@@ -381,16 +456,26 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 		case <-back:
 			back = s.host.Reconnected()
 			tries = 0
-			if idle && !helping { // it lost its chat while CloudReady was away
+			if idle && !helping && later.IsZero() { // it lost its chat while CloudReady was away
 				next.Reset(0)
 			}
 		case <-next.C:
 			if !idle || helping {
 				continue
 			}
+			if !later.IsZero() {
+				if left := time.Until(later); left > 0 {
+					next.Reset(min(checks, left))
+					continue
+				}
+				later = s.retry() // when nothing comes of this one
+				next.Reset(min(checks, time.Until(later)))
+				s.say(s.tells())
+				continue
+			}
 			tries++
 			if tries == 1 {
-				s.say("Call listen again.")
+				s.say(s.tells())
 				continue
 			}
 			// Telling it wasn't enough, so its key doesn't count any more
@@ -404,11 +489,18 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				case <-ctx.Done():
 				}
 			})
+		case <-odd.C:
+			if s.holds() { // the person is being asked, or a tool of Ground Control works
+				odd.Reset(patient)
+				continue
+			}
+			s.host.Log("Claude Code waits for something that Ground Control doesn't know")
+			s.need(protocol.Unknown, time.Time{})
 		case <-helped:
 			helping = false
 			if idle {
 				s.host.Log("It lost its chat, and continues with a new key")
-				s.say("You have a new connection to CloudReady. Call listen again.")
+				s.say("You have a new connection to CloudReady. " + s.tells())
 			}
 		}
 	}
@@ -448,8 +540,15 @@ func (s *session) busy(is bool) {
 	s.host.Working(is)
 }
 
-// asked answers a request of Claude Code. That can take as long as the person does, so it is on the side.
-func (s *session) asked(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) {
+// asked answers a request of Claude Code. That can take as long as the person does, so it is on the side. It says false for one that it doesn't know, which
+// gets an error.
+func (s *session) asked(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) bool {
+	switch r := m.Request; {
+	case r.Subtype == "can_use_tool", r.Subtype == "mcp_message", r.Subtype == "request_user_dialog" && r.Dialog == flagged:
+	default:
+		s.answer(m.RequestID, nil, errors.New("not known"))
+		return false
+	}
 	ctx, stop := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.open[m.RequestID] = stop
@@ -498,17 +597,19 @@ func (s *session) asked(ctx context.Context, m message, broken chan<- error, wor
 				return
 			}
 			s.answer(m.RequestID, map[string]any{"mcp_response": s.serve(ctx, r.Message)}, nil)
-		default:
-			s.answer(m.RequestID, nil, errors.New("not known"))
+		case "request_user_dialog":
+			s.choose(ctx, m)
 		}
 	})
+	return true
 }
 
-// used follows which tools run. It says true when it heard from the chat, or waited there for a while.
-func (s *session) used(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) (heard bool) {
+// used follows which tools run. `heard` is true when it heard from the chat, or waited there for a while, and `spoke` when it said something there or
+// heard a message.
+func (s *session) used(ctx context.Context, m message, broken chan<- error, working *sync.WaitGroup) (heard, spoke bool) {
 	var blocks []block
 	if json.Unmarshal(m.Message.Content, &blocks) != nil { // it can be only text
-		return false
+		return false, false
 	}
 	for _, b := range blocks {
 		switch b.Type {
@@ -534,7 +635,11 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 				if s.page != nil && !b.IsError {
 					s.page.heard(b.Content)
 				}
-				heard = heard || !b.IsError && (time.Since(u.begun) > real || strings.Contains(string(b.Content), "<message"))
+				message := !b.IsError && strings.Contains(string(b.Content), "<message")
+				heard, spoke = heard || message || !b.IsError && time.Since(u.begun) > real, spoke || message
+			}
+			if slices.Contains(speaks, u.name) && m.Parent == "" && !b.IsError {
+				spoke = true
 			}
 			if shellTool(u.name) && u.before >= 0 && !b.IsError {
 				working.Go(func() { s.inBox(ctx, u.before, broken) })
@@ -544,7 +649,7 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 			}
 		}
 	}
-	return heard
+	return heard, spoke
 }
 
 // shellTool says whether a tool runs commands in a shell that has to be in the box.

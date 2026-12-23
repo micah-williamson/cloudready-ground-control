@@ -62,8 +62,8 @@ func reads[M Message](t *testing.T, file string, read func([]byte) (M, error), k
 }
 
 func TestReadsTheExamples(t *testing.T) {
-	reads(t, "from-server.json", ReadFromServer, "connected", "start", "key", "name", "stop", "end", "answer")
-	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "withdraw", "new-key", "terminals", "ended", "alive")
+	reads(t, "from-server.json", ReadFromServer, "connected", "start", "key", "name", "stop", "end", "answer", "choose")
+	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "needs", "withdraw", "new-key", "terminals", "blocked", "ended", "alive")
 }
 
 func TestReadsWhatIsInThem(t *testing.T) {
