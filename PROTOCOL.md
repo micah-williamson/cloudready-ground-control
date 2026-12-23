@@ -122,7 +122,7 @@ Start an agent for a chat.
 - When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Ground Control crashed is `stopped`.
 - **A chat has one agent.** A `start` with another id, for a chat whose agent is still there, starts nothing. It gets `failed` with `other`. To replace an agent, CloudReady sends `stop` first, and `start` after it has heard `stopped`.
 
-**With `takes`, the new agent starts in the folder that the one in the terminal is in.** That one goes on until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
+**With `takes`, the new agent starts in the folder that the one in the terminal is in.** That one continues until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
 
 ```json
 {
@@ -161,7 +161,7 @@ It names the start and nothing else. Which program that is about, the computer k
 2. The agent of this start is `running`, and its `start` named that program in `takes`.
 3. It is checked again right before: the same process with the same start time, of the same user, which is Claude Code and has the key with that hash on its command line.
 
-On Linux and macOS, the program gets SIGTERM. Claude Code then closes its session, ends the commands that it left running, and gives the terminal back. The session can be continued with `claude --resume`. Windows has no such signal, so the process is closed there. A program that is still there after 10 seconds is left alone: nothing is ever forced.
+On Linux and macOS, the program gets SIGTERM. Claude Code then closes its session, ends the commands that it left running, and gives the terminal back. The session can be continued with `claude --resume`. Windows has no such signal, so the process is closed there, without a chance to do any of that. A program that is still there after 10 seconds is left alone: nothing is ever forced.
 
 The computer answers with [`ended`](#ended).
 

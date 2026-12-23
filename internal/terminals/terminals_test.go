@@ -162,7 +162,17 @@ func TestFindsAndEnds(t *testing.T) {
 	}
 	one, two := key(), key()+"abcdefgh"
 	first, folder := w.start(w.version(installed), "yes", command(w.server+"/mcp/"+one)...)
-	second, _ := w.start(w.version("2.1.340"), "yes", append([]string{"--mcp-config=" + command(w.server + "/mcp/" + two)[3]}, "--effort", "low")...)
+	older := w.version("2.1.340")
+	if runtime.GOOS == "windows" { // where an update gives the file of the version that runs another name
+		older = w.version(installed)
+	}
+	second, _ := w.start(older, "yes", append([]string{"--mcp-config=" + command(w.server + "/mcp/" + two)[3]}, "--effort", "low")...)
+	if runtime.GOOS == "windows" {
+		if err := os.Rename(older, older+".old.1766485800000"); err != nil {
+			t.Fatal(err)
+		}
+		w.version(installed)
+	}
 	found := w.look()
 	if len(found) != 2 {
 		t.Fatalf("%d were found", len(found))
@@ -174,7 +184,7 @@ func TestFindsAndEnds(t *testing.T) {
 		t.Errorf("%+v", found)
 	}
 	if runtime.GOOS != "windows" { // where the file of a program that runs can't be deleted
-		os.Remove(w.version("2.1.340"))
+		os.Remove(older)
 		if len(w.look()) != 2 {
 			t.Error("one whose file is gone wasn't found")
 		}
@@ -384,12 +394,13 @@ func TestAnotherVersion(t *testing.T) {
 
 func TestWhatMacOSSays(t *testing.T) {
 	data := "\x03\x00\x00\x00/opt/bin/claude\x00\x00\x00\x00claude\x00\x00--effort\x00SECRET=1\x00"
-	program, arguments, err := parameters([]byte(data))
+	arguments, err := argumentsIn([]byte(data))
+	program, _ := programIn([]byte(data))
 	if err != nil || program != "/opt/bin/claude" || !slices.Equal(arguments, []string{"claude", "", "--effort"}) {
 		t.Errorf("%q %q %v", program, arguments, err)
 	}
 	for _, broken := range []string{"", "\x01\x00\x00", "\x01\x00\x00\x00/a", "\x09\x00\x00\x00/a\x00a\x00", "\xff\xff\xff\xff/a\x00a\x00", "\x02\x00\x00\x00/a\x00SECRET\x00SECRET"} {
-		if _, _, err := parameters([]byte(broken)); err == nil || strings.Contains(err.Error(), "SECRET") {
+		if _, err := argumentsIn([]byte(broken)); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Errorf("%q: %v", broken, err)
 		}
 	}

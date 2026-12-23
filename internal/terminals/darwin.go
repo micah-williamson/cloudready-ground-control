@@ -69,7 +69,7 @@ func (o *opened) program() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path, _, err := parameters(data)
+	path, err := programIn(data)
 	if err != nil {
 		return "", err
 	}
@@ -88,8 +88,7 @@ func (o *opened) arguments() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, arguments, err := parameters(data)
-	return arguments, err
+	return argumentsIn(data)
 }
 
 func (o *opened) folder(ctx context.Context) (string, error) {

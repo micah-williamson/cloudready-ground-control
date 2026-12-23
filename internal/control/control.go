@@ -607,7 +607,11 @@ func (c *Control) begin(m protocol.Start) {
 		c.out.Put(protocol.Agent(known.AgentState))
 		return
 	}
-	c.log("CloudReady asked for an agent for chat %s about %s", m.Chat, m.Product.Name)
+	about := ""
+	if m.Takes != "" {
+		about = ", to take over from an agent in a terminal"
+	}
+	c.log("CloudReady asked for an agent for chat %s about %s%s", m.Chat, m.Product.Name, about)
 	refuse := func(reason protocol.Reason, why string) {
 		c.log("No agent for chat %s: %s", m.Chat, why)
 		state := protocol.AgentState{Start: m.Start, State: protocol.Failed, Reason: reason}
