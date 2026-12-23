@@ -39,11 +39,11 @@ The agent and its commands are in two separate environments. The agent finds thi
 
 ## Limitations
 
-- Code in the project folder isn't sandboxed when it is run outside of the agent. This includes Git, which can run programs configured in a repository.
+- Code in the project folder isn't sandboxed when it is run outside of the agent. This includes Git, which can run programs configured in a repository. A command can create such a repository inside the project folder.
 - `/etc`, `/usr` and `/opt` are readable. On Windows, so are `C:\Windows`, the names of installed programs, and the programs in `PATH`.
-- `.git/config` is read-only, so `git config` and `git push -u` fail.
+- `.git/config` is read-only, so `git config` and `git push -u` fail. The same goes for the settings of submodules and of worktrees outside of the project folder.
 - With `Allow`, other devices on the local network are reachable, except on Windows.
-- On Linux, local addresses are blocked as they were when the agent started.
+- On Linux, local addresses are blocked as they were when the agent started. With `Allow`, addresses that the computer gets later, such as from a VPN, and its link-local IPv6 addresses are reachable.
 - On macOS, the agent process isn't sandboxed, and other local servers are reachable.
 - On macOS, a server that listens on all addresses (`0.0.0.0`) is reachable from the local network, also with `Never`. Seatbelt can't distinguish it from `127.0.0.1`. Bind servers to `127.0.0.1`.
 - Files that run code later, such as `.mcp.json`, are read-only. If one doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. On macOS they can't.

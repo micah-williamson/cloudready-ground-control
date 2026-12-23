@@ -61,7 +61,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Deploy | Never |
 
 - **Ask** shows the exact command in the chat. An answer counts once.
-- **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches.
+- **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Ground Control pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
 - **Deploying** requires a login that you open for each product with `ground-control logins --add <path>`. With Ask, only the approved command can read it. With Allow, every command of the agent can.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` in the project are.
 
@@ -96,7 +96,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
 - A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
 - Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the project folder.
-- Code written by an agent runs with your full access when you run it yourself.
+- Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created inside the project folder.
 - With the internet set to Allow, an agent can send out anything in the project folder. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
 - On macOS, devices in your local network can reach a server of an agent that listens on all addresses (`0.0.0.0`), whatever the internet is set to.
