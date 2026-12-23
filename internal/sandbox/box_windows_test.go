@@ -262,12 +262,70 @@ func TestEveryProjectIsProtected(t *testing.T) {
 		a.works(in(p, "git commit -qm x --allow-empty && git status && git log --oneline && echo x > .gitignore")...)
 	}
 	a.works(in("api", "git worktree add -q -b new ../new main && git -C ../new commit -qm x --allow-empty && git worktree remove ../new")...)
-	a.works(in("", "git clone -q api copy && git -C copy config user.name x")...)
+	a.clones(dev, "api", "copy")
+	a.works(in("copy", "git config user.name x")...)
 	for _, attack := range []string{"mv group g", "echo x > tree/.git", "rm -f tree/.git && test ! -e tree/.git", "echo x > api/.git/worktrees/tree/commondir", "echo x > api/.git/worktrees/tree/gitdir", "echo x > api/.claude/settings.json", "mv api/.claude c"} {
 		a.fails(in("", attack)...)
 	}
 	if got := a.Appeared(); len(got) != 0 {
 		t.Error(got)
+	}
+}
+
+// uploads is in the trace of Git once a repository on this computer answers. Git starts the program for that with a sh.
+const uploads = "built-in: git upload-pack"
+
+// clones has the agent clone a repository on this computer. The sh that Git starts for it crashes now and then before it runs anything, see
+// TestRepositoryOnThisComputer, and Ground Control can't start that one again. So this does, and only after that.
+func (a *agent) clones(dev, from, to string) {
+	a.t.Helper()
+	trace := filepath.Join(dev, "trace")
+	defer os.Remove(trace)
+	for range 3 {
+		os.Remove(trace)
+		out, ok := a.do("bash", "-c", fmt.Sprintf("cd '%s' && GIT_TRACE='%s' git clone -q %s %s", filepath.ToSlash(dev), filepath.ToSlash(trace), from, to))
+		if ok {
+			return
+		}
+		said, _ := os.ReadFile(trace)
+		if !strings.Contains(string(said), "git-upload-pack") || strings.Contains(string(said), uploads) {
+			a.t.Fatalf("it can't clone: %s\n%s", out, said)
+		}
+		a.t.Log("measured: the sh for a clone crashed as it started")
+	}
+	a.t.Fatal("it can't clone: the sh crashed 3 times")
+}
+
+// Git takes a repository on this computer for that of somebody else when it has another owner. It must not do that here. What fails is the sh of Git
+// Bash, as often as in other places, and before anything runs.
+func TestRepositoryOnThisComputer(t *testing.T) {
+	const tries = 200
+	dev, c := projects(t, "mkdir api trace; git -C api init -q -b main; git -C api commit -q --allow-empty -m first")
+	a := start(t, c)
+	each := func(command string) []string {
+		// The settings of the person can have a safe.directory, which would hide what this looks for
+		return strings.Split(a.works("bash", "-c", fmt.Sprintf("cd '%s' && export GIT_CONFIG_GLOBAL=/dev/null && for i in $(seq %d); do %s; done", filepath.ToSlash(dev), tries, command)), "\n")
+	}
+	crashed := 0
+	for _, line := range each(fmt.Sprintf("GIT_TRACE='%s/trace/'$i git ls-remote -q api >/dev/null 2>trace/$i.said; echo $i $?", filepath.ToSlash(dev))) {
+		i, code, _ := strings.Cut(line, " ")
+		trace, _ := os.ReadFile(filepath.Join(dev, "trace", i))
+		said, _ := os.ReadFile(filepath.Join(dev, "trace", i+".said"))
+		switch answers := strings.Contains(string(trace), uploads); {
+		case code == "0" && answers:
+		case code == "128" && !answers && strings.Contains(string(trace), "git-upload-pack") && strings.HasPrefix(string(said), "fatal: Could not read from remote repository"):
+			crashed++
+		default:
+			t.Errorf("%s: %s\n%s", line, said, trace)
+		}
+	}
+	codes := map[string]int{}
+	for _, code := range each("git -c alias.x='!exit 3' x 2>/dev/null; echo $?") {
+		codes[code]++
+	}
+	t.Logf("measured: of %d times that Git started a sh for a repository on this computer, it crashed %d times. For an alias, the codes were %v", tries, crashed, codes)
+	if crashed > tries/10 {
+		t.Error("it crashes too often")
 	}
 }
 
