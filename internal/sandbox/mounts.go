@@ -1,13 +1,10 @@
 package sandbox
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
 )
@@ -21,6 +18,7 @@ type mounts struct {
 	Shared []string       // The folder of the agent, and Git folders outside of it
 	Fences []fence.Folder // What is shown through a fence
 	Steps  []step
+	Files  []string // All files that nothing in a box can write to, on every system
 }
 
 type step struct {
@@ -36,8 +34,8 @@ const (
 	fixed  = "fixed"  // The file is read-only
 )
 
-// mostMounts keeps a start short: with more, making the boxes takes longer and longer.
-const mostMounts = 2500
+// mostMounts keeps a start short: with more, making the boxes takes longer and longer. As many repositories as are looked for fit, with usual ones.
+const mostMounts = 6000
 
 func (m mounts) fixed() (list []string) {
 	for _, s := range m.Steps {
@@ -51,32 +49,28 @@ func (m mounts) fixed() (list []string) {
 // hold checks in a box that nothing of it can be changed.
 func (m mounts) hold() error {
 	try := func(p string, flags int) error {
-		f, err := os.OpenFile(p, flags|syscall.O_NONBLOCK, 0o600)
-		if err == nil {
+		if f, err := os.OpenFile(p, flags, 0o600); err == nil {
 			f.Close()
 			return fmt.Errorf("a command could change %s. So the agent isn't started", p)
 		}
 		return nil
 	}
-	for _, p := range m.fixed() {
+	for _, p := range m.Files {
 		if err := try(p, os.O_WRONLY); err != nil {
 			return err
 		}
 	}
 	for _, f := range m.Fences {
+		if !exists(f.Path) {
+			return fmt.Errorf("a command can't open %s", f.Path)
+		}
 		for _, keep := range f.Keep {
 			if strings.Contains(keep, "*") {
 				continue
 			}
-			p := filepath.Join(f.Path, keep)
-			if _, err := os.Lstat(f.Path); errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("a command can't open %s", f.Path)
-			}
-			if err := try(p, os.O_WRONLY); err != nil {
-				return err
-			}
-			if err := try(p+".ground-control-check", os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil {
-				os.Remove(p + ".ground-control-check")
+			p := filepath.Join(f.Path, keep) + ".ground-control-check"
+			if err := try(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL); err != nil {
+				os.Remove(p)
 				return err
 			}
 		}
