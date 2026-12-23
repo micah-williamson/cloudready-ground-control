@@ -31,6 +31,12 @@ Ground Control starts [Claude Code](https://claude.com/claude-code). Support for
 
 `ground-control status` shows what is missing for the sandbox and the guarded browser.
 
+## Install
+
+[Installing Ground Control](docs/installing.md) has the steps for each system, with how to check a download. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
+
+Ground Control is tested automatically on Linux, macOS and Windows. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+
 ## How it works
 
 1. Ground Control opens an outgoing connection to CloudReady. It doesn't open any ports.
@@ -103,7 +109,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | --- | --- |
 | `ground-control install` | Connect this computer to CloudReady |
 | `ground-control add` | Use the current folder for another product |
-| `ground-control status` | Show the connection and running agents |
+| `ground-control status` | Show the connection and running agents, and whether github.com has a newer version |
 | `ground-control permissions` | Show or change permissions |
 | `ground-control websites` | Show or change the list of allowed websites |
 | `ground-control logins` | Show or change the logins that agents can use to deploy |
@@ -129,7 +135,7 @@ The folder contains the settings, the credential for CloudReady and a local log.
 CGO_ENABLED=0 go build -trimpath ./cmd/ground-control
 ```
 
-See [Building Ground Control](docs/building.md) for macOS, Windows, tests and reproducible builds.
+See [Building Ground Control](docs/building.md) for macOS, Windows, tests and reproducible builds, and [Releasing](docs/releasing.md) for how releases are made.
 
 ## License
 
