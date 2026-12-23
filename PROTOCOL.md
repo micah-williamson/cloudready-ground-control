@@ -391,7 +391,7 @@ Asks for a [`key`](#key), because a key connects an agent only once.
 { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" }
 ```
 
-It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, and one that was approved after its key was over. An agent that lost its chat goes on in the same session. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
+It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, and one that was approved after its key was over. An agent that lost its chat continues in the same session. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
 
 ### `terminals`
 
@@ -460,7 +460,7 @@ The [sign of life](#signs-of-life).
 
 ## Losing the connection
 
-**The agents go on.** They have a connection of their own.
+**The agents continue.** They have a connection of their own.
 
 Ground Control tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a minute. Each pause is between half and one and a half times as long. After sleep, or when the network is back, it tries at once. The pauses only start from the beginning once a connection was there for a minute. Otherwise two programs with the same credential would take it from each other every second.
 
@@ -576,7 +576,7 @@ With the new credential, every 2 seconds. 204 until the person said yes, and the
 { "account": "sam@example.com", "computer": "computer_z3qk8wn5xt7bm2hv9rdc" }
 ```
 
-From then on the credential counts. 404 says that the person said no, or that the time is over. With any other answer, or none, the computer goes on asking until `lasts` is over.
+From then on the credential counts. 404 says that the person said no, or that the time is over. With any other answer, or none, the computer continues to ask until `lasts` is over.
 
 The folder and the permissions belong to the computer, so they stay, also when `account` is another one than before.
 

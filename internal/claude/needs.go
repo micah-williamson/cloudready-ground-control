@@ -103,6 +103,14 @@ func (s *session) tells() string {
 	return cmp.Or(s.after, "Call listen again.")
 }
 
+// resumes is what it is told after a usage limit instead. Nobody sends the message again that the limit stopped, because the chat says that it continues.
+func (s *session) resumes() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cmp.Or(s.after, "A usage limit stopped you. If you were in the middle of something, or a message has no answer yet, look at how far it got and continue. "+
+		"Then call listen again.")
+}
+
 // switched is about a switch to another model. One that the person didn't choose must not stay unsaid.
 func (s *session) switched(m message) {
 	s.host.Log("The safeguards of Claude flagged a message, and Claude Code switched from %s to %s", m.Original, m.Fallback)

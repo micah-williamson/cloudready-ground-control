@@ -186,14 +186,17 @@ func TestAUsageLimitIsTriedAgain(t *testing.T) {
 	r.saysText(map[string]any{"error": "billing_error"})
 	r.ended(map[string]any{"is_error": true})
 	r.wantNeeds("+usage-limit") // without a time, because Claude Code doesn't say it
-	r.eventually("it is tried more often than the pauses", func() bool { return r.told("Call listen again.") > 6 })
+	r.eventually("it is tried more often than the pauses", func() bool { return r.told("A usage limit stopped you") > 6 })
+	if r.told("a message has no answer yet") == 0 || r.told(`"Call listen again."`) > 0 {
+		t.Error("it isn't told to continue what the limit stopped")
+	}
 	if r.keys != 0 {
 		t.Error("it got a new key for that")
 	}
 	r.saysText(nil)
 	r.wantNeeds("+usage-limit -usage-limit")
-	was := r.told("Call listen again.")
-	fake.Never(t, "it is tried while it works", func() bool { return r.told("Call listen again.") > was+1 })
+	was := r.told("A usage limit stopped you")
+	fake.Never(t, "it is tried while it works", func() bool { return r.told("A usage limit stopped you") > was+1 })
 }
 
 func TestAnotherErrorAfterAUsageLimit(t *testing.T) {

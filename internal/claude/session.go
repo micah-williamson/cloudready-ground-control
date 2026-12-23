@@ -470,7 +470,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				}
 				later = s.retry() // when nothing comes of this one
 				next.Reset(min(checks, time.Until(later)))
-				s.say(s.tells())
+				s.say(s.resumes())
 				continue
 			}
 			tries++
