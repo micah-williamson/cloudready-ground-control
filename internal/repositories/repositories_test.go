@@ -88,6 +88,10 @@ func TestFind(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("found\n%s\nand not\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	paths, err := Paths(t.Context(), dev)
+	if want := []string{at("a/b/c/d/deep"), at("shop"), at("shop/part")}; err != nil || !slices.Equal(paths, want) {
+		t.Errorf("the repositories are %q, %v, and not %q", paths, err, want)
+	}
 	if len(found.Bare) != 1 || found.Bare[0] != at("server.git") {
 		t.Error("bare:", found.Bare)
 	}

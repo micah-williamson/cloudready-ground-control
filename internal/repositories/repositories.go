@@ -98,6 +98,21 @@ func Find(ctx context.Context, folder string) (Found, error) {
 	return f, nil
 }
 
+// Paths gives the folders of the repositories in a folder: no worktrees, and none that can't be used.
+func Paths(ctx context.Context, folder string) ([]string, error) {
+	found, err := Find(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, p := range found.Places {
+		if !p.Worktree && p.Broken == nil {
+			paths = append(paths, p.Path)
+		}
+	}
+	return paths, nil
+}
+
 // At says what the .git in exactly this folder is. With an error, the Place still has what is known.
 func At(path string) (Place, error) {
 	path, err := filepath.EvalSymlinks(path)
