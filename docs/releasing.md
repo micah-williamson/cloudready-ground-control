@@ -1,0 +1,47 @@
+# Releasing
+
+The workflow [`Release`](../.github/workflows/release.yml) builds and publishes a release.
+
+## Make a release
+
+Tag a commit of `main` whose tests pass, and push the tag:
+
+```sh
+git tag v1.2.3 <commit>
+git push origin v1.2.3
+```
+
+The workflow then:
+
+1. Runs the tests on all systems.
+2. Builds the six files with the options under [Reproducible builds](building.md#reproducible-builds). The macOS files are built on a Mac, then signed and notarized.
+3. Starts each file on its own system.
+4. Attests the files and publishes the release with `SHA256SUMS`, `attestations.jsonl` and `LICENSES.txt`.
+
+Nothing is published if a step fails. When the cause was passing, such as a runner that GitHub didn't have free, use "Re-run failed jobs" on the run. A version such as `v1.2.3-rc.1` becomes a pre-release, which the steps in [installing.md](installing.md) and `ground-control status` pass over.
+
+## Trial
+
+Start the workflow by hand (Actions, Release, Run workflow), or push to the branch `release`. Everything is built and checked as for a release, with the version `0.0.0-dev`. Nothing is published or attested. The files are kept with the run for one day.
+
+The macOS files are only signed in a trial that is started by hand on `main`. Elsewhere they are unsigned, and the run says so.
+
+## Signing for macOS
+
+The secrets are in the environment `signing` (Settings, Environments). Its deployment branches and tags are limited to the tag pattern `v*` and the branch `main`, so that workflows on other branches can't read them.
+
+| Secret | Content |
+| --- | --- |
+| `MACOS_CERTIFICATE` | The Developer ID Application certificate as Apple gives it (`.cer`), in base64 |
+| `MACOS_CERTIFICATE_KEY` | Its private key, in PEM format |
+| `APPLE_API_KEY` | An App Store Connect API team key (`.p8`) with the role Developer |
+| `APPLE_API_KEY_ID` | The ID of that key |
+| `APPLE_API_ISSUER_ID` | The issuer ID of the team keys |
+
+Without them, a release stops. A Developer ID certificate is valid for five years. Releases that were signed before it ran out stay valid.
+
+Because a tag starts a release, limit who can create tags `v*` (Settings, Rules, Rulesets).
+
+## Windows
+
+The Windows files aren't signed. [installing.md](installing.md#windows) says what that means for people who install them.

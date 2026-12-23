@@ -45,6 +45,8 @@ go build -trimpath ./cmd/ground-control
 
 The menu bar icon uses the frameworks of macOS and requires the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has no icon.
 
+Releases are built with `MACOSX_DEPLOYMENT_TARGET=13.0`, so that they run on macOS 13 and later.
+
 ## Windows
 
 In PowerShell:
@@ -117,10 +119,10 @@ sha256sum ground-control
 
 ### Compare with a release
 
-Build the tag of the release as above, with the `GOOS` and `GOARCH` of the file, and compare the SHA-256 checksums.
+Build the tag of the release as above, with the `GOOS` and `GOARCH` of the file, and compare the SHA-256 checksum with the one in `SHA256SUMS` of the release. Releases are built with [this script](../.github/scripts/build.sh).
 
 If they differ, `go version -m <file>` shows the Go version, the modules and the build settings of each file.
 
 ### macOS
 
-A macOS build with the menu bar icon can't be compared this way. It contains code from the C compiler and the macOS SDK, which differ between versions of Xcode, and a signature that only the publisher can create. `go version -m` still shows its Go version, modules and build settings.
+A macOS build with the menu bar icon, like the one in a release, can't be compared this way. It contains code from the C compiler and the macOS SDK, which differ between versions of Xcode, and a signature that only the publisher can create. `go version -m` still shows its Go version, modules and build settings.
