@@ -429,10 +429,11 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				// It should be in listen all the time. When it isn't, nobody hears the chat
 				idle = true
 				known()
-				if m.IsError {
+				kept := s.wasKept() // Claude Code can call that an error as well
+				if m.IsError && !kept {
 					s.host.Log("A turn ended with an error: %s", m.Result)
 				}
-				if s.wasKept() { // Claude Code can call that an error as well
+				if kept {
 					tries = 0
 				} else if m.IsError && s.limited(m, failed) {
 					// It ends by itself, so this isn't a try. Each one costs nothing until then

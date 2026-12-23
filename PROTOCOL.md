@@ -191,6 +191,8 @@ What the person chose for a [`needs`](#needs) of the kind `safeguard`, in the ch
 
 It counts for that one request, once, and only for a `safeguard`. Any other is ignored. Ground Control passes the choice to Claude Code as it is. It never chooses by itself, however long nobody answers, and it doesn't send the message again or change it.
 
+After `keep-model`, the flagged message stays in the history of the agent, and Ground Control tells the agent to listen to its chat again. Claude's safeguards can flag that as well. Then there is another `needs`, and the person chooses again.
+
 ### `key`
 
 The answer to a [`new-key`](#new-key).
@@ -363,7 +365,7 @@ An agent can't continue by itself, and why.
 | --- | --- | --- |
 | `safeguard` | Claude's safeguards flagged a message, and Claude Code asks whether another model should do it. The answer is a [`choose`](#choose) | Claude Code takes the question back |
 | `usage-limit` | The account can't use Claude Code for now | The agent is back at work |
-| `turn-failed` | A turn ended with an error, so the last message may not be done | The agent hears a new message, or says something in the chat |
+| `turn-failed` | A turn ended with an error, so the last message may not be done. Also after a flagged message that Claude Code has no other model for | The agent hears a new message, or says something in the chat |
 | `unknown` | It waits for something that Ground Control doesn't know | The agent continues |
 
 - **What Claude Code says about it isn't sent**, because that can have anything in it. It is in the log on the computer.
@@ -490,7 +492,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |
 
 - **Every change is a new number**, also a new field or a new reason, because both sides refuse what they don't know.
-- **Ground Control speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and refuses a `choose`: everything else works as before.
+- **Ground Control speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
 - **CloudReady speaks several at once**, and to each computer only the one that its `hello` has. Someone who doesn't update keeps what they have.
 - **CloudReady reads `type` and `protocol` first**, before it checks the rest. Those two stay as they are in every version.
 - When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2] }`. Ground Control then:

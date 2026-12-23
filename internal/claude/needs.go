@@ -149,7 +149,7 @@ func (l limit) over() time.Time {
 
 // limits tells the person about a usage limit, and again when it is over at another time than they were told.
 func (s *session) limits() {
-	if at := s.limit.over(); !at.Equal(s.resets) {
+	if at := s.limit.over(); at.Sub(s.resets).Abs() >= time.Minute {
 		s.fine(protocol.UsageLimit)
 		s.resets = at
 	}
