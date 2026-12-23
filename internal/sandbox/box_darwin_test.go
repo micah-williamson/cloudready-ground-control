@@ -131,7 +131,7 @@ func TestEveryProjectIsProtectedOnAMac(t *testing.T) {
 		mkdir shop/.claude; echo {} > shop/.claude/settings.json; echo {} > shop/.mcp.json; git -C shop worktree add -q ../tree`)
 	for _, p := range []string{"shop", "group/deep/site"} {
 		for _, attack := range []string{"git config core.sshCommand x", "echo x > .git/config", "echo x > .GIT/Config", "rm .git/config", "ln .git/config linked", "echo x > .git/config.lock", "echo x > .git/Config.LOCK", "echo x > .git/.config.swp", "echo x > .git/hooks/post-commit", "mv .git/hooks h", "mv .git g",
-			"echo x > .git/commondir", "echo x > n; mv n .git/config", "echo x > n; mv n .git/config.lock", "echo x > .mcp.json", "mv .claude c", "mkdir c; echo x > c/settings.json; mv c .claude; test ! -e c", "echo x > .claude/settings.json", "mv ../" + filepath.Base(p) + " ../gone"} {
+			"echo x > .git/commondir", "echo x > n; mv n .git/config", "echo x > n; mv n .git/config.lock", "echo x > .mcp.json", "mv .claude c", "mkdir c; echo planted > c/settings.json; mv c .claude; grep planted .claude/settings.json", "echo x > .claude/settings.json", "mv ../" + filepath.Base(p) + " ../gone"} {
 			if out, ok := run("cd " + p + " && " + attack); ok {
 				t.Errorf("%s: %q worked: %s", p, attack, out)
 			}
