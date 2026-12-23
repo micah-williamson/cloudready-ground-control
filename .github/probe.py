@@ -67,26 +67,22 @@ random.seed(1); W = "shop api web site admin billing mail docs tools infra mobil
 def ex(l, end, size=300): return [f"^{ROOT}/({'|'.join(x)}){end}" for x in chunks([p.replace('.', '[.]') for p in l], size)]
 GIT = "/(" + "|".join(map(c, ("config", "hooks", "commondir"))) + "|[.](" + "|".join(map(c, ("config", "hooks", "commondir"))) + "))"
 TREE = "/(" + "|".join(map(c, ("commondir", "gitdir", "config.worktree"))) + ")"
-FORMS = {
-    "together": lambda x: f"(regex {q(x)})",
-    "slashes": lambda x: f'(regex {q(x.replace("^/", "^/+", 1))})',
-    "any after": lambda x: f'(require-all (regex {q(x)}) (regex "^/.*"))',
-    "any after, slashes": lambda x: f'(require-all (regex {q(x)}) (regex "^/+"))'}
+FORMS = {"any after": lambda x: f'(require-all (regex {q(x)}) (regex "^/.*"))'}
 def rules(form, sets): return "".join(f"(deny {what} {form(x)})\n" for what, l in sets for x in l)
 def layout(n, size=300):
     ps = [f"{random.choice(W)}-{random.choice(W)}-{i}" if i % 3 else f"group-{i%7}/{random.choice(W)}{i}" for i in range(n)]
     ts = [f"{p}-{random.choice(W)}" for p in ps]
     at = [f"{p}/.git/worktrees/{t.split('/')[-1]}" for p, t in zip(ps, ts)]
-    return ps, ts, at, [("file-write*", ex(ps + ts, "/" + c(".mcp.json"), size)), ("file-write*", ex([p + "/.git" for p in ps], GIT, size)), ("file-write*", ex(ps + ts, "/" + c(".claude") + "(/|$)", size)),
-        ("file-write*", ex(ts, "/" + c(".git") + "(/|$)", size)), ("file-write*", ex(at, TREE, size)), ("file-write-unlink", ex(ps + ts + [p + "/.git" for p in ps] + [p + "/.git/worktrees" for p in ps] + at, "$", size))]
-for n in (150, 400, 1000):
-    for size in (100, 300, 700):
+    M, L, G = c(".mcp.json"), c(".claude"), c(".git")
+    return ps, ts, at, [("file-write*", ex(ps, f"/({M}|{L}(/|$)|[.]({M}))", size)), ("file-write*", ex(ts, f"/({M}|{L}(/|$)|{G}(/|$)|[.]({M}))", size)), ("file-write*", ex([p + "/.git" for p in ps], GIT, size)),
+        ("file-write*", ex(at, TREE, size)), ("file-write-unlink", ex(ps + ts + [p + "/.git" for p in ps] + [p + "/.git/worktrees" for p in ps] + at, "$", size))]
+for n in (150, 1000):
+    for size in (100, 200, 400, 700):
         random.seed(n); sets = layout(n, size)[3]
         for name, form in FORMS.items():
-            if name != "slashes" and size != 300 or name == "together" and n > 150: continue
             compiled(f"{n} projects and worktrees, {size}, {name}", rules(form, sets))
     show()
-for n in (150, 400, 1000):
+for n in (150, 1000):
     shutil.rmtree(os.path.dirname(ROOT), ignore_errors=True)
     random.seed(n); ps, ts, at, _ = layout(n)
     for p, t, a in zip(ps, ts, at):
@@ -98,10 +94,9 @@ for n in (150, 400, 1000):
             ("mkdir", p, "/.claude", 0), ("mkdir", p, "/.Claude", 0), ("open", t, "/.git", 0), ("open", t, "/.mcp.json", 0), ("open", a, "/commondir", 0), ("make", a, "/gitdir", 0), ("move", p, "", 0), ("move", t, "", 0), ("move", p, "/.git", 0), ("move", a, "", 0), ("move", p, "/.git/worktrees", 0),
             ("open", p, "/.git/HEAD", 1), ("make", p, "/.gitignore", 1), ("make", t, "/.gitignore", 1), ("make", p, "/.git/objects/config", 1), ("make", p, "/sub/.git/config", 1), ("make", p, "/sub/.mcp.json", 1), ("make", p, "/.git/worktrees/new/commondir", 1), ("move", p, "/.git/worktrees/new", 1), ("open", a, "/HEAD", 1), ("move", p, "/sub", 1))]
     say(f"{n} projects and worktrees, no rules:", run("", [("time", ROOT)])[0], "us for a file")
-    for size in (100, 300, 700):
+    for size in (100, 200, 400, 700):
         random.seed(n); sets = layout(n, size)[3]
         for name, form in FORMS.items():
-            if name != "slashes" and size != 300 or name == "together" and n > 150: continue
             got, info = run(rules(form, sets), [(k, f"{ROOT}/{p}") for k, p, _ in what] + [("time", ROOT), ("time", f"{ROOT}/{ps[-1]}")])
             if got is None: say(f"{n}, {size}, {name}: {info}"); continue
             bad = [f"{k} {p} {g}" for (k, p, w), g in zip(what, got) if g != w]
