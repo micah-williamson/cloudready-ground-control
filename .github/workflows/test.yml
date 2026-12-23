@@ -62,13 +62,14 @@ jobs:
         shell: bash
         env:
           GROUND_CONTROL_TEST_LOGIN: 1 # also starts it with the real systemd, launchd and task scheduler
-        # What fails and what was skipped are also annotations, which can be read without logging in.
+        # What fails, what was skipped and what was measured are also annotations, which can be read without logging in.
         run: |
           annotate() { text=$(head -c 3500); text=${text//\%/%25}; text=${text//$'\r'/}; text=${text//$'\n'/%0A}; echo "::$1::$text"; }
           result=0
           go test -json ./... > test.json || result=$?
           jq -r 'select(.Action == "output" and .Test == null and (.Output | test("^(ok|FAIL|[?]) "))) | .Output | rtrimstr("\n")' test.json
           jq -r 'select(.Action == "skip" and .Test) | (.Package | split("/") | last) + ": " + .Test' test.json | annotate "notice title=Skipped on ${{ matrix.os }}"
+          jq -r 'select(.Action == "output" and .Test and (.Output | contains("measured: "))) | .Test + ": " + (.Output | sub(".*measured: "; "") | rtrimstr("\n"))' test.json | annotate "notice title=Measured on ${{ matrix.os }}"
           if [ $result != 0 ]; then
             # A test that got stuck has no end. What all others did at that moment is in its output
             jq -rjs '(map(select(.Action == "pass" or .Action == "skip") | {key: ([.Package, .Test] | tostring), value: true}) | from_entries) as $fine | .[]

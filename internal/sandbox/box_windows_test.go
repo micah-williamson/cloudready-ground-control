@@ -227,7 +227,8 @@ func TestWhatRunsLaterStaysAsItIs(t *testing.T) {
 func person(t *testing.T, folder, command string) error {
 	t.Helper()
 	cmd := exec.Command(shells()["bash"], "-ec", command)
-	cmd.Dir = folder
+	// Git takes HOME before USERPROFILE, and that one is of the person who runs the test
+	cmd.Dir, cmd.Env = folder, append(os.Environ(), "HOME="+os.Getenv("USERPROFILE"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %w: %s", command, err, out)
 	}
@@ -275,7 +276,7 @@ func TestSettingsReplacedFromOutside(t *testing.T) {
 	dev, c := projects(t, "echo {} > shop/.mcp.json")
 	a := start(t, c)
 	config := filepath.Join(dev, "shop", ".git", "config")
-	done := make(chan error)
+	done, again := make(chan error), 0
 	go func() {
 		time.Sleep(time.Second)
 		for i := range 40 {
@@ -284,6 +285,7 @@ func TestSettingsReplacedFromOutside(t *testing.T) {
 				if err = person(t, filepath.Join(dev, "shop"), fmt.Sprintf("git config user.name outside-%d", i)); err == nil {
 					break
 				}
+				again++
 			}
 			if err != nil {
 				done <- err
@@ -296,6 +298,7 @@ func TestSettingsReplacedFromOutside(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Error("the person can't change settings while an agent runs:", err)
 	}
+	t.Logf("measured: the person changed settings 40 times, while an agent tried to write to them. It failed %d times before it worked", again)
 	if out != "wrote 0 times" {
 		t.Error(out)
 	}
@@ -318,14 +321,16 @@ func TestSettingsReplacedFromOutside(t *testing.T) {
 func TestManyProjects(t *testing.T) {
 	_, c := projects(t, `git init -q one; git -C one commit -q --allow-empty -m first; echo {} > one/.mcp.json; mkdir one/.claude
 		for i in $(seq 150); do cp -r one p$i; done; for i in $(seq 50); do git -C p$i worktree add -q --detach ../t$i; done`)
-	a := start(t, c) // It logs how long that takes
+	begin := time.Now()
+	a := start(t, c)
+	t.Log("measured: with 150 projects and 50 worktrees, an agent starts in", time.Since(begin))
 	for _, p := range []string{"p1", "p75", "p150"} {
 		a.fails("bash", "-c", "echo x > ../"+p+"/.git/config")
 		a.fails("bash", "-c", "echo x > ../"+p+"/.mcp.json")
 	}
-	begin := time.Now()
+	begin = time.Now()
 	a.works("bash", "-c", "true")
-	t.Log("a command takes", time.Since(begin))
+	t.Log("measured: with 150 projects, a command takes", time.Since(begin))
 }
 
 func get(url string) string {

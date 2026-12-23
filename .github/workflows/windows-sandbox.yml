@@ -82,5 +82,7 @@ jobs:
               "::error title=$package on Windows 11::$($text.Substring(0, [Math]::Min(3800, $text.Length)).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
               $failed = $true
             }
+            $measured = ($out | Select-String 'measured: ' | ForEach-Object { $_.Line -replace '.*measured: ' }) -join '%0A'
+            if ($measured) { "::notice title=Measured on Windows 11, $package::$measured" }
           }
           if ($failed) { exit 1 }
