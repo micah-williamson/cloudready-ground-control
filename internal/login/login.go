@@ -38,15 +38,15 @@ func (l Login) In(ctx context.Context, show func(code, address string)) (now set
 	}
 	credential := protocol.NewCredential()
 	client := link.NewClient(before.Server, credential, l.Version)
+	defer func() {
+		if err != nil { // Nothing that CloudReady takes for logged in stays behind. It can have the login also when its answer never came
+			client.CancelLogin(ctx)
+		}
+	}()
 	asked, err := client.AskLogin(ctx, l.Computer, l.System)
 	if err != nil {
 		return before, false, err
 	}
-	defer func() {
-		if err != nil { // nothing that CloudReady takes for logged in stays behind
-			client.CancelLogin(ctx)
-		}
-	}()
 	show(asked.Code, before.Server+"/app/login/"+asked.Login)
 	as, err := client.LoggedIn(ctx, time.Duration(asked.Lasts)*time.Millisecond, l.Every)
 	if err != nil {
