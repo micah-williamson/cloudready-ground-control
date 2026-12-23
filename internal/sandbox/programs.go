@@ -63,6 +63,9 @@ func installation(dir string) string {
 	if filepath.Base(dir) != "bin" || strings.HasPrefix(filepath.Base(up), ".") {
 		return dir
 	}
+	if _, err := os.Lstat(filepath.Join(up, ".git")); err == nil {
+		return dir // The source of a program, with all that is beside it
+	}
 	for _, part := range []string{"lib", "pkg/tool", "jre", "jmods"} {
 		if _, err := os.Stat(filepath.Join(up, part)); err == nil {
 			return up

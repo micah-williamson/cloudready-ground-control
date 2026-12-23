@@ -70,21 +70,21 @@ func TestPrograms(t *testing.T) {
 		os.WriteFile(filepath.Join(home, p), []byte("x"), 0o755)
 	}
 	for _, p := range []string{".nvm/versions/node/v22/bin/node", ".nvm/versions/node/v22/lib/npm", ".local/bin/tool", ".local/share/keyrings/login", ".local/share/claude/versions/2",
-		".cargo/bin/cargo", ".cargo/credentials.toml", ".local/go/bin/go", ".local/go/pkg/tool/x", "dev/other/secret"} {
+		".cargo/bin/cargo", ".cargo/credentials.toml", ".local/go/bin/go", ".local/go/pkg/tool/x", "dev/other/secret", "dev/tool/bin/tool", "dev/tool/.git/config"} {
 		file(p)
 	}
 	if err := os.Symlink(home+"/.local/share/claude/versions/2", home+"/.local/bin/claude"); err != nil {
 		t.Skip(err)
 	}
 	path := []string{home}
-	for _, p := range []string{".nvm/versions/node/v22/bin", ".local/bin", ".cargo/bin", ".local/go/bin", "gone/bin"} {
+	for _, p := range []string{".nvm/versions/node/v22/bin", ".local/bin", ".cargo/bin", ".local/go/bin", "gone/bin", "dev/tool/bin"} {
 		path = append(path, filepath.Join(home, p))
 	}
 	t.Setenv("PATH", strings.Join(path, string(filepath.ListSeparator)))
 	got := Programs()
 	slices.Sort(got)
 	want := []string{}
-	for _, p := range []string{".cargo/bin", ".local/bin", ".local/go", ".local/share/claude/versions/2", ".nvm/versions"} {
+	for _, p := range []string{".cargo/bin", ".local/bin", ".local/go", ".local/share/claude/versions/2", ".nvm/versions", "dev/tool/bin"} {
 		want = append(want, filepath.Join(home, p))
 	}
 	if !slices.Equal(got, want) {
