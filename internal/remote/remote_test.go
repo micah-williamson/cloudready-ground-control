@@ -304,8 +304,8 @@ func TestSeveralRepositories(t *testing.T) {
 		os.MkdirAll(broken+"/src", 0o755)
 		os.WriteFile(broken+"/.git", []byte("gitdir: /nowhere"), 0o600)
 		for name, script := range map[string]string{
-			"empty": "mkdir .git", "nonsense": "mkdir .git; echo '[[[' > .git/config", "pipe": "mkdir .git; mkfifo .git/config",
-			"link": "mkdir .git; ln -s " + os.Getenv("HOME") + "/.gitconfig .git/config",
+			"empty": "mkdir .git", "nonsense": "mkdir .git; echo 'ref: refs/heads/main' > .git/HEAD; echo '[[[' > .git/config", "pipe": "mkdir .git; echo 'ref: refs/heads/main' > .git/HEAD; mkfifo .git/config",
+			"link": "mkdir .git; echo 'ref: refs/heads/main' > .git/HEAD; ln -s " + os.Getenv("HOME") + "/.gitconfig .git/config",
 		} {
 			dir := filepath.Dir(r.folder) + "/" + name
 			os.MkdirAll(dir, 0o755)
