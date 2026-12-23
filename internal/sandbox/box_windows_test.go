@@ -306,18 +306,18 @@ func TestRepositoryOnThisComputer(t *testing.T) {
 		// The settings of the person can have a safe.directory, which would hide what this looks for
 		return strings.Split(a.works("bash", "-c", fmt.Sprintf("cd '%s' && export GIT_CONFIG_GLOBAL=/dev/null && for i in $(seq %d); do %s; done", filepath.ToSlash(dev), tries, command)), "\n")
 	}
-	for _, one := range []string{"git ls-remote api", "git ls-remote -q api", "git ls-remote api 2>said; echo $?; cat said", "git clone api c; rm -rf c"} {
-		for _, config := range []string{"true", "export GIT_CONFIG_GLOBAL=/dev/null", "export GIT_CONFIG_GLOBAL=empty"} {
-			trace := filepath.Join(dev, "tried")
-			os.Remove(trace)
-			command := fmt.Sprintf("cd '%s'; touch empty; %s; export GIT_TRACE='%s'; %s", filepath.ToSlash(dev), config, filepath.ToSlash(trace), one)
-			out, ok := a.do("bash", "-c", command)
-			said, _ := os.ReadFile(trace)
-			t.Logf("measured: %s; %s: %v %q trace %q", config, one, ok, out, said[:min(len(said), 700)])
-			if err := person(t, dev, command); err != nil {
-				t.Logf("measured: outside: %q", err)
-			}
-		}
+	x := "git -c alias.x='!exit 3' x"
+	for _, one := range []string{"git ls-remote api >/dev/null", "git ls-remote api >f", "git ls-remote api 2>f", "git ls-remote api 2>>f", "git ls-remote api >/dev/null 2>f", "git ls-remote api 2>/dev/null",
+		"git ls-remote api 2>/tmp/f", "git ls-remote api 2>&1 | cat; (exit ${PIPESTATUS[0]})", x, x + " >f", x + " 2>f", x + " <f", x + " >/tmp/f", x + " >f 2>&1", "sh -c 'exit 3' >f", "cmd //c \"sh -c 'exit 3'\" >f",
+		"cmd //c \"sh -c 'exit 3' >f2\"", "pwsh -NoProfile -Command \"sh -c 'exit 3'; exit \\$LASTEXITCODE\" >f", "node -e 'process.exit(require(\"child_process\").spawnSync(\"sh\",[\"-c\",\"exit 3\"],{stdio:\"inherit\"}).status)' >f",
+		"git clone -q api c 2>f; r=$?; rm -rf c; (exit $r)"} {
+		command := fmt.Sprintf("cd '%s'; export GIT_CONFIG_GLOBAL=/dev/null; touch f; for i in 1 2 3 4; do %s; echo -n \"$? \" >> codes; done; cat codes; rm codes", filepath.ToSlash(dev), one)
+		out, _ := a.do("bash", "-c", command)
+		cmd := exec.Command(shells()["bash"], "-c", command)
+		cmd.Env = append(os.Environ(), "HOME="+os.Getenv("USERPROFILE"))
+		free, _ := cmd.CombinedOutput()
+		last := func(s string) string { s = strings.TrimSpace(s); return s[max(0, len(s)-30):] }
+		t.Logf("measured: %s | in %q | out %q", one, last(out), last(string(free)))
 	}
 	crashed := 0
 	for _, line := range each(fmt.Sprintf("GIT_TRACE='%s/trace/'$i git ls-remote -q api >/dev/null 2>trace/$i.said; echo $i $?", filepath.ToSlash(dev))) {
