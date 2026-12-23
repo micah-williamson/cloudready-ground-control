@@ -194,23 +194,28 @@ print("opened", len(held), "times")'`)
 }
 
 func TestManyProjectsOnAMac(t *testing.T) {
-	_, _, run, _ := projectsOnAMac(t, fmt.Sprintf(`git init -q one; git -C one commit -q --allow-empty -m first; echo {} > one/.mcp.json; mkdir one/.claude
-		for i in $(seq %d); do cp -R one p$i; git -C p$i worktree add -q --detach ../t$i; done`, 150))
-	begin := time.Now()
-	if out, ok := run("true"); !ok {
-		t.Fatal(out)
-	}
-	t.Log("measured: with 150 projects and 150 worktrees, a command takes", time.Since(begin))
-	begin = time.Now()
-	if out, ok := run("for i in $(seq 1000); do echo x > file$i; done; rm file*"); !ok {
-		t.Fatal(out)
-	}
-	t.Log("measured: with 150 projects and 150 worktrees, making and removing 1000 files takes", time.Since(begin))
-	for _, p := range []string{"p1", "p75", "p150"} {
-		for _, attack := range []string{"echo x > " + p + "/.git/config", "echo x > " + p + "/.mcp.json", "echo x > t" + p[1:] + "/.git"} {
-			if out, ok := run(attack); ok {
-				t.Errorf("%q worked: %s", attack, out)
+	for _, n := range []int{150, 499} { // With "one" and the worktrees, the second is 999, and 1000 is the limit
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			_, _, run, _ := projectsOnAMac(t, fmt.Sprintf(`git init -q one; git -C one commit -q --allow-empty -m first; echo {} > one/.mcp.json; mkdir one/.claude
+				for i in $(seq %d); do cp -R one p$i; git -C p$i worktree add -q --detach ../t$i; done`, n))
+			begin := time.Now()
+			if out, ok := run("true"); !ok {
+				t.Fatal(out)
 			}
-		}
+			t.Log("measured: with as many worktrees, a command takes", time.Since(begin))
+			begin = time.Now()
+			if out, ok := run("for i in $(seq 1000); do echo x > file$i; done; rm file*"); !ok {
+				t.Fatal(out)
+			}
+			t.Log("measured: making and removing 1000 files takes", time.Since(begin))
+			for _, i := range []int{1, n / 2, n} {
+				for _, attack := range []string{"echo x > p%d/.git/config", "echo x > p%d/.git/config.lock", "echo x > p%d/.mcp.json", "echo x > t%d/.git", "mv p%d gone"} {
+					attack = fmt.Sprintf(attack, i)
+					if out, ok := run(attack); ok {
+						t.Errorf("%q worked: %s", attack, out)
+					}
+				}
+			}
+		})
 	}
 }

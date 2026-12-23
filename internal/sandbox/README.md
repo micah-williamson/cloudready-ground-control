@@ -76,6 +76,7 @@ The agent and its commands are in two separate environments. The agent finds thi
 - On macOS, a server that listens on all addresses (`0.0.0.0`) is reachable from the local network, also with `Never`. Seatbelt can't distinguish it from `127.0.0.1`. Bind servers to `127.0.0.1`.
 - If a protected file such as `.mcp.json` doesn't exist at the start, commands can create it on Linux, and `Box.Appeared` lists it. This doesn't apply to files in `.git`, or in a `.claude` that exists. On Windows, commands can create `.claude/settings.json` when there is no `.claude`. On macOS they can't.
 - On macOS and Windows, only the settings of worktrees that exist at the start are protected.
+- On macOS, the size of the rules is limited. With very long paths, a folder with fewer than 1000 repositories can be too much. The agent isn't started then.
 - On Linux, commands that change many files in `.git` outside of `objects`, `lfs` and `refs` are slower, because of the file system in between.
 - On Windows, programs other than Git that replace a protected file can write to a name of their own first, which isn't closed.
 - On Windows, nobody can rename or delete the projects, worktrees and repositories in the folder while an agent runs.
