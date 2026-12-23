@@ -1,0 +1,18 @@
+name: Probe
+# Only for a moment: which rules the sandbox of macOS takes.
+on:
+  push:
+    branches: [gc-sandbox]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 .github/probe.py
