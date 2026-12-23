@@ -24,6 +24,9 @@ const (
 // without asking, because nobody can allow what they don't see.
 const MaxExact = 16_000
 
+// MaxAsks is how many things one agent can ask the person at once. CloudReady takes no more than that.
+const MaxAsks = 20
+
 const (
 	maxName     = 200
 	maxAccount  = 320

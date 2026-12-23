@@ -394,6 +394,38 @@ func request(r *trial, a *fake.Agent, ctx context.Context, exact string) (protoc
 	return asked, got
 }
 
+func TestAskingForMoreThanCloudReadyTakes(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Send(start(1))
+	a := r.runner.Agent(t, 1)
+	r.states("start_1", "starting running")
+	got := make(chan bool, protocol.MaxAsks+5)
+	for range cap(got) {
+		go func() {
+			allow, _ := a.Host.Ask(t.Context(), protocol.AskedCommands, "make", r.folder)
+			got <- allow
+		}()
+	}
+	asked := func() (all []protocol.AskPerson) {
+		for _, m := range r.server.Got() {
+			if q, ok := m.(protocol.AskPerson); ok {
+				all = append(all, q)
+			}
+		}
+		return all
+	}
+	fake.Eventually(t, "as many as it takes", func() bool { return len(asked()) == protocol.MaxAsks })
+	fake.Never(t, "more than that", func() bool { return len(asked()) > protocol.MaxAsks })
+	for i := range cap(got) {
+		fake.Eventually(t, "the next one", func() bool { return len(asked()) > i })
+		r.server.Send(protocol.Answer{Request: asked()[i].Request, Allow: true})
+		if !<-got {
+			t.Error("it wasn't allowed")
+		}
+	}
+}
+
 func TestAskingInTheChat(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)

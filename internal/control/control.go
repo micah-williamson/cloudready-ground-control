@@ -515,6 +515,7 @@ type agent struct {
 	until             time.Time     // when the key is over, by the clock on the wall
 	newKey            chan struct{} // closes when the key comes that was asked for
 	asks              []*request
+	places            chan struct{} // for what it asks at once
 	decided           chan bool
 	again             chan struct{} // the question should come up once more
 	working           bool
@@ -608,6 +609,7 @@ func (c *Control) begin(m protocol.Start) {
 	a := &agent{
 		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folders: folders, settings: c.settings,
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
+		places: make(chan struct{}, protocol.MaxAsks),
 	}
 	if c.settings.Permissions.NewChat != protocol.Allow {
 		a.state = protocol.Waiting
@@ -919,6 +921,15 @@ func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder 
 	}
 	if _, err := protocol.Write(q.message); err != nil {
 		return false, err
+	}
+	// What is too much for CloudReady would hold up all else that this computer has to say
+	select {
+	case h.a.places <- struct{}{}:
+		defer func() { <-h.a.places }()
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-h.a.ctx.Done():
+		return false, h.a.ctx.Err()
 	}
 	h.c.mu.Lock()
 	if h.a.ctx.Err() != nil {

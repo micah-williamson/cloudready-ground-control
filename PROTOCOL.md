@@ -272,6 +272,8 @@ An agent wants to do something that is set to Ask.
 | `exact` | The exact command, the file for `edit`, or the name of the website for `browser-internet`. 1 to 16,000 characters, of any kind and with line breaks |
 | `folder` | Where it runs. Line, 1 to 400 characters |
 
+An agent has at most 20 of these open. Ground Control keeps what is more until one of them is answered or withdrawn.
+
 - **`exact` is what will run, never what the agent says about it.** Agents write a description next to a command, and that isn't sent.
 - **`browser-internet` isn't in the `hello`.** It is about the browser window that an agent can open, and not about the agent's own internet. The setting stays on the computer, and only its questions come here. A website that was allowed counts until the window closes.
 - **It is never cut.** Ground Control refuses a longer command without asking, and tells the agent why.
