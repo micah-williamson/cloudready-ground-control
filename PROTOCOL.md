@@ -348,7 +348,7 @@ The agents that run in terminals on this computer, without Ground Control. It is
 
 Each is the SHA-256 of the key in the address that the agent is connected to, `/mcp/<key>`, in hex. At most 100.
 
-- **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
+- **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code or Node.js, which older versions of Claude Code run in, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
 - **Only the hash is sent.** It opens nothing, and the key can't be found from it. CloudReady knows which connection has that hash, and ignores those that aren't in a chat of the same person.
 - **Not in the list:** agents of Ground Control itself, agents whose folder isn't in the folder of Ground Control, and those that were connected in another way than with the command from CloudReady.
 
