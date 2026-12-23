@@ -33,9 +33,13 @@ var thinking = map[string]any{"thinking-agent": map[string]any{
 var protect = []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"}
 
 type settingsFile struct {
-	DisableAllHooks bool        `json:"disableAllHooks"`
-	Permissions     permissions `json:"permissions"`
-	Sandbox         struct {
+	DisableAllHooks bool `json:"disableAllHooks"`
+	// With false, Claude Code asks before another model does a message that the safeguards flagged. Without it, it switches by itself.
+	SwitchModelsOnFlag bool `json:"switchModelsOnFlag"`
+	// How long that question waits. Otherwise Claude Code takes it back after 5 minutes.
+	DialogExpiry string      `json:"dialogExpiry"`
+	Permissions  permissions `json:"permissions"`
+	Sandbox      struct {
 		Enabled bool `json:"enabled"`
 	} `json:"sandbox"`
 }
@@ -55,7 +59,7 @@ type permissions struct {
 // isn't in here comes to it as well: see decide.
 func settingsFor(job agents.Job) settingsFile {
 	keep := job.Sandbox != protocol.SandboxOff
-	s := settingsFile{DisableAllHooks: true, Permissions: permissions{
+	s := settingsFile{DisableAllHooks: true, DialogExpiry: "never", Permissions: permissions{
 		DefaultMode: "default", DisableBypass: "disable", DisableAuto: "disable", BlockReads: keep, BlockWrites: keep,
 		Allow: []string{}, Ask: []string{"Bash", "PowerShell", "Monitor"}, Deny: []string{"AskUserQuestion"},
 	}}
