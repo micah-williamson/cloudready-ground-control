@@ -208,6 +208,78 @@ func TestMissingFile(t *testing.T) {
 	}
 }
 
+// The sandbox hides other files from commands, but git here could open what a link in the repository leads to, and say what is in it.
+func TestLinksInTheRepository(t *testing.T) {
+	r := set(t, nil)
+	home := os.Getenv("HOME")
+	run := func(folder, script string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Dir = folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %s", script, out)
+		}
+	}
+	login := filepath.Join(home, "login")
+	os.WriteFile(login, []byte("SECRET-ONE\nSECRET-TWO\n"), 0o600)
+	other := filepath.Join(home, "dev/other")
+	os.MkdirAll(other, 0o755)
+	run(other, "git init -q -b main; echo SECRET > code; git add .; git -c user.name=T -c user.email=t@example.com commit -qm private")
+	run(r.folder, "mkdir -p .git/objects/info; echo 1111111111111111111111111111111111111111 > .git/refs/heads/bad; ln -s "+other+"/.git/refs/heads/main .git/refs/heads/x; ln -s "+login+" .git/refs/heads/y; ln -s "+login+" .git/shallow")
+	for _, script := range []string{"ln -s " + login + " .git/objects/info/alternates", "ln -sf " + login + " .git/packed-refs", "rm .git/packed-refs; mkfifo .git/packed-refs",
+		"rm .git/packed-refs .git/objects/info/alternates; echo " + other + "/.git/objects > .git/objects/info/alternates",
+		"mv .git/objects/pack pack; ln -s " + other + "/.git/objects .git/objects/pack"} {
+		run(r.folder, script)
+		_, fetched := r.Fetch(t.Context(), "", "origin")
+		for _, branch := range []string{"bad", "x", "y"} {
+			_, pushed := r.push(branch, false)
+			if pushed == nil {
+				t.Error("it was pushed:", branch, script)
+			}
+			for _, err := range []error{fetched, pushed} {
+				if err != nil && strings.Contains(err.Error(), "SECRET") {
+					t.Errorf("after %s: %v", script, err)
+				}
+			}
+		}
+	}
+	if r.hub.Has() != "main:first" {
+		t.Error(r.hub.Has())
+	}
+	// Another repository in its place
+	run(r.folder, "mv .git was; ln -s "+other+"/.git .git")
+	if _, err := r.push("main", false); err == nil {
+		t.Error("another repository was pushed")
+	}
+}
+
+// The copy that git looks at has all kinds of repositories in it.
+func TestPackedRepository(t *testing.T) {
+	r := set(t, func(r *try) {
+		hub.Git(t, r.folder, "gc", "-q")
+		hub.Git(t, r.folder, "worktree", "add", "-q", "-b", "fix", r.folder+"-fix")
+		r.folder += "-fix"
+		hub.Git(t, r.folder, "commit", "-q", "--allow-empty", "-m", "in a worktree")
+	})
+	if _, err := r.push("fix", false); err != nil {
+		t.Fatal(err)
+	}
+	hub.Git(t, r.folder, "commit", "-q", "--allow-empty", "-m", "one more")
+	hub.Git(t, r.folder, "gc", "-q", "--prune=now")
+	if _, err := r.push("fix", false); err != nil || !strings.Contains(r.hub.Has(), "fix:one more") {
+		t.Error(err, r.hub.Has())
+	}
+}
+
+func TestTheFirstBranchOfARemote(t *testing.T) {
+	r := set(t, nil)
+	hub.Git(t, r.hub.Folder+"/shop.git", "symbolic-ref", "HEAD", "refs/heads/trunk") // which isn't there yet
+	a, err := r.Push(t.Context(), "", "origin", "trunk", false)
+	if err != nil || a.Permission != protocol.AskedPushMain {
+		t.Error(a, err)
+	}
+}
+
 func TestFetch(t *testing.T) {
 	r := set(t, nil)
 	other := t.TempDir()

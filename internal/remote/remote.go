@@ -1,8 +1,8 @@
 // Package remote pushes, fetches, and makes pull requests for an agent, with the login of the person. The sandbox hides that login from the agent.
 //
 // All of it runs outside of the sandbox, so nothing that an agent wrote may have a say in it. A repository can name programs that git then starts. So
-// git never runs in the folder of a product here. It works in a repository of its own, and only takes commits from the folder. The addresses are those
-// that were in the folder before the agent started.
+// git never runs in the folder of a product here. It works in a repository of its own, and only takes commits from a copy of the one in the folder, see
+// copy.go. The addresses are those that were in the folder before the agent started.
 package remote
 
 import (
@@ -40,6 +40,10 @@ type folder struct {
 	// odd says that the repository names a program for fetching. No git that is up to date runs it here, but there are older ones.
 	odd     bool
 	remotes map[string]addresses
+	// Where its repository is, which one that is, and how it names objects.
+	repository string
+	is         os.FileInfo
+	format     string
 }
 
 type addresses struct{ push, fetch string }
@@ -73,7 +77,19 @@ func Look(ctx context.Context, own string, folders []string) (*Remotes, error) {
 			return nil, err
 		}
 		if repository != "" && find("git") != "" {
+			f.repository = repository
+			if f.is, err = os.Lstat(repository); err != nil {
+				return nil, err
+			}
+			if !regular(filepath.Join(repository, "config")) {
+				return nil, fmt.Errorf("%s has no settings, so it isn't a repository of git", repository)
+			}
+			format, _ := r.git(ctx, "", "config", "--file", filepath.Join(repository, "config"), "--no-includes", "--get", "extensions.objectformat")
+			f.format = formatOf(format)
 			for _, file := range []string{"config", "config.worktree"} {
+				if !regular(filepath.Join(repository, file)) {
+					continue
+				}
 				out, _ := r.git(ctx, "", "config", "--file", filepath.Join(repository, file), "--includes", "--name-only", "--get-regexp", `^remote\..*\.(uploadpack|vcs)$`)
 				f.odd = f.odd || out != ""
 			}
@@ -188,6 +204,9 @@ func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace b
 		if replace {
 			return nil, fmt.Errorf("%s is never replaced, only added to", branch)
 		}
+	}
+	if main == "" { // the remote has none, or it isn't there yet: then this can be the one
+		action.Permission = protocol.AskedPushMain
 	}
 	args := []string{"push"}
 	if replace {
@@ -410,25 +429,31 @@ func onHub(address string) (string, error) {
 
 // ---- Running git
 
+func (r *Remotes) path(f folder) string {
+	return filepath.Join(r.own, fmt.Sprintf("repository-%d", slices.IndexFunc(r.folders, func(o folder) bool { return o.path == f.path })))
+}
+
 // repository is the own one for a folder. It stays until the agent ends, so that the next push is quick.
 func (r *Remotes) repository(ctx context.Context, f folder) (string, error) {
-	i := slices.IndexFunc(r.folders, func(o folder) bool { return o.path == f.path })
-	path := filepath.Join(r.own, fmt.Sprintf("repository-%d", i))
+	path := r.path(f)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	}
-	_, err := r.git(ctx, "", "init", "--quiet", "--bare", "--template=", path)
+	_, err := r.git(ctx, "", "init", "--quiet", "--bare", "--template=", "--object-format="+f.format, path)
 	return path, err
 }
 
-// take gets commits from the folder. This starts "git upload-pack" there, which is made for repositories that nobody trusts: it runs no hooks and none
-// of the programs that they name. GIT_NO_LAZY_FETCH closes the one way that was known around that.
+// take gets commits from the folder, through a copy of its repository.
 func (r *Remotes) take(ctx context.Context, repository string, f folder, refs ...string) (string, error) {
 	args := []string{"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--update-shallow"}
 	if refs[0] == "--prune" {
 		args, refs = append(args, "--prune"), refs[1:]
 	}
-	return r.out(ctx, repository, "file", append(append(args, "--", f.path), refs...)...)
+	from, err := r.copied(ctx, f)
+	if err != nil {
+		return "", err
+	}
+	return r.out(ctx, repository, "file", append(append(args, "--", from), refs...)...)
 }
 
 func (r *Remotes) git(ctx context.Context, repository string, args ...string) (string, error) {
