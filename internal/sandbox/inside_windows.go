@@ -520,15 +520,16 @@ func throughPipe(file syscall.Handle, input bool) (pipe syscall.Handle, end func
 		syscall.CloseHandle(file)
 		return 0, nil, err
 	}
-	from, to := os.NewFile(uintptr(r), "pipe"), os.NewFile(uintptr(file), "file")
-	if input {
-		to := os.NewFile(uintptr(w), "pipe")
+	if input { // The caller closes r, so there must be no os.File for it: that would close it a second time
+		from, to := os.NewFile(uintptr(file), "file"), os.NewFile(uintptr(w), "pipe")
 		go func() {
-			io.Copy(to, os.NewFile(uintptr(file), "file"))
+			io.Copy(to, from)
 			to.Close()
+			from.Close()
 		}()
 		return r, func() {}, nil
 	}
+	from, to := os.NewFile(uintptr(r), "pipe"), os.NewFile(uintptr(file), "file")
 	me, _ := syscall.GetCurrentProcess()
 	var own syscall.Handle
 	if err := syscall.DuplicateHandle(me, w, me, &own, 0, false, syscall.DUPLICATE_SAME_ACCESS); err != nil {
