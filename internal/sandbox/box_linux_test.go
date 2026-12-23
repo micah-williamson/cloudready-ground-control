@@ -871,7 +871,7 @@ func TestLinkedLogins(t *testing.T) {
 		}
 	}
 	c.Open = Extra{Read: []string{home + "/.npmrc"}, Write: []string{home + "/.fly/fly"}}
-	c.Once = Extra{Read: []string{home + "/.aws"}}
+	c.Once = Extra{Read: []string{home + "/dot/aws", home + "/.aws"}}
 	a := start(t, c)
 	for _, p := range []string{".npmrc", "dot/npmrc", ".fly/fly/token", "dot/config/fly/token"} {
 		if got := a.works("cat ~/" + p); got != "SECRET" {

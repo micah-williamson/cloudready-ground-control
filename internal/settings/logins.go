@@ -94,7 +94,7 @@ func (s Store) Login(path string, products []Product) (string, error) {
 }
 
 // OpenLogins are those that an agent of this product gets now. One that isn't there any more, or that leads elsewhere since the person agreed to it,
-// stays closed, and `closed` hears why.
+// stays closed, and `closed` hears why. One that programs look for at a link is there twice.
 func (s Store) OpenLogins(now Settings, product string, closed func(path string, why error)) (open []string) {
 	p, _ := now.Product(product)
 	for _, path := range p.Logins {
@@ -108,7 +108,33 @@ func (s Store) OpenLogins(now Settings, product string, closed func(path string,
 		}
 		open = append(open, path)
 	}
-	return open
+	return append(open, linked(open)...)
+}
+
+// linked are the usual places of logins that are links to something open, such as ~/.aws to a folder with all settings of the person. Programs only look
+// there. Nothing more is open with them.
+func linked(open []string) (places []string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	for _, place := range loginPlaces {
+		below := filepath.FromSlash(place.Path)
+		leads, err := filepath.EvalSymlinks(filepath.Join(home, below))
+		if err != nil || leads == filepath.Join(resolved(home), below) {
+			continue
+		}
+		for _, path := range open {
+			at := filepath.Join(home, below)
+			if rel, err := filepath.Rel(leads, path); err == nil && inside(leads, path) {
+				at = filepath.Join(at, rel)
+			} else if !inside(path, leads) {
+				continue
+			}
+			places = append(places, at)
+		}
+	}
+	return places
 }
 
 // Found are the usual places of logins that are on this computer and that this product doesn't have yet.

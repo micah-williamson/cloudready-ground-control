@@ -90,7 +90,7 @@ func TestLoginsOfAProduct(t *testing.T) {
 	if found := s.Found(now, "prod_1"); len(found) != 0 {
 		t.Errorf("offered what is open: %v", found)
 	}
-	if found := s.Found(now, "prod_2"); len(found) != 2 || found[0].Path != aws || found[1].Of != "npm" {
+	if found := s.Found(now, "prod_2"); len(found) != 2 || resolved(found[0].Path) != aws || found[1].Of != "npm" {
 		t.Errorf("%v", found)
 	}
 
@@ -117,6 +117,32 @@ func TestLoginsOfAProduct(t *testing.T) {
 	has(aws)
 	if _, err := s.Change(func(now *Settings) error { _, err := now.RemoveLogin("prod_1", npm); return err }); err == nil {
 		t.Error("closed twice")
+	}
+}
+
+func TestLinkedLogins(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need a permission there")
+	}
+	s, home, products := logins(t)
+	plain, _ := os.UserHomeDir()
+	os.Mkdir(filepath.Join(home, "dot"), 0o700)
+	for _, name := range []string{"aws", "npmrc"} {
+		if err := os.Rename(filepath.Join(home, "."+name), filepath.Join(home, "dot", name)); err != nil {
+			t.Fatal(err)
+		}
+		os.Symlink(filepath.Join(home, "dot", name), filepath.Join(home, "."+name))
+	}
+	for path, at := range map[string]string{"dot/aws": ".aws", "dot/aws/credentials": ".aws/credentials", "keys/deploy": ""} {
+		path = filepath.Join(home, path)
+		products[0].Logins = []string{path}
+		want := []string{path}
+		if at != "" {
+			want = append(want, filepath.Join(plain, at))
+		}
+		if got := s.OpenLogins(Settings{Products: products}, "prod_1", func(path string, why error) { t.Error(path, why) }); !slices.Equal(got, want) {
+			t.Error(got, want)
+		}
 	}
 }
 
