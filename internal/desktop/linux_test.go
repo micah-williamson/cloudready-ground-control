@@ -70,11 +70,18 @@ func own(t *testing.T, c *dbus.Conn, name, path string, what any) {
 
 // notifications is the part of a desktop that shows them.
 type notifications struct {
+	name  string
 	can   []string
 	mu    sync.Mutex
 	shown []string
 	open  []uint32
 	slow  time.Duration // from when it is on the screen until the program hears its id
+}
+
+func (n *notifications) GetServerInformation() (program, maker, version, spec string, err *dbus.Error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.name, "", "", "1.2", nil
 }
 
 func (n *notifications) GetCapabilities() ([]string, *dbus.Error) {
@@ -643,11 +650,21 @@ func TestTheWindowOpensFromANotification(t *testing.T) {
 		t.Errorf("opening the window is no answer: %+v", got)
 	}
 
+	// Xfce makes a button of what the others have beside the buttons
+	g.mu.Lock()
+	g.name = "Xfce Notify Daemon"
+	g.mu.Unlock()
+	onXfce := asks(push, true)
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(3), "open")
+	if got := <-onXfce; len(got.tokens) != 1 || !strings.HasSuffix(g.shown[2], "|open,Open Outpost,no,Don’t allow") {
+		t.Errorf("%+v: %s", got, g.shown[2])
+	}
+
 	// Without a window, all is as it was, but on GNOME. There zenity shows the command
 	third := asks(push, false)
-	c.Emit(notesPath, notes+".ActionInvoked", uint32(3), "yes")
-	if got := <-third; got.answer != ask.Yes || !strings.HasSuffix(g.shown[2], "|yes,Allow,no,Don’t allow") {
-		t.Errorf("%+v: %s", got, g.shown[2])
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(4), "yes")
+	if got := <-third; got.answer != ask.Yes || !strings.HasSuffix(g.shown[3], "|yes,Allow,no,Don’t allow") {
+		t.Errorf("%+v: %s", got, g.shown[3])
 	}
 	if _, err := c.RequestName("org.gnome.Shell", dbus.NameFlagDoNotQueue); err != nil {
 		t.Fatal(err)
@@ -655,7 +672,7 @@ func TestTheWindowOpensFromANotification(t *testing.T) {
 	if got, err := question(t.Context(), push, nil); got != ask.None || err == nil {
 		t.Errorf("a command in a notification of GNOME: %v, %v", got, err)
 	}
-	if shown, _ := g.count(); shown != 3 {
+	if shown, _ := g.count(); shown != 4 {
 		t.Error(g.shown)
 	}
 }

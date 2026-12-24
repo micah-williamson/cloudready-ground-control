@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"time"
 	"unsafe"
@@ -55,6 +56,9 @@ func newFrame(tell func(window.Event)) (*frame, error) {
 	f.view = object(viewType(), []property{{"web-context", contextType(), context}, {"settings", settingsType(), settings}})
 	f.window = windowNew(0)
 	windowTitle(f.window, name)
+	if icon := os.Getenv(window.Icon); icon != "" {
+		windowIcon(f.window, icon, 0) // for the list of windows. It is fine without one
+	}
 	containerAdd(f.window, f.view)
 
 	// The page talks with alert(), and no dialog comes up for that. The other way that WebKit has would run JavaScript in this program, and that takes a

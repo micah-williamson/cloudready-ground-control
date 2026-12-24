@@ -148,7 +148,7 @@ func light() bool { return false } // Linux doesn't say what colour the panel ha
 // What a press on a notification can be. With openIt, the window opens, and that is no answer.
 const (
 	openIt      = "open"
-	besides     = "default" // beside the buttons. Desktops have no button for it
+	besides     = "default" // beside the buttons. Desktops have no button for it, but Xfce
 	openOutpost = "Open Outpost"
 )
 
@@ -241,6 +241,12 @@ func notification(ctx context.Context, title, about string, buttons []string) (p
 	}
 	if !can {
 		return "", "", errors.New("notifications have no buttons on this desktop")
+	}
+	var program, maker, version, spec string
+	if server.CallWithContext(first, service+".GetServerInformation", 0).Store(&program, &maker, &version, &spec) == nil && strings.HasPrefix(program, "Xfce") {
+		if i := slices.Index(buttons, besides); i >= 0 { // it would be there twice
+			buttons = slices.Delete(slices.Clone(buttons), i, i+2)
+		}
 	}
 	var owner string // any program can send a signal, and only this one's count
 	if err := c.BusObject().CallWithContext(first, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&owner); err != nil {

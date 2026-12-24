@@ -20,7 +20,7 @@ func entryFile() (string, error) {
 	return filepath.Join(above, "applications", ID+".desktop"), nil
 }
 
-func (o OfPerson) icon() string { return filepath.Join(o.Folder, "icon.png") }
+func (o OfPerson) icon() string { return filepath.Join(o.Folder, IconFile) }
 
 func (o OfPerson) Add(program string) error {
 	file, err := entryFile()

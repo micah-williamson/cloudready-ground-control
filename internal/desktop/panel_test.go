@@ -66,6 +66,12 @@ type said struct {
 	shown  bool
 }
 
+// later is when a window that only came for a question has gone again.
+func later() {
+	time.Sleep(time.Second)
+	synctest.Wait()
+}
+
 func (p *panel) asks(ctx context.Context, q ask.Question) chan said {
 	all := make(chan said, 1)
 	go func() { answer, shown := p.ask(ctx, q); all <- said{answer, shown} }()
@@ -100,7 +106,7 @@ func TestQuestionsInTheWindow(t *testing.T) {
 			if got := <-folder; got != (said{ask.Other, true}) {
 				t.Errorf("another folder is %+v", got)
 			}
-			if time.Sleep(time.Second); f.open || len(f.opens) != before {
+			if later(); f.open || len(f.opens) != before {
 				t.Error("the window stays, although it only came for the question")
 			}
 		}
@@ -121,7 +127,7 @@ func TestAQuestionThatEndsWithoutAnAnswer(t *testing.T) {
 		if got := <-all; got != (said{ask.None, true}) {
 			t.Errorf("answered elsewhere: %+v", got)
 		}
-		if time.Sleep(time.Second); f.open || f.question() != nil {
+		if later(); f.open || f.question() != nil {
 			t.Error("it is still there")
 		}
 		all = p.asks(t.Context(), connects)
@@ -148,7 +154,7 @@ func TestTheIconIsPressedDuringAQuestion(t *testing.T) {
 			t.Errorf("%+v", o)
 		}
 		p.act(window.Action{Do: window.Answer, ID: f.question().ID, Value: view.Yes})
-		if time.Sleep(time.Second); !f.open || f.question() != nil || (<-all).answer != ask.Yes {
+		if later(); !f.open || f.question() != nil || (<-all).answer != ask.Yes {
 			t.Error("the window closed, or still has the question")
 		}
 		p.pressed(1200, 780)
@@ -183,7 +189,7 @@ func TestSplitOnlyComesWithAPress(t *testing.T) {
 		all := p.asks(t.Context(), connects)
 		p.act(window.Action{Do: window.Answer, ID: f.question().ID, Value: view.No})
 		<-all
-		if time.Sleep(time.Second); f.open {
+		if later(); f.open {
 			t.Error("the window stays")
 		}
 		p.pressed(1200, 780)
@@ -226,7 +232,7 @@ func TestAQuestionIsToldWhereTheWindowWouldTakeTheKeyboard(t *testing.T) {
 		if got := <-all; got != (said{ask.Yes, true}) {
 			t.Errorf("%+v", got)
 		}
-		if time.Sleep(time.Second); f.open {
+		if later(); f.open {
 			t.Error("the window stays, although it only came for the question")
 		}
 
@@ -237,7 +243,7 @@ func TestAQuestionIsToldWhereTheWindowWouldTakeTheKeyboard(t *testing.T) {
 			if got := <-all; got != want || f.open {
 				t.Errorf("%+v is %+v, open: %v", one, got, f.open)
 			}
-			time.Sleep(time.Second)
+			later()
 		}
 
 		// Opened in another way meanwhile, the question is there too, and answering it takes the notification away

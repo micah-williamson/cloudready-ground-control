@@ -18,6 +18,9 @@ type Times struct {
 // Usual are the times outside of tests.
 var Usual = Times{Start: 20 * time.Second, Open: 5 * time.Second, Idle: 5 * time.Minute}
 
+// Icon is the variable with the file of the icon that the window has on Linux.
+const Icon = "OUTPOST_WINDOW_ICON"
+
 // Config is what a Window works with.
 type Config struct {
 	Version string // of Outpost

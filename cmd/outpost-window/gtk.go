@@ -36,6 +36,7 @@ var (
 	gSetProgram             func(string)
 	windowNew               func(kind int32) uintptr
 	windowTitle             func(window uintptr, title string)
+	windowIcon              func(window uintptr, file string, failed uintptr) bool
 	windowDecorated         func(window uintptr, on bool)
 	windowSkipTaskbar       func(window uintptr, on bool)
 	windowSkipPager         func(window uintptr, on bool)
@@ -98,7 +99,7 @@ var functions = []struct {
 	{gtk, "g_set_prgname", &gSetProgram}, {gtk, "g_object_get_property", &gGet}, {gtk, "g_object_set_property", &gSet},
 	{gtk, "g_value_get_string", &gValueText}, {gtk, "g_value_set_boolean", &gValueSetBool}, {gtk, "g_value_get_boolean", &gValueBool},
 	{gtk, "gtk_settings_get_default", &gtkSettings}, {webkit, "webkit_web_view_set_background_color", &viewBackground},
-	{gtk, "gtk_window_new", &windowNew}, {gtk, "gtk_window_set_title", &windowTitle}, {gtk, "gtk_window_set_decorated", &windowDecorated},
+	{gtk, "gtk_window_new", &windowNew}, {gtk, "gtk_window_set_title", &windowTitle}, {gtk, "gtk_window_set_icon_from_file", &windowIcon}, {gtk, "gtk_window_set_decorated", &windowDecorated},
 	{gtk, "gtk_window_set_skip_taskbar_hint", &windowSkipTaskbar}, {gtk, "gtk_window_set_skip_pager_hint", &windowSkipPager},
 	{gtk, "gtk_window_set_keep_above", &windowKeepAbove}, {gtk, "gtk_window_set_focus_on_map", &windowFocusOnMap},
 	{gtk, "gtk_window_resize", &windowResize}, {gtk, "gtk_window_set_geometry_hints", &windowLimits}, {gtk, "gtk_window_set_type_hint", &windowKind}, {gtk, "gtk_window_move", &windowMove},

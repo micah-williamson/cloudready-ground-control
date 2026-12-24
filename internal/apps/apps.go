@@ -14,6 +14,9 @@ const (
 	Name = "CloudReady Outpost"
 	ID   = "cloudready-outpost"
 
+	// IconFile is the icon on Linux, in the folder of Outpost.
+	IconFile = "icon.png"
+
 	about = "The agents that run on this computer"
 )
 

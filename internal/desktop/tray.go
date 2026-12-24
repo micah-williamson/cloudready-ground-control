@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oknormal/cloudready-outpost/internal/apps"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/menu"
@@ -62,12 +64,21 @@ func (t *tray) window(over <-chan struct{}) {
 	}
 }
 
+// around are the variables for the window on Linux, or nil when there is no screen.
+func (d *Desktop) around() []string {
+	all := screen()
+	if all == nil {
+		return nil
+	}
+	return append(slices.Clone(all), window.Icon+"="+filepath.Join(filepath.Dir(d.Folder), apps.IconFile))
+}
+
 // has is while there is a window: until over is closed, or until the window can't open any more, which it says. tried hears whether it could.
 func (t *tray) has(over <-chan struct{}, tried chan<- error) (lost bool) {
 	p := &panel{hands: t.hands, lost: make(chan struct{}), tells: quietly()}
 	p.hands.Where = "in the window"
 	w := window.New(window.Config{
-		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
+		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: t.desktop.around, Act: p.act, Shown: p.shown, Log: t.c.Log,
 		Lost: func(error) {
 			t.desktop.works(nil)
 			iconDoes(nil)
