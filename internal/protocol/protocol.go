@@ -761,11 +761,10 @@ func (m ProductsHere) check() error {
 }
 func (m Leave) check() error { return id("product", m.Product) }
 func (m OthersMay) check() error {
-	return first(m.PushMain.Check("pushMain"), m.Deploy.Check("deploy"))
+	return first(m.PushMain.check("pushMain"), m.Deploy.check("deploy"))
 }
 
-// Check says whether it is one of them.
-func (m May) Check(name string) error { return oneOf(name, m, AskRunner, AskThem, NeverMay) }
+func (m May) check(name string) error { return oneOf(name, m, AskRunner, AskThem, NeverMay) }
 
 func (s System) check() error { return oneOf("system", s, Linux, MacOS, Windows) }
 

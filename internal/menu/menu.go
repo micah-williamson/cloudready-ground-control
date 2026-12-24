@@ -4,6 +4,7 @@ package menu
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/link"
@@ -171,6 +172,8 @@ func theirs(a control.Agent) Item {
 		item, state = Item{Press: Press{Do: AskAgain, Start: a.Start}}, "waits for you"
 	case a.State == protocol.Starting:
 		state = "starting"
+	case len(a.Yours) > 0:
+		item, state = Item{Press: Press{Do: AskAgain, Start: a.Start}}, "asks you"
 	case a.Needs == protocol.UsageLimit:
 		state = "at the usage limit"
 	case a.Asks > 0 || a.Needs != "":
@@ -228,7 +231,7 @@ func permissions(s control.State) []Item {
 	box := []Item{{Line: true}, {Text: "Sandbox", Gray: true}, sandbox(s)}
 	for _, c := range settings.Choices {
 		now := c.Get(s.Settings)
-		item := Item{Text: c.Menu + ": " + c.Word(now)}
+		item := Item{Text: c.Menu + ": " + c.Word(now), Hidden: idle(s, c)}
 		for _, value := range c.Values {
 			item.Items = append(item.Items, Item{Text: c.Word(value), Choice: true, Chosen: value == now, Press: Press{Do: Set, Flag: c.Flag, Value: string(value)}})
 		}
@@ -255,6 +258,17 @@ func permissions(s control.State) []Item {
 		Item{Text: "Changes count for agents that start from now on", Gray: true},
 		Item{Text: count(earlier, "agent") + keep, Gray: true, Hidden: earlier == 0},
 	)
+}
+
+// idle says that a choice is about something that isn't there now: agents of others, or a login that is open.
+func idle(s control.State, c settings.Choice) bool {
+	switch c.Flag {
+	case "others-push-main", "others-deploy":
+		return !slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return p.Others == protocol.Yes })
+	case "chat-logins":
+		return !s.Settings.NeedsLogins() || len(s.Settings.Logins) == 0
+	}
+	return false
 }
 
 // lacks says whether agents may deploy, but have no login for it. A menu has no place to type a path, so it can only name the command.

@@ -40,6 +40,7 @@ type trial struct {
 	repositories func(context.Context, string) ([]string, error)
 	// terminals is what finds agents in them. Without it, there are none.
 	terminals func(server string) control.Terminals
+	open      func(address string) error // in the browser
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
@@ -91,7 +92,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -400,8 +401,8 @@ func request(r *trial, a *fake.Agent, ctx context.Context, exact string) (protoc
 	before := len(r.server.Got())
 	got := make(chan answer, 1)
 	go func() {
-		allow, err := a.Host.Ask(ctx, protocol.AskedDeploy, exact, r.folder)
-		got <- answer{allow, err}
+		said, err := a.Host.Ask(ctx, protocol.AskedDeploy, exact, r.folder)
+		got <- answer{said.Allow, err}
 	}()
 	var asked protocol.AskPerson
 	fake.Eventually(r.t, "a request", func() bool {
@@ -425,8 +426,8 @@ func TestAskingForMoreThanCloudReadyTakes(t *testing.T) {
 	got := make(chan bool, protocol.MaxAsks+5)
 	for range cap(got) {
 		go func() {
-			allow, _ := a.Host.Ask(t.Context(), protocol.AskedCommands, "make", r.folder)
-			got <- allow
+			said, _ := a.Host.Ask(t.Context(), protocol.AskedCommands, "make", r.folder)
+			got <- said.Allow
 		}()
 	}
 	asked := func() (all []protocol.AskPerson) {

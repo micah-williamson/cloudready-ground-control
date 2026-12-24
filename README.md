@@ -101,8 +101,10 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Deploy | Ask |
 
 - **Ask** shows the exact command in the chat. An answer counts once.
+- **Agents of others**, when you let others in a product use your computer, never get more than your own. What they push to main, merge or deploy has its own setting: **You are asked** (default), **They are asked** in their chat, or **Never**. If yours is Allow, theirs still ask. If yours is Never, so is theirs.
+- **When you are asked** for such an agent, the question on your computer and in CloudReady shows whose agent it is, the product, the folder and the exact command, but nothing of its chat. The first answer counts. `outpost approve` asks the same in a terminal.
 - **Pushes** are made by Outpost, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Outpost pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
-- **Deploying** requires a login that you open with `outpost logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can.
+- **Deploying** requires a login that you open with `outpost logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can. An answer in a chat, yours or that of someone else, opens it as well. To allow that only on your computer, run `outpost permissions --chat-logins never`.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` of the project are.
 
 ## Sandbox
@@ -152,6 +154,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost folder` | Show the folder that agents work in, or change it |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions |
+| `outpost approve` | Answer what waits for you |
 | `outpost websites` | Show or change the list of allowed websites |
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |

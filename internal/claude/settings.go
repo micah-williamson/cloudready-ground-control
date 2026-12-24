@@ -214,7 +214,7 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 		{"Deploy or publish", protocol.AskedDeploy, p.Deploy}} {
 		word := map[protocol.Permission]string{protocol.Allow: "yes", protocol.Ask: "the person is asked each time, in the chat"}[one.is]
 		if one.is == protocol.Ask && job.AsksRunner(one.of) {
-			word = "who runs this computer is asked each time. That can take long, so say in the chat what you wait for, and go on with other work meanwhile if there is any"
+			word = "who runs this computer is asked each time. That can take long, and nothing else of you goes on meanwhile. So do all other work first, and say in the chat what you are about to wait for"
 		}
 		if word == "" {
 			word = "no"

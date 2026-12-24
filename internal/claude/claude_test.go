@@ -83,6 +83,7 @@ type host struct {
 	sent     chan struct{} // or any other one
 	woken    int           // how often its listen was to return
 	answers  chan bool
+	closed   bool // an answer opens no login
 	withdrew int
 	page     func() error
 	refused  []string
@@ -113,21 +114,21 @@ func (h *host) Log(f string, v ...any) {
 	h.log = append(h.log, fmt.Sprintf(f, v...))
 }
 
-func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string) (bool, error) {
+func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string) (agents.Answer, error) {
 	if len(exact) > protocol.MaxExact {
-		return false, agents.ErrTooLong
+		return agents.Answer{}, agents.ErrTooLong
 	}
 	h.mu.Lock()
 	h.asked = append(h.asked, string(of)+": "+exact)
 	h.mu.Unlock()
 	select {
 	case yes := <-h.answers:
-		return yes, nil
+		return agents.Answer{Allow: yes, Logins: yes && !h.closed}, nil
 	case <-ctx.Done():
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.withdrew++
-		return false, ctx.Err()
+		return agents.Answer{}, ctx.Err()
 	}
 }
 
@@ -1353,5 +1354,37 @@ func TestNoWindowForAnAgentOfSomeoneElse(t *testing.T) {
 	}
 	if job.By = "Nora Lindqvist"; r.newPage(job, &host{}, t.TempDir(), &project{}) != nil {
 		t.Error("it has one")
+	}
+}
+
+func TestAnAnswerThatOpensNoLogin(t *testing.T) {
+	const command = "npm run deploy"
+	for _, closed := range []bool{false, true} {
+		r := computer(t, true)
+		r.write(".deploy/credentials", "MADE-UP-SECRET")
+		r.job.Logins, r.job.Settings.Permissions.Deploy, r.host.closed = []string{r.home + "/.deploy/credentials"}, protocol.Ask, closed
+		r.start()
+		r.host.answers <- true
+		got := r.read(r.do(wants("Bash", map[string]any{"command": command}))).Response.Response
+		if same := strings.Contains(string(got.Input), `"`+command+`"`); got.Behavior != "allow" || same != closed {
+			t.Errorf("closed: %v, it gets %+v", closed, got)
+		}
+	}
+}
+
+func TestWhoSaidNo(t *testing.T) {
+	r := computer(t, false)
+	r.job.By, r.job.Settings = "Nora Lindqvist", settings.Defaults().ForOthers()
+	r.start()
+	r.host.answers <- false
+	if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); !strings.Contains(got, "Who runs this computer said no") {
+		t.Error(got)
+	}
+	r = computer(t, false)
+	r.job.By, r.job.Settings = "Nora Lindqvist", settings.Defaults().ForOthers()
+	r.job.Settings.Permissions.Deploy = protocol.Never
+	r.start()
+	if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); !strings.Contains(got, "doesn't allow this to agents of others") {
+		t.Error(got)
 	}
 }

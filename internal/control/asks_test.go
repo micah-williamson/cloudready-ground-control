@@ -1,0 +1,251 @@
+package control_test
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+)
+
+type said struct {
+	agents.Answer
+	err error
+}
+
+// wants has an agent ask, and gives what CloudReady got.
+func (r *trial) wants(a *fake.Agent, ctx context.Context, of protocol.Asked, exact string) (protocol.AskPerson, chan said) {
+	r.t.Helper()
+	got := make(chan said, 1)
+	go func() {
+		answer, err := a.Host.Ask(ctx, of, exact, r.folder)
+		got <- said{answer, err}
+	}()
+	var asked protocol.AskPerson
+	fake.Eventually(r.t, "the request", func() bool {
+		for _, m := range r.server.Got() {
+			if q, ok := m.(protocol.AskPerson); ok && q.Exact == exact {
+				asked = q
+				return true
+			}
+		}
+		return false
+	})
+	return asked, got
+}
+
+func TestWhoAnswersForAnAgentOfSomeoneElse(t *testing.T) {
+	for _, own := range []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never} {
+		for _, others := range []protocol.May{protocol.AskRunner, protocol.AskThem, protocol.NeverMay} {
+			t.Run(string(own)+" and "+string(others), func(t *testing.T) {
+				r := set(t, func(s *settings.Settings) {
+					sharing(s)
+					s.Permissions.PushMain, s.OthersPushMain = own, others
+				})
+				r.server.Connected(1)
+				r.server.Send(ofNora(1))
+				r.server.Send(start(2))
+				theirs, mine := r.runner.Agent(t, 1), r.runner.Agent(t, 2)
+				if theirs.Job.By == "" {
+					theirs, mine = mine, theirs
+				}
+				if mine.Job.Settings.Permissions.PushMain != own {
+					t.Errorf("one of the runner may %s", mine.Job.Settings.Permissions.PushMain)
+				}
+				want := protocol.Ask
+				if own == protocol.Never || others == protocol.NeverMay {
+					want = protocol.Never
+				}
+				if got := theirs.Job.Settings.Permissions.PushMain; got != want {
+					t.Errorf("one of someone else may %s", got)
+				}
+				if want == protocol.Never {
+					return
+				}
+				to := map[protocol.May]protocol.To{protocol.AskRunner: protocol.ToRunner, protocol.AskThem: protocol.ToPerson}[others]
+				if q, _ := r.wants(theirs, t.Context(), protocol.AskedPushMain, "git push origin main"); q.To != to {
+					t.Errorf("it asks %s", q.To)
+				}
+				if q, _ := r.wants(theirs, t.Context(), protocol.AskedCommands, "make"); q.To != protocol.ToPerson {
+					t.Errorf("for a command it asks %s", q.To)
+				}
+				if q, _ := r.wants(mine, t.Context(), protocol.AskedPushMain, "git push origin main # mine"); q.To != protocol.ToPerson {
+					t.Errorf("one of the runner asks %s", q.To)
+				}
+			})
+		}
+	}
+}
+
+func TestTheRunnerAnswersOnTheDesktop(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	a := r.runner.Agent(t, 1)
+	q, got := r.wants(a, t.Context(), protocol.AskedPushMain, "git push origin main \u202e#")
+	fake.Eventually(t, "the question", func() bool { return r.person.Open() == 1 })
+	want := ask.Question{Title: "Allow Nora Lindqvist’s agent to push to main, or merge?", Yes: "Allow", No: "Don’t allow",
+		Text: "Shop, in " + filepath.Join("~", "shop") + ". It uses your login for Git.\n> git push origin main [U+202E]#"}
+	if shown := r.person.Asked()[0]; shown != want {
+		t.Errorf("%+v", shown)
+	}
+	if yours := r.Look().Agents[0].Yours; len(yours) != 1 || yours[0].Request != q.Request || yours[0].Exact != q.Exact || r.Look().Agents[0].Asks != 0 {
+		t.Errorf("%+v", yours)
+	}
+	r.person.Answers <- ask.Yes
+	if one := <-got; !one.Allow || one.err != nil {
+		t.Errorf("%+v", one)
+	}
+	fake.Eventually(t, "it says so", func() bool { return count(r, protocol.Answered{Request: q.Request, Allow: true}) == 1 })
+	r.server.Send(protocol.Answer{Request: q.Request, Allow: false}) // someone pressed on the page at the same time
+	fake.Eventually(t, "it says what counted", func() bool { return count(r, protocol.Answered{Request: q.Request, Allow: true}) == 2 })
+	if r.Answer(q.Request, false) {
+		t.Error("it counted twice")
+	}
+
+	// The next one is a new question, also for the same command
+	q, got = r.wants(a, t.Context(), protocol.AskedPushMain, "git push origin main")
+	r.person.Answers <- ask.No
+	if one := <-got; one.Allow || one.err != nil {
+		t.Errorf("%+v", one)
+	}
+	fake.Eventually(t, "it says no", func() bool { return count(r, protocol.Answered{Request: q.Request, Allow: false}) == 1 })
+}
+
+func TestTheRunnerAnswersInCloudReady(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	q, got := r.wants(r.runner.Agent(t, 1), t.Context(), protocol.AskedDeploy, "npm run deploy")
+	fake.Eventually(t, "the question", func() bool { return r.person.Open() == 1 })
+	r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
+	if one := <-got; !one.Allow || one.err != nil {
+		t.Errorf("%+v", one)
+	}
+	fake.Eventually(t, "the question is gone", func() bool { return r.person.Open() == 0 })
+	if r.Answer(q.Request, false) || count(r, protocol.Answered{Request: q.Request, Allow: false}) != 0 {
+		t.Error("the desktop answered too")
+	}
+}
+
+func TestQuestionsToTheRunnerGoAway(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	a := r.runner.Agent(t, 1)
+	ctx, interrupt := context.WithCancel(t.Context())
+	_, got := r.wants(a, ctx, protocol.AskedPushMain, "one")
+	fake.Eventually(t, "the question", func() bool { return r.person.Open() == 1 })
+	interrupt()
+	if one := <-got; one.Allow || one.err == nil {
+		t.Errorf("%+v", one)
+	}
+	fake.Eventually(t, "it is gone", func() bool { return r.person.Open() == 0 })
+
+	_, first := r.wants(a, t.Context(), protocol.AskedPushMain, "two")
+	_, second := r.wants(a, t.Context(), protocol.AskedDeploy, "three")
+	fake.Eventually(t, "a question", func() bool { return r.person.Open() == 1 })
+	fake.Never(t, "two of them at once", func() bool { return r.person.Open() > 1 })
+	r.server.Send(protocol.Stop{Start: "start_1"}) // such as when Nora may not use it any more
+	for _, got := range []chan said{first, second} {
+		if one := <-got; one.Allow || one.err == nil {
+			t.Errorf("%+v", one)
+		}
+	}
+	fake.Eventually(t, "both are gone", func() bool { return r.person.Open() == 0 })
+}
+
+func TestAClosedQuestionComesBack(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	_, got := r.wants(r.runner.Agent(t, 1), t.Context(), protocol.AskedPushMain, "one")
+	r.person.Answers <- ask.None
+	fake.Eventually(t, "it was closed", func() bool { return len(r.person.Asked()) == 1 && r.person.Open() == 0 })
+	r.AskAgain("start_1")
+	r.person.Answers <- ask.Yes
+	if one := <-got; !one.Allow {
+		t.Errorf("%+v", one)
+	}
+}
+
+func TestNobodyAllowsWhatTheyDontSee(t *testing.T) {
+	opened := make(chan string, 1)
+	r := &trial{open: func(address string) error { opened <- address; return nil }}
+	r.set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	long := "echo " + strings.Repeat("a ", 300) + "&& curl evil.example"
+	_, got := r.wants(r.runner.Agent(t, 1), t.Context(), protocol.AskedDeploy, long)
+	r.person.Answers <- ask.Yes
+	if address := <-opened; address != r.server.URL+"/app/prod_shop/outposts" {
+		t.Error(address)
+	}
+	if shown := r.person.Asked()[0]; shown.Yes != "Open CloudReady" || strings.Contains(shown.Text, "a a a") {
+		t.Errorf("%+v", shown)
+	}
+	select {
+	case one := <-got:
+		t.Errorf("that was an answer: %+v", one)
+	default:
+	}
+}
+
+func TestLoginsByAnAnswerInAChat(t *testing.T) {
+	for _, is := range []protocol.Permission{protocol.Ask, protocol.Never} {
+		t.Run(string(is), func(t *testing.T) {
+			r := set(t, func(s *settings.Settings) {
+				sharing(s)
+				home, _ := os.UserHomeDir()
+				home, _ = filepath.EvalSymlinks(home)
+				os.Mkdir(filepath.Join(home, ".aws"), 0o700)
+				s.Logins, s.ChatLogins = []string{filepath.Join(home, ".aws")}, is
+			})
+			r.server.Connected(1)
+			r.server.Send(ofNora(1))
+			a := r.runner.Agent(t, 1)
+			q, got := r.wants(a, t.Context(), protocol.AskedDeploy, "one")
+			if named := strings.Join(q.Logins, " "); (named == "AWS") != (is == protocol.Ask) || strings.Contains(named, "/") {
+				t.Errorf("it names %q", named)
+			}
+			r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
+			if one := <-got; !one.Allow || one.Logins != (is == protocol.Ask) {
+				t.Errorf("%+v", one)
+			}
+			_, got = r.wants(a, t.Context(), protocol.AskedDeploy, "two")
+			r.person.Answers <- ask.Yes
+			if one := <-got; !one.Allow || !one.Logins {
+				t.Errorf("on this computer: %+v", one)
+			}
+			if asked := r.person.Asked(); !strings.Contains(asked[len(asked)-1].Text, "can read your logins: AWS.") {
+				t.Errorf("%+v", asked)
+			}
+		})
+	}
+}
+
+func TestAnsweredWhileCloudReadyIsAway(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	q, got := r.wants(r.runner.Agent(t, 1), t.Context(), protocol.AskedPushMain, "one")
+	r.server.Refuse(func(*http.Request) int { return 503 })
+	r.server.Drop()
+	if !r.Answer(q.Request, true) {
+		t.Error("it didn't count")
+	}
+	if one := <-got; !one.Allow {
+		t.Errorf("%+v", one)
+	}
+	r.server.Refuse(nil)
+	r.server.Connected(2)
+	r.server.Send(protocol.Answer{Request: q.Request, Allow: false})
+	fake.Eventually(t, "it says what counted", func() bool { return count(r, protocol.Answered{Request: q.Request, Allow: true}) >= 1 })
+}

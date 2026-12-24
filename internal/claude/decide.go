@@ -23,11 +23,24 @@ type verdict struct {
 	allow bool
 	input jsontext.Value // what runs in place of what it asked for
 	why   string         // for the agent, when it is a no
+	// logins says that a command which was asked about can get the logins for deploying.
+	logins bool
 }
 
 func no(format string, values ...any) verdict { return verdict{why: fmt.Sprintf(format, values...)} }
 
-const never = "The person doesn't allow this on their computer (%s). Don't look for another way. Say in the chat what you couldn't do."
+const (
+	never  = "The person doesn't allow this on their computer (%s). Don't look for another way. Say in the chat what you couldn't do."
+	never2 = "Who runs this computer doesn't allow this to agents of others (%s). Don't look for another way. Say in the chat what you couldn't do."
+)
+
+// notAllowed is the answer when a permission says Never.
+func (s *session) notAllowed(what string) verdict {
+	if s.job.By != "" {
+		return no(never2, what)
+	}
+	return no(never, what)
+}
 
 // decide says whether a tool may do that. All that isn't allowed in the settings of Claude Code comes here, and what isn't known is refused.
 func (s *session) decide(ctx context.Context, tool string, input jsontext.Value) verdict {
@@ -42,7 +55,7 @@ func (s *session) decide(ctx context.Context, tool string, input jsontext.Value)
 		if internet(s.job) {
 			return verdict{allow: true}
 		}
-		return no(never, "the internet")
+		return s.notAllowed("the internet")
 	case "Task", "Agent", "TaskStop", "TaskOutput", "ToolSearch":
 		return verdict{allow: true}
 	}
@@ -66,18 +79,22 @@ func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folde
 	case protocol.Allow:
 		return verdict{allow: true}
 	case protocol.Ask:
-		allowed, err := s.host.Ask(ctx, of, exact, folder)
+		who := "The person"
+		if s.job.AsksRunner(of) {
+			who = "Who runs this computer"
+		}
+		said, err := s.host.Ask(ctx, of, exact, folder)
 		switch {
 		case errors.Is(err, agents.ErrTooLong):
-			return no("The person has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.")
+			return no("%s has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.", who)
 		case err != nil:
-			return no("The person couldn't be asked.")
-		case !allowed:
-			return no("The person said no. Don't look for another way.")
+			return no("%s couldn't be asked.", who)
+		case !said.Allow:
+			return no("%s said no. Don't look for another way.", who)
 		}
-		return verdict{allow: true}
+		return verdict{allow: true, logins: said.Logins}
 	}
-	return no(never, name)
+	return s.notAllowed(name)
 }
 
 func label(of protocol.Asked) string {
@@ -138,16 +155,19 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	order := []protocol.Asked{protocol.AskedDeploy, protocol.AskedCommands, protocol.AskedCommit}
 	for _, of := range order {
 		if now, needed := is[of]; needed && now != protocol.Allow && now != protocol.Ask {
-			return no(never, label(of))
+			return s.notAllowed(label(of))
 		}
 	}
 	// One question for all of it, about what matters most: the person sees the whole command
+	logins := false
 	if i := slices.IndexFunc(order, func(of protocol.Asked) bool { return is[of] == protocol.Ask }); i >= 0 {
-		if v := s.permitted(ctx, order[i], command, s.project.now()); !v.allow {
+		v := s.permitted(ctx, order[i], command, s.project.now())
+		if !v.allow {
 			return v
 		}
+		logins = v.logins
 	}
-	if f.Deploy && s.box != nil && p.Deploy == protocol.Ask && len(s.job.Logins) > 0 {
+	if f.Deploy && s.box != nil && p.Deploy == protocol.Ask && logins && len(s.job.Logins) > 0 {
 		once, err := s.box.Once(command)
 		if err != nil {
 			s.host.Log("The login couldn't be opened for a command: %v", err)

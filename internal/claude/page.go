@@ -46,7 +46,8 @@ func (r *Runner) newPage(job agents.Job, host agents.Host, work string, at *proj
 		Dir: filepath.Join(work, "window"), Localhost: s.BrowserLocalhost, Internet: s.BrowserInternet, Log: host.Log, Screen: r.Screen, Helper: r.Self,
 		Closed: []string{r.Store.Folder, job.Folder},
 		Ask: func(ctx context.Context, website string) (bool, error) {
-			return host.Ask(ctx, protocol.AskedBrowserInternet, website, at.now())
+			said, err := host.Ask(ctx, protocol.AskedBrowserInternet, website, at.now())
+			return said.Allow, err
 		},
 	})}
 }

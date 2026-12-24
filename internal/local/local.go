@@ -20,19 +20,20 @@ const (
 	Look   = "look"
 	Reload = "reload"
 	Decide = "decide"
+	Answer = "answer"
 	Quit   = "quit"
 )
 
 type asks struct {
 	Do    string `json:"do"`
-	Start string `json:"start"`
+	About string `json:"about"` // the start for Decide, and the request for Answer
 	Yes   bool   `json:"yes"`
 }
 
 // Said is the answer.
 type Said struct {
 	State control.State `json:"state"`
-	// Done says that a chat still waited for the decision.
+	// Done says that it still waited for the decision.
 	Done bool `json:"done"`
 	// NoIcon says why there is no icon in the taskbar. It is empty when there is one.
 	NoIcon string `json:"noIcon"`
@@ -86,7 +87,9 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 	case Reload:
 		c.Reload()
 	case Decide:
-		said.Done = c.Decide(asked.Start, asked.Yes)
+		said.Done = c.Decide(asked.About, asked.Yes)
+	case Answer:
+		said.Done = c.Answer(asked.About, asked.Yes)
 	case Quit:
 		defer quit()
 	default:
@@ -99,8 +102,8 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 	json.MarshalWrite(line, said)
 }
 
-// Ask asks the one that runs. start and yes are only for Decide.
-func Ask(path, do, start string, yes bool) (Said, error) {
+// Ask asks the one that runs. about and yes are only for Decide and Answer.
+func Ask(path, do, about string, yes bool) (Said, error) {
 	var said Said
 	line, err := net.DialTimeout("unix", path, patience)
 	if err != nil {
@@ -108,7 +111,7 @@ func Ask(path, do, start string, yes bool) (Said, error) {
 	}
 	defer line.Close()
 	line.SetDeadline(time.Now().Add(patience))
-	if err := json.MarshalWrite(line, asks{do, start, yes}); err != nil {
+	if err := json.MarshalWrite(line, asks{do, about, yes}); err != nil {
 		return said, err
 	}
 	if half, ok := line.(*net.UnixConn); ok {

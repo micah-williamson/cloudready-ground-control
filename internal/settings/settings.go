@@ -74,6 +74,9 @@ type Choice struct {
 
 var all = []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never}
 
+// others are who is asked when an agent of someone else wants something.
+var others = []protocol.Permission{protocol.Permission(protocol.AskRunner), protocol.Permission(protocol.AskThem), protocol.Never}
+
 // Choices are the permissions in the order in which people see them. By default everything that a normal task needs is allowed, and what goes live
 // is asked about.
 var Choices = []Choice{
@@ -91,6 +94,12 @@ var Choices = []Choice{
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PushMain }},
 	{"deploy", "Deploy", "Deploy", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Deploy }},
+	{"others-push-main", "Agents of others: push to main, and merge", "Agents of others: push to main, and merge", others, protocol.Permission(protocol.AskRunner),
+		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersPushMain) }},
+	{"others-deploy", "Agents of others: deploy", "Agents of others: deploy", others, protocol.Permission(protocol.AskRunner),
+		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersDeploy) }},
+	{"chat-logins", "Open a login for deploying by an answer in a chat", "Open a login by an answer in a chat", []protocol.Permission{protocol.Ask, protocol.Never}, protocol.Ask,
+		func(s *Settings) *protocol.Permission { return &s.ChatLogins }},
 	// From here on they are part of the sandbox. When that is off, nothing enforces them.
 	{"internet", "Agent's internet, such as for packages and GitHub", "Agent’s internet", []protocol.Permission{protocol.Allow, protocol.Listed, protocol.Never},
 		protocol.Allow, func(s *Settings) *protocol.Permission { return &s.Permissions.Internet }},
@@ -114,6 +123,10 @@ func (c Choice) Word(value protocol.Permission) string {
 		return "Ask"
 	case protocol.Listed:
 		return "Only these websites"
+	case protocol.Permission(protocol.AskRunner):
+		return "You are asked"
+	case protocol.Permission(protocol.AskThem):
+		return "They are asked"
 	case OwnPorts:
 		return "Restricted ports"
 	case AllPorts:
@@ -154,8 +167,7 @@ func (s *Settings) SetSandbox(value string) error {
 
 // Defaults are the settings when nobody chose anything.
 func Defaults() Settings {
-	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, AgentLimit: usualAgents, Logins: []string{},
-		Products: []Product{}, OthersPushMain: protocol.AskRunner, OthersDeploy: protocol.AskRunner, ChatLogins: protocol.Ask,
+	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, AgentLimit: usualAgents, Logins: []string{}, Products: []Product{},
 		Websites: slices.Clone(filter.Start)}
 	for _, c := range Choices {
 		*c.of(&s) = c.Default
@@ -217,12 +229,6 @@ func (s Settings) check() error {
 	}
 	if s.AgentLimit < 1 || s.AgentLimit > protocol.MaxAgentLimit {
 		return fmt.Errorf("agentLimit has to be from 1 to %d", protocol.MaxAgentLimit)
-	}
-	if err := errors.Join(s.OthersPushMain.Check("othersPushMain"), s.OthersDeploy.Check("othersDeploy")); err != nil {
-		return err
-	}
-	if s.ChatLogins != protocol.Ask && s.ChatLogins != protocol.Never {
-		return errors.New("chatLogins has to be ask or never")
 	}
 	if err := s.checkProducts(); err != nil {
 		return err

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
@@ -174,7 +175,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	r.Terminal = typing("start\n")
 	r.must("approve")
 	fake.Eventually(t, "it runs", func() bool { return r.server.States("start_1") == "waiting starting running" })
-	has(t, r.must("approve"), "No chat waits")
+	has(t, r.must("approve"), "Nothing waits for you")
 
 	has(t, r.must("stop"), "stopped")
 	r.service.over.Wait()
@@ -200,6 +201,57 @@ func TestFromInstallToUninstall(t *testing.T) {
 	if _, err := os.Stat(r.Store.Folder); err == nil {
 		t.Error("a command made the folder again")
 	}
+}
+
+func TestApproveForAnAgentOfSomeoneElse(t *testing.T) {
+	r := set(t)
+	if noSandbox() {
+		t.Skip("no agent of someone else without the sandbox")
+	}
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(1)
+	if _, err := r.Store.Change(func(s *settings.Settings) error {
+		s.Sandbox, s.Products[0].Others, s.Products[0].Folder = protocol.SandboxOn, protocol.Yes, s.CommonFolder
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Product: fake.Product, By: fake.Nora, Key: fake.Key, Lasts: 600_000})
+	a := r.Runner.(*fake.Runner).Agent(t, 1)
+	long := "echo " + strings.Repeat("a ", 300) + "&& make deploy"
+	got := make(chan agents.Answer, 1)
+	go func() {
+		answer, _ := a.Host.Ask(t.Context(), protocol.AskedDeploy, long, r.Folder)
+		got <- answer
+	}()
+	fake.Eventually(t, "it asks", func() bool { return strings.Contains(r.must("status"), "asks you something. Run: outpost approve") })
+	if said := r.must("status"); strings.Contains(said, "chat_1") || !strings.Contains(said, "Nora Lindqvist's agent") {
+		t.Error(said)
+	}
+	if _, err := r.do("approve"); err == nil || len(got) > 0 {
+		t.Error("approved without a terminal")
+	}
+	r.Terminal = typing("\n")
+	if _, err := r.do("approve"); err == nil || len(got) > 0 {
+		t.Error("no answer counted")
+	}
+	shown := &bytes.Buffer{}
+	r.Terminal = ask.Terminal{Open: func() (io.ReadWriteCloser, error) {
+		return struct {
+			io.Reader
+			io.Writer
+			io.Closer
+		}{strings.NewReader("allow\n"), shown, io.NopCloser(nil)}, nil
+	}}
+	r.must("approve")
+	if !(<-got).Allow {
+		t.Error("it wasn't allowed")
+	}
+	has(t, strings.Join(strings.Fields(shown.String()), " "), "Nora Lindqvist’s agent", strings.Repeat("a ", 300)+"&& make deploy") // all of it, however long
+	has(t, r.must("approve"), "Nothing waits for you")
 }
 
 func TestWhatTheSandboxLacks(t *testing.T) {

@@ -42,6 +42,8 @@ type Config struct {
 	Repositories func(ctx context.Context, folder string) ([]string, error)
 	// Terminals gives what finds agents in terminals that are connected to this server. Without it, none are found, and none can be ended.
 	Terminals func(server string) Terminals
+	// Open shows an address in the browser of the person.
+	Open func(address string) error
 	// Show opens a setting for the person, because they pressed something in CloudReady. It has to come back soon.
 	Show func(protocol.Shown)
 }
@@ -50,6 +52,7 @@ type Config struct {
 type Control struct {
 	config Config
 	out    *link.Outbox
+	screen chan struct{} // has room for the one question about an agent of someone else that is on it
 	reload chan struct{}
 
 	mu       sync.Mutex
@@ -91,7 +94,7 @@ const goodbye = 3 * time.Second
 
 func New(config Config) (*Control, error) {
 	c := &Control{
-		config: config, out: link.NewOutbox(), reload: make(chan struct{}, 1), back: make(chan struct{}), changed: make(chan struct{}),
+		config: config, out: link.NewOutbox(), screen: make(chan struct{}, 1), reload: make(chan struct{}, 1), back: make(chan struct{}), changed: make(chan struct{}),
 		status: link.Status{State: link.Connecting},
 	}
 	c.life, c.over = context.WithCancel(context.Background())
@@ -307,8 +310,9 @@ type Agent struct {
 	Since   time.Time      `json:"since"`
 	// Working says that a running one does something, and doesn't only listen.
 	Working bool `json:"working"`
-	// Asks is how many requests wait for the person in the chat.
-	Asks int `json:"asks"`
+	// Asks is how many requests wait for the person in the chat, and Yours are those that wait for who runs this computer.
+	Asks  int     `json:"asks"`
+	Yours []Yours `json:"yours"`
 	// Needs is why it can't go on by itself, or empty. When there is more than one reason, it is the one where the person can do the most.
 	Needs protocol.Need `json:"needs"`
 	// Page says that OpenPage has something to show.
@@ -336,7 +340,7 @@ func (c *Control) Look() State {
 	for _, a := range c.live {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, By: a.by, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.project), State: a.state, Since: a.since,
-			Asks: len(a.asks), Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
+			Asks: len(a.asks) - len(a.yours()), Yours: a.yours(), Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
 			Earlier: a.state != protocol.Waiting && c.earlier(a), Takes: a.takes != nil,
 		})
 	}
@@ -353,6 +357,9 @@ func (c *Control) earlier(one *agent) bool {
 		return true
 	}
 	folder, _ := c.folderOf(one.product.ID)
+	if one.by != "" && (a.OthersPushMain != b.OthersPushMain || a.OthersDeploy != b.OthersDeploy) {
+		return true
+	}
 	return one.folder != folder || a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
 }
 
@@ -385,14 +392,20 @@ func (c *Control) Decide(start string, yes bool) bool {
 	return a != nil && a.decide(yes)
 }
 
-// AskAgain puts the question about a chat that waits on the desktop once more, such as after it was closed there.
+// AskAgain puts the questions about an agent on the desktop once more, such as after they were closed there.
 func (c *Control) AskAgain(start string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if a := c.find(start); a != nil && a.state == protocol.Waiting {
-		select {
-		case a.again <- struct{}{}:
-		default:
+	a := c.find(start)
+	if a == nil {
+		return
+	}
+	if a.state == protocol.Waiting {
+		signal(a.again)
+	}
+	for _, q := range a.asks {
+		if q.message.To == protocol.ToRunner {
+			signal(q.again)
 		}
 	}
 }
@@ -605,6 +618,7 @@ type agent struct {
 	until             time.Time     // when the key is over, by the clock on the wall
 	newKey            chan struct{} // closes when the key comes that was asked for
 	asks              []*request
+	answered          map[string]bool // what the runner said here, for an answer of CloudReady that comes too late
 	needs             []*need
 	places            chan struct{} // for what it asks at once
 	decided           chan bool
@@ -634,7 +648,9 @@ type refusal struct {
 // request is something that the person has to decide in the chat.
 type request struct {
 	message protocol.AskPerson
-	answer  chan bool
+	answer  chan agents.Answer
+	since   time.Time
+	again   chan struct{} // the question of the system should come up once more. Only for one to the runner
 }
 
 // need is why an agent can't go on by itself.
@@ -894,7 +910,7 @@ func (c *Control) approved(a *agent) error {
 	question := StartQuestion(a.by, a.product.Name, settings.Show(a.project), a.takes != nil)
 	asking, answered := context.WithCancel(a.ctx)
 	defer answered() // takes the question away when it was answered in another place
-	go c.question(asking, a, question)
+	go c.question(asking, a.again, question, func(yes bool) { c.Decide(a.start, yes) })
 	select {
 	case <-a.ctx.Done():
 		return a.ctx.Err()
@@ -937,29 +953,44 @@ func StartQuestion(by, product, folder string, takes bool) ask.Question {
 	return q
 }
 
-// question shows it until it is answered, here or in another place. When it is closed, the chat goes on waiting, and AskAgain brings it back.
-func (c *Control) question(ctx context.Context, a *agent, q ask.Question) {
+// question shows it until it is answered, here or in another place. When it is closed, the agent goes on waiting, and `again` brings it back.
+func (c *Control) question(ctx context.Context, again <-chan struct{}, q ask.Question, answered func(yes bool)) {
 	for ctx.Err() == nil {
-		drained(a.again)
-		shown, closeIt := context.WithCancel(ctx)
-		over := make(chan struct{})
-		go func() {
-			defer close(over)
-			answer, err := c.config.Desktop.Ask(shown, q)
-			if err != nil && shown.Err() == nil {
-				c.log("The question can't be shown on the desktop: %v. Run \"outpost approve\" to answer it", err)
-			}
-			if err == nil && answer != ask.None {
-				c.Decide(a.start, answer == ask.Yes)
-			}
-		}()
+		if c.once(ctx, again, q, answered) {
+			continue
+		}
 		select {
 		case <-ctx.Done():
-		case <-a.again: // also while it is there: it can be behind something
+		case <-again:
 		}
-		closeIt()
-		<-over
 	}
+}
+
+// once shows a question until it is answered or closed, or until ctx ends. It says whether it should come up again, also while it was there: it can be
+// behind something.
+func (c *Control) once(ctx context.Context, again <-chan struct{}, q ask.Question, answered func(yes bool)) (more bool) {
+	drained(again)
+	shown, closeIt := context.WithCancel(ctx)
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		answer, err := c.config.Desktop.Ask(shown, q)
+		if err != nil && shown.Err() == nil {
+			c.log("The question can't be shown on the desktop: %v. Run \"outpost approve\" to answer it", err)
+		}
+		if err == nil && answer != ask.None {
+			answered(answer == ask.Yes)
+		}
+	}()
+	select {
+	case <-ctx.Done():
+	case <-again:
+		more = true
+	case <-over:
+	}
+	closeIt()
+	<-over
+	return more
 }
 
 func there(folder string) error {
@@ -1048,17 +1079,30 @@ func (c *Control) answer(m protocol.Answer) {
 			if q.message.Request != m.Request {
 				continue
 			}
-			a.asks = slices.Delete(a.asks, i, i+1)
-			said := "no"
-			if m.Allow {
-				said = "yes, once"
-			}
-			c.log("The answer for %s to %s (%s): %s", a.who(), m.Request, q.message.Permission, said)
-			q.answer <- m.Allow
-			c.tell()
+			// An answer of CloudReady only opens a login when that is allowed. What the agent started with counts, unless it is stricter now
+			logins := a.settings.ChatLogins != protocol.Never && c.settings.ChatLogins != protocol.Never
+			c.answers(a, i, agents.Answer{Allow: m.Allow, Logins: m.Allow && logins}, "")
+			return
+		}
+		if counts, here := a.answered[m.Request]; here && c.speaks >= protocol.Sharing {
+			c.log("The answer to %s came too late: it was answered on this computer", m.Request)
+			c.out.Put(protocol.Answered{Request: m.Request, Allow: counts})
 			return
 		}
 	}
+}
+
+// answers passes on what somebody said. It counts once.
+func (c *Control) answers(a *agent, i int, answer agents.Answer, where string) {
+	q := a.asks[i]
+	a.asks = slices.Delete(a.asks, i, i+1)
+	said := "no"
+	if answer.Allow {
+		said = "yes, once"
+	}
+	c.log("The answer for %s to %s (%s)%s: %s", a.who(), q.message.Request, q.message.Permission, where, said)
+	q.answer <- answer
+	c.tell()
 }
 
 // choose is what the person chose. It only counts for a Safeguard that waits for it, so only once.
@@ -1189,50 +1233,57 @@ func (h host) Refused(website string) {
 	h.c.tell()
 }
 
-func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error) {
+func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (agents.Answer, error) {
+	var none agents.Answer
 	if len([]rune(exact)) > protocol.MaxExact {
-		return false, agents.ErrTooLong
+		return none, agents.ErrTooLong
 	}
 	q := &request{
 		message: protocol.AskPerson{
 			Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Permission: permission, Exact: exact, Folder: settings.Show(folder),
 			To: protocol.ToPerson, Logins: []string{},
 		},
-		answer: make(chan bool, 1),
+		answer: make(chan agents.Answer, 1), since: time.Now(), again: make(chan struct{}, 1),
 	}
 	if agents.AsksRunner(h.a.by, h.a.settings, permission) {
 		q.message.To = protocol.ToRunner
 	}
-	if permission == protocol.AskedDeploy {
+	if permission == protocol.AskedDeploy && h.a.settings.ChatLogins != protocol.Never { // otherwise an answer from there opens none
 		q.message.Logins = settings.Kinds(h.a.logins)
 	}
 	if _, err := protocol.Write(q.message, protocol.Version); err != nil {
-		return false, err
+		return none, err
 	}
 	// What is too much for CloudReady would hold up all else that this computer has to say
 	select {
 	case h.a.places <- struct{}{}:
 		defer func() { <-h.a.places }()
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return none, ctx.Err()
 	case <-h.a.ctx.Done():
-		return false, h.a.ctx.Err()
+		return none, h.a.ctx.Err()
 	}
 	h.c.mu.Lock()
 	if h.a.ctx.Err() != nil {
 		h.c.mu.Unlock()
-		return false, h.a.ctx.Err()
+		return none, h.a.ctx.Err()
 	}
 	h.a.asks = append(h.a.asks, q)
 	h.c.out.Put(q.message)
 	h.c.log("Asked for %s, as %s (%s): %s", h.a.who(), q.message.Request, permission, exact)
 	h.c.tell()
 	h.c.mu.Unlock()
+	if q.message.To == protocol.ToRunner {
+		asking, over := context.WithCancel(ctx)
+		defer over() // takes the question away, wherever it was answered
+		defer context.AfterFunc(h.a.ctx, over)()
+		go h.c.askRunner(asking, h.a, q)
+	}
 
 	var err error
 	select {
-	case allow := <-q.answer:
-		return allow, nil
+	case said := <-q.answer:
+		return said, nil
 	case <-ctx.Done():
 		err = ctx.Err()
 	case <-h.a.ctx.Done():
@@ -1245,7 +1296,7 @@ func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder 
 		h.c.out.Put(protocol.Withdraw{Request: q.message.Request})
 		h.c.tell()
 	}
-	return false, err
+	return none, err
 }
 
 func (h host) Choose(ctx context.Context) (protocol.Choice, error) {

@@ -119,6 +119,9 @@ Permissions
     Allow
     * Ask
     Never
+  Open a login by an answer in a chat: Ask
+    * Ask
+    Never
   ---
   (Sandbox)
   Sandbox: On
@@ -372,13 +375,29 @@ func TestAgentsOfOthersOnlySayHowTheyAre(t *testing.T) {
 		"Nora Lindqvist’s agent (starting)":            agent(protocol.Starting, nil),
 		"Nora Lindqvist’s agent (working)":             agent(protocol.Running, func(a *control.Agent) { a.Working = true }),
 		"Nora Lindqvist’s agent (waits for an answer)": agent(protocol.Running, func(a *control.Agent) { a.Asks = 1 }),
+		"Nora Lindqvist’s agent (asks you)":            agent(protocol.Running, func(a *control.Agent) { a.Yours, a.Asks = []control.Yours{{}}, 1 }),
 		"Nora Lindqvist’s agent (at the usage limit)":  agent(protocol.Running, func(a *control.Agent) { a.Needs = protocol.UsageLimit }),
 	} {
-		if got := find(t, Of(state(a)), want); got.Press != (Press{}) || !got.Gray {
+		if got := find(t, Of(state(a)), want); got.Press != map[bool]Press{true: {Do: AskAgain, Start: "start_1"}}[len(a.Yours) > 0] || got.Gray != (len(a.Yours) == 0) {
 			t.Errorf("%s does %+v", want, got.Press)
 		}
 	}
 	if got := find(t, Of(state(agent(protocol.Waiting, nil))), "Nora Lindqvist’s agent (waits for you)"); got.Gray || got.Press != (Press{Do: AskAgain, Start: "start_1"}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestChoicesAboutAgentsOfOthers(t *testing.T) {
+	s := state()
+	if strings.Contains(text(Of(s)), "Agents of others") {
+		t.Error("it is there without any")
+	}
+	s.Settings.Products = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}
+	got := find(t, Of(s), "Agents of others: deploy: You are asked")
+	if len(got.Items) != 3 || got.Items[0].Text != "You are asked" || !got.Items[0].Chosen || got.Items[1].Text != "They are asked" || got.Items[2].Text != "Never" {
+		t.Errorf("%+v", got.Items)
+	}
+	if err := Change(&s.Settings, got.Items[1].Press); err != nil || s.Settings.OthersDeploy != protocol.AskThem || s.Settings.OthersPushMain != protocol.AskRunner {
+		t.Errorf("%v: %+v", err, s.Settings)
 	}
 }

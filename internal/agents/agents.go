@@ -64,7 +64,7 @@ type Host interface {
 	// Ask has the person decide in the chat, or who runs this computer when that is what Job.AsksRunner says, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
 	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
 	// never what the agent says about it. ErrTooLong means that nobody was asked.
-	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error)
+	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (Answer, error)
 	// Choose has the person say in the chat what happens with a message that the safeguards of Claude flagged, and waits, however long that takes. When ctx
 	// ends, it takes the question back. An error is never a choice. ErrCantAsk means that nobody was asked.
 	Choose(ctx context.Context) (protocol.Choice, error)
@@ -94,6 +94,13 @@ type Host interface {
 	Project(folder string) error
 	// Log writes a line in the log on this computer.
 	Log(format string, values ...any)
+}
+
+// Answer is what somebody said to one question. The zero value is a no.
+type Answer struct {
+	Allow bool
+	// Logins says that the command can get the logins for deploying. Someone can want that only for an answer at this computer.
+	Logins bool
 }
 
 // ErrTooLong says that a command has more characters than anybody is shown. It is never cut: the agent can put it in a file instead.

@@ -80,7 +80,7 @@ func commands() []command {
 		{"permissions", "Show what agents may do, or change it, such as: permissions --deploy ask", App.permissions},
 		{"websites", "Show the websites for \"Only these websites\", or change them, such as: websites --add example.com", App.websites},
 		{"logins", "Show the logins that agents may read for deploying, or change them, such as: logins --add ~/.aws", App.logins},
-		{"approve", "Answer for the new chats that wait for you", App.approve},
+		{"approve", "Answer what waits for you: new chats, and what agents of others want to push or deploy", App.approve},
 		{"status", "Show the connection, the agents and the settings", App.status},
 		{"start", "Start Outpost in the background", App.start},
 		{"stop", "Stop Outpost and its agents. It stays connected to your account", App.stop},
@@ -633,6 +633,16 @@ func (a App) approve(ctx context.Context, arguments []string) error {
 	}
 	waiting := 0
 	for _, one := range said.State.Agents {
+		for _, y := range one.Yours {
+			waiting++
+			question, whole := y.Question()
+			if !whole { // a terminal shows all of it, however long
+				question.Text += "\n" + ask.Visible(y.Exact)
+			}
+			if err := a.answer(ctx, question, local.Answer, y.Request); err != nil {
+				return err
+			}
+		}
 		if one.State != protocol.Waiting {
 			continue
 		}
@@ -641,26 +651,34 @@ func (a App) approve(ctx context.Context, arguments []string) error {
 		if one.Name != "" {
 			question.Text += fmt.Sprintf("\nThe chat is called %q.", one.Name)
 		}
-		answer, err := a.Terminal.Ask(ctx, question)
-		if errors.Is(err, ask.ErrNobody) {
-			return errors.New("only a person can answer this. Run it yourself in a terminal")
-		}
-		if err != nil {
+		if err := a.answer(ctx, question, local.Decide, one.Start); err != nil {
 			return err
-		}
-		if answer == ask.None {
-			return errors.New("not answered. The chat still waits")
-		}
-		done, err := local.Ask(a.Store.Socket(), local.Decide, one.Start, answer == ask.Yes)
-		if err != nil {
-			return err
-		}
-		if !done.Done {
-			fmt.Fprintln(a.Out, "That chat doesn't wait any more.")
 		}
 	}
 	if waiting == 0 {
-		fmt.Fprintln(a.Out, "No chat waits for you.")
+		fmt.Fprintln(a.Out, "Nothing waits for you.")
+	}
+	return nil
+}
+
+// answer puts one question in the terminal, and tells Outpost what was said.
+func (a App) answer(ctx context.Context, question ask.Question, do, about string) error {
+	answer, err := a.Terminal.Ask(ctx, question)
+	if errors.Is(err, ask.ErrNobody) {
+		return errors.New("only a person can answer this. Run it yourself in a terminal")
+	}
+	if err != nil {
+		return err
+	}
+	if answer == ask.None {
+		return errors.New("not answered. The agent still waits")
+	}
+	done, err := local.Ask(a.Store.Socket(), do, about, answer == ask.Yes)
+	if err != nil {
+		return err
+	}
+	if !done.Done {
+		fmt.Fprintln(a.Out, "That doesn't wait any more.")
 	}
 	return nil
 }
@@ -712,6 +730,8 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			state := string(one.State)
 			if one.State == protocol.Waiting {
 				state = "waits for you. Run: outpost approve"
+			} else if len(one.Yours) > 0 {
+				state = "asks you something. Run: outpost approve"
 			} else if one.By != "" && (one.Asks > 0 || one.Needs != "" && one.Needs != protocol.UsageLimit) {
 				state = "waits for an answer"
 			} else if one.Asks > 0 || one.Needs == protocol.Safeguard {
@@ -831,7 +851,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	defer unlock()
 	c, err := control.New(control.Config{
 		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox(), Store: a.Store, Journal: a.journal(), Runner: a.Runner,
-		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories, Terminals: a.Terminals,
+		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories, Terminals: a.Terminals, Open: a.Open,
 	})
 	if err != nil {
 		return err
