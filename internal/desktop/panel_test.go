@@ -158,6 +158,23 @@ func TestTheIconIsPressedDuringAQuestion(t *testing.T) {
 	})
 }
 
+// Only what the person chose counts for the yes.
+func TestAListToChooseFrom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, f := withFrame()
+		list := &ask.Items{Text: "From ~/dev to ~/products/shop.", Yes: "Move", Note: "You can undo it.", List: []ask.Item{{Name: "shop", Chosen: true}, {Name: "shop-api", Chosen: true}, {Name: "notes"}}}
+		all := p.asks(t.Context(), ask.Question{Title: "Move the projects of Shop?", Text: "From ~/dev to ~/products/shop: shop, shop-api.", Yes: "Move 2 projects", No: "Start empty", Items: list})
+		q := f.question()
+		if len(q.Items) != 3 || q.Texts[0] != list.Text || !q.Items[1].Chosen || q.Items[2].Chosen || q.Answers[1].Label != "Move" || !q.Answers[1].Counts {
+			t.Fatalf("%+v", q)
+		}
+		p.act(window.Action{Do: window.Answer, ID: q.ID, Value: view.Yes, Items: []string{q.Items[0].ID, q.Items[2].ID}})
+		if got := <-all; got.answer != ask.Yes || !list.List[0].Chosen || list.List[1].Chosen || !list.List[2].Chosen {
+			t.Errorf("%+v, %+v", got, list.List)
+		}
+	})
+}
+
 // Products that share a folder are only asked about when the person opened the window.
 func TestSplitOnlyComesWithAPress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

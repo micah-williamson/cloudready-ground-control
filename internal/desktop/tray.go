@@ -55,10 +55,10 @@ func (t *tray) window(over <-chan struct{}) {
 	p := &panel{hands: t.hands, lost: make(chan struct{})}
 	p.hands.Where = "in the window"
 	w := window.New(window.Config{
-		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
+		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
 		Lost: func(error) {
 			t.desktop.panel.Store(nil)
-			onPressed(nil)
+			systray.SetOnPressed(nil)
 			close(p.lost)
 			t.again()
 		},
@@ -68,11 +68,11 @@ func (t *tray) window(over <-chan struct{}) {
 	p.show(view.Of(t.c.Look()))
 	if w.Try() == nil {
 		t.desktop.panel.Store(p)
-		onPressed(p.pressed)
+		systray.SetOnPressed(p.pressed)
 		select {
 		case <-p.lost: // just now
 			t.desktop.panel.Store(nil)
-			onPressed(nil)
+			systray.SetOnPressed(nil)
 		default:
 		}
 		t.again()

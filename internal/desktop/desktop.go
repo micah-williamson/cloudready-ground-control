@@ -23,6 +23,8 @@ const (
 type Desktop struct {
 	// Program is the full path of Outpost, and Version its version. The window needs both.
 	Program, Version string
+	// Folder is one that only the window has, in that of Outpost.
+	Folder string
 
 	panel atomic.Pointer[panel] // while the window works
 }

@@ -25,9 +25,6 @@ func missing() string { return "" }
 
 func ready(<-chan struct{}) bool { return true }
 
-// onPressed says what a click on the icon does, once there is a window here.
-func onPressed(func(x, y int)) {}
-
 // light says that the taskbar is light.
 func light() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)

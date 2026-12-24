@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/oknormal/cloudready-outpost/internal/app"
 	"github.com/oknormal/cloudready-outpost/internal/background"
@@ -49,7 +50,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	person := &desktop.Desktop{Program: program, Version: version}
+	person := &desktop.Desktop{Program: program, Version: version, Folder: filepath.Join(store.Folder, "window")}
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
 		Desktop: person, Icon: person, Open: person.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,

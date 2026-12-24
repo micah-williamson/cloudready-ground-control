@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,7 @@ type panel struct {
 
 type asked struct {
 	question window.Question
+	items    *ask.Items
 	answer   chan ask.Answer
 }
 
@@ -95,7 +98,7 @@ func (p *panel) pressed(x, y int) {
 func (p *panel) ask(ctx context.Context, q ask.Question) (answer ask.Answer, shown bool) {
 	p.mu.Lock()
 	p.count++
-	one := &asked{asks(fmt.Sprint("question ", p.count), q), make(chan ask.Answer, 1)}
+	one := &asked{asks(fmt.Sprint("question ", p.count), q), q.Items, make(chan ask.Answer, 1)}
 	p.asked = append(p.asked, one)
 	opens := !p.open
 	if opens {
@@ -134,7 +137,15 @@ func asks(id string, q ask.Question) window.Question {
 			w.Answers = append(w.Answers, window.Choice{Value: theOther, Label: q.Other})
 		}
 	}
-	w.Answers = append(w.Answers, window.Choice{Value: view.Yes, Label: q.Yes, Main: true})
+	yes := window.Choice{Value: view.Yes, Label: q.Yes, Main: true}
+	if q.Items != nil {
+		w.Texts = []string{q.Items.Text}
+		w.Note, yes.Label, yes.Counts = q.Items.Note, q.Items.Yes, true
+		for i, one := range q.Items.List {
+			w.Items = append(w.Items, window.Item{ID: strconv.Itoa(i), Name: one.Name, About: one.About, Chosen: one.Chosen})
+		}
+	}
+	w.Answers = append(w.Answers, yes)
 	return w
 }
 
@@ -188,6 +199,11 @@ func (p *panel) act(a window.Action) {
 	p.mu.Unlock()
 	switch {
 	case one != nil:
+		if one.items != nil && a.Value == view.Yes { // before the answer, so nobody reads them meanwhile
+			for i := range one.items.List {
+				one.items.List[i].Chosen = slices.Contains(a.Items, strconv.Itoa(i))
+			}
+		}
 		one.answer <- map[string]ask.Answer{view.Yes: ask.Yes, view.No: ask.No, theOther: ask.Other, "": ask.Other}[a.Value]
 		p.take(one)
 		return

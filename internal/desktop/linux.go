@@ -18,7 +18,6 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
-	"github.com/oknormal/cloudready-outpost/internal/systray"
 )
 
 var errNoBus = errors.New("nobody is logged in to a desktop (there is no session bus)")
@@ -86,9 +85,6 @@ func missing() string {
 	}
 	return ""
 }
-
-// onPressed says what a click on the icon does. With nil it opens the menu.
-func onPressed(f func(x, y int)) { systray.SetOnPressed(f) }
 
 func light() bool { return false } // Linux doesn't say what colour the panel has. Most are dark
 
