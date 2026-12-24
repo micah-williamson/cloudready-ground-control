@@ -46,9 +46,9 @@ func TestPageKnowsAll(t *testing.T) {
 	for _, one := range regexp.MustCompile(`\bact\('([a-z-]+)'`).FindAllStringSubmatch(source, -1) {
 		did = append(did, one[1])
 	}
-	did = append(did, string(window.TryAgain), string(window.LogIn)) // come with their button
+	did = append(did, string(window.TryAgain), string(window.LogIn), string(window.FinishMove)) // come with their button
 	all := []window.Do{window.OpenSite, window.OpenChat, window.OpenPage, window.Stop, window.StopAll, window.Migrate, window.TryAgain, window.LogIn, window.LogOut,
-		window.Quit, window.Answer, window.ChooseFolder, window.Set, window.Limit, window.Rename, window.AddSite, window.AskProducts}
+		window.Quit, window.Answer, window.ChooseFolder, window.Set, window.Limit, window.Rename, window.AddSite, window.AskProducts, window.UndoMove, window.FinishMove}
 	for _, do := range all {
 		if !slices.Contains(did, string(do)) {
 			t.Errorf("the page never asks for %q", do)

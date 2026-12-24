@@ -24,6 +24,8 @@ const (
 	Quit         Do = "quit"          //
 	Answer       Do = "answer"        // ID is the question, Value the answer, and Items what was chosen in it
 	ChooseFolder Do = "choose-folder" // opens the question of the system for a folder. ID is the product, or the question with a Pick
+	UndoMove     Do = "undo-move"     // ID is one of the moves
+	FinishMove   Do = "finish-move"   // for projects that are only partly moved
 	Set          Do = "set"           // ID is the setting, and Value what it is from now on
 	Limit        Do = "limit"         // Value is the number
 	Rename       Do = "rename"        // opens where the site has the name
@@ -42,7 +44,7 @@ type Action struct {
 // has says which fields an action has, as "id", "value" and "items". Only Items can be left out.
 var has = map[Do]string{
 	OpenSite: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
-	Answer: "id value items", ChooseFolder: "id", Set: "id value", Limit: "value", Rename: "", AskProducts: "", AddSite: "id",
+	Answer: "id value items", ChooseFolder: "id", UndoMove: "id", FinishMove: "", Set: "id value", Limit: "value", Rename: "", AskProducts: "", AddSite: "id",
 }
 
 func (a Action) check() error {
@@ -88,7 +90,7 @@ func (s State) Allows(a Action) error {
 		ok = !s.Settings.Off
 	case Migrate:
 		ok = slices.ContainsFunc(s.Terminals, func(t Terminal) bool { return t.ID == a.ID })
-	case TryAgain, LogIn:
+	case TryAgain, LogIn, FinishMove:
 		ok = s.Trouble != nil && s.Trouble.Button != nil && s.Trouble.Button.Do == a.Do
 	case Answer:
 		q := s.question(a.ID)
@@ -96,6 +98,8 @@ func (s State) Allows(a Action) error {
 	case ChooseFolder:
 		q := s.Question
 		ok = q != nil && (q.ID == a.ID && q.Pick != nil || in(q.Folders, a.ID)) || in(s.Settings.Folders, a.ID) && !s.Settings.Locked
+	case UndoMove:
+		ok = slices.ContainsFunc(s.Settings.Moves, func(m Moved) bool { return m.ID == a.ID }) && !s.Settings.Locked
 	case Set:
 		for _, g := range s.Settings.Groups {
 			for _, one := range g.Settings {

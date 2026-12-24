@@ -9,6 +9,7 @@
 package view
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -64,7 +65,7 @@ type Status struct {
 // Trouble is why no agent can start.
 type Trouble struct {
 	Title, Text string
-	// Do is what helps, with Label for its button: TryAgain or LogIn, or nothing.
+	// Do is what helps, with Label for its button: TryAgain, LogIn or FinishMove, or nothing.
 	Do    Do
 	Label string
 }
@@ -200,12 +201,22 @@ func status(s control.State, needs int) (Status, *Trouble) {
 		return Status{"Not connected", Held}, &Trouble{Title: "There is a newer version of Outpost", Text: "CloudReady doesn’t work with this one any more. No agent can start until Outpost is updated."}
 	case s.Link.State == link.Connecting:
 		return Status{"Connecting", Quiet}, nil
-	case needs == 1:
-		return Status{"1 needs you", Bad}, nil
-	case needs > 1:
-		return Status{fmt.Sprintf("%d need you", needs), Bad}, nil
+	case s.Moving: // also while it tries again what was only done in part
+		return Status{"Moving projects", Quiet}, nil
+	case s.HalfMoved != "":
+		return needYou(needs + 1), &Trouble{Title: "Projects are only partly moved", Do: FinishMove, Label: "Try again",
+			Text: "No agent starts in their folders until that is settled. " + control.Sentence(errors.New(s.HalfMoved))}
+	case needs > 0:
+		return needYou(needs), nil
 	}
 	return Status{"Connected", Good}, nil
+}
+
+func needYou(n int) Status {
+	if n == 1 {
+		return Status{"1 needs you", Bad}
+	}
+	return Status{fmt.Sprintf("%d need you", n), Bad}
 }
 
 // agent gives one as people see it, and says whether it waits for the person at this computer.

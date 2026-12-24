@@ -268,6 +268,11 @@ func (a App) folders(ctx context.Context, arguments []string) error {
 		for _, p := range now.Products {
 			lines = append(lines, p.Name+": "+a.about(now, p))
 		}
+		there, others, err := a.movesThere()
+		if err != nil {
+			return err
+		}
+		lines = append(lines, others...)
 		chosen, err := a.Terminal.Choose(ctx, title+"Whose folder do you want to choose?", append(lines, "Later"))
 		if errors.Is(err, ask.ErrNobody) { // such as when an agent runs it
 			fmt.Fprintf(a.Out, "%s%s\n\nTo choose another folder, run this yourself in a terminal: outpost folders\n", title, strings.Join(lines, "\n"))
@@ -276,12 +281,28 @@ func (a App) folders(ctx context.Context, arguments []string) error {
 		if err != nil || chosen < 0 || chosen == len(lines) {
 			return err
 		}
+		if chosen >= len(now.Products) {
+			if err := a.moveBack(ctx, there[chosen-len(now.Products)]); err != nil {
+				return err
+			}
+			continue
+		}
 		p := now.Products[chosen]
 		place, undo, err := a.asksFolder(ctx, now, p.ID, p.Name, p.Others == protocol.Yes)
 		if err != nil {
 			return err
 		}
-		if place.Path == "" || place.Path == p.Folder {
+		if place.Path == "" {
+			continue
+		}
+		given, closed, err := a.comesAlong(ctx, p, place)
+		if closed || err != nil {
+			undo()
+		}
+		if err != nil {
+			return err
+		}
+		if given || closed || place.Path == p.Folder {
 			continue
 		}
 		if err := a.give(&p, place, "Agents of "+p.Name); err != nil {

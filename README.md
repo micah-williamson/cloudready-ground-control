@@ -52,12 +52,24 @@ CloudReady can only send a small, fixed set of messages. None of them can contai
 Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, on its Outposts page in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
 - **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
-- **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It never moves, copies or deletes your files.
+- **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
 - **To change it**, choose "Folders" in the menu, or run `outpost folders`. Your agents that run keep what they started with, and those of others stop.
 - **After an update from Outpost 0.3**, your products go on in the one folder that they share, for your own agents only. Their agents can open each other's projects until you give each product its own. When a product worked in one project there, and all worktrees of that are in it, Outpost suggests that project.
+- **Projects can move along** when you give one of these products a new folder. See [Moving projects](#moving-projects).
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
 - **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Outpost or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
+
+### Moving projects
+
+When products share a folder and you give one of them another, Outpost lists the projects that could move there. Those that seem to belong to the product are chosen: its agents worked there and no others did, or they have its name. You can change that, or start with an empty folder. Nothing moves before you say so in Outpost on this computer. CloudReady can't ask for it, and neither can an agent in the sandbox.
+
+- **A repository moves with all of its worktrees** in the shared folder, and `git worktree repair` makes them find each other again. It needs Git 2.31 or later. A worktree elsewhere stays where it is. Changes that aren't committed stay as they are.
+- **Moving is renaming**, so it only works on the same disk. Nothing is copied, deleted or replaced.
+- **Outpost first looks for what is in the way:** an agent, a file that is there already, a link or a Git setting that would lead nowhere, a locked worktree that isn't there, or a program of yours that has a file open or works there. Then it moves nothing and says why. On Windows, open files are only noticed while moving, and everything moves back.
+- **All of it moves, or nothing.** Each step is written down first. After a crash or a power cut, Outpost finishes the move or takes it back before any agent starts.
+- **To undo it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. It works as long as nothing else is in the old places.
+- **What has the old paths needs the new ones**, such as terminals, editors, scripts and Python environments. Claude Code keeps its sessions by path, so an agent whose project moved doesn't continue its old session, but starts with what its chat has.
 
 ## Who can use it
 
@@ -182,7 +194,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | --- | --- |
 | `outpost install` | Connect this computer to CloudReady |
 | `outpost connect` | Answer whether this computer is connected to a product, who can use it, and where its folder is |
-| `outpost folders` | Show the folder of each product, and choose others |
+| `outpost folders` | Show the folder of each product, choose others, and move projects there or back |
 | `outpost folder` | Change the folder of one product with a command |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions |
@@ -204,7 +216,7 @@ Run `outpost help` for all commands and options.
 | macOS | `~/Library/Application Support/cloudready-outpost` |
 | Windows | `%LocalAppData%\cloudready-outpost` |
 
-The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Only your user account can read the credential. On Windows it is also encrypted.
+The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
 
 ## Building from source
 

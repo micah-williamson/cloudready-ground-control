@@ -134,6 +134,7 @@ func TestWhatIsPressed(t *testing.T) {
 	})
 	cant(Action{Do: Stop, ID: "start_2"})
 	cant(Action{Do: ChooseFolder, ID: "prod_other"})
+	cant(Action{Do: UndoMove, ID: "moved_1"})
 	must(Action{Do: AskProducts})
 	cant(Action{Do: AddSite, ID: "evil.example"}) // it wasn't refused to anyone
 	cant(Action{Do: Migrate, ID: strings.Repeat("a", 64)})

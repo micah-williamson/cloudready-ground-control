@@ -20,6 +20,8 @@ type Settings struct {
 	Folders []Folder
 	// Keep says that the person wants to leave them as they are for now.
 	Keep bool
+	// Moves are projects that moved into the folder of their product, and that UndoMove brings back. None while something moves.
+	Moves []control.Moved
 	// Refused are websites that agents couldn't open, and that the person can add to the list.
 	Refused []string
 	Account string
@@ -67,6 +69,9 @@ func settingsOf(s control.State) Settings {
 	v := Settings{
 		Limit: s.Settings.AgentLimit, Limits: s.Settings.AgentLimits(), MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
 		Keep: s.Settings.KeepFolders, Locked: s.Broken != "" || s.Ending,
+	}
+	if !s.Moving {
+		v.Moves = s.Moves
 	}
 	for _, p := range s.Settings.Products {
 		one := Folder{ID: p.ID, Name: p.Name}

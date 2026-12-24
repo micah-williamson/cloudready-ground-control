@@ -258,6 +258,12 @@ func folders(s view.Settings) []Item {
 		}
 		in.add(Item{Key: "product " + f.ID, Text: name + ": " + path, Press: view.Action{Do: view.ChooseFolder, ID: f.ID}})
 	}
+	if len(s.Moves) > 0 {
+		in.line("moves")
+		for _, m := range s.Moves {
+			in.add(Item{Key: "undo " + m.ID, Text: "Move the projects of " + short(m.Name) + " back to " + shortFolder(m.From), Press: view.Action{Do: view.UndoMove, ID: m.ID}})
+		}
+	}
 	return in
 }
 

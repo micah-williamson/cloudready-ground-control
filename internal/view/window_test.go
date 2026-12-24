@@ -65,8 +65,9 @@ func TestWindow(t *testing.T) {
 		t.Error("the chat of someone else can be opened")
 	}
 	for name, change := range map[string]func(*control.State){
-		"try-again": func(s *control.State) { s.Link.State = link.Pausing },
-		"log-in":    func(s *control.State) { s.Link.State = link.LoggedOut },
+		"try-again":   func(s *control.State) { s.Link.State = link.Pausing },
+		"log-in":      func(s *control.State) { s.Link.State = link.LoggedOut },
+		"finish-move": func(s *control.State) { s.HalfMoved = "it was stopped in the middle" },
 	} {
 		s := inTheWindow()
 		change(&s)
@@ -89,6 +90,18 @@ func TestWaitingInTheWindow(t *testing.T) {
 	w := v.Window()
 	if len(w.Asks) != 1 || len(w.Asks[0].Answers) != 3 || w.Asks[0].Texts[0] != "a" || v.Pressed(window.Action{Do: window.Answer, ID: "start_a", Value: openChat}) != (Action{Do: OpenChat, ID: "start_a"}) {
 		t.Errorf("%+v", w.Asks)
+	}
+}
+
+func TestMovesInTheWindow(t *testing.T) {
+	s := inTheWindow()
+	s.Moves = []control.Moved{{ID: "moved_1", Name: "Shop", From: "~/dev", To: "~/products/shop", Projects: []string{"shop"}}}
+	v := Of(s)
+	if got := v.Window().Settings.Moves; len(got) != 1 || got[0] != (window.Moved{ID: "moved_1", Name: "Shop", About: "1 project, from ~/dev to ~/products/shop"}) {
+		t.Errorf("%+v", got)
+	}
+	if a := (window.Action{Do: window.UndoMove, ID: "moved_1"}); v.Window().Allows(a) != nil || v.Pressed(a) != (Action{Do: UndoMove, ID: "moved_1"}) {
+		t.Error("it can't be undone")
 	}
 }
 
