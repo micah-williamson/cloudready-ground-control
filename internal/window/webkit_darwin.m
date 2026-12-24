@@ -139,6 +139,8 @@ bool windowOnMain(void) {
 }
 
 void windowMake(const char *html) {
+  // A program that isn't in a bundle can have an icon, but no window that gets the keyboard, before it says what it is: one without a place in the Dock
+  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   window = [[OutpostWindow alloc] initWithPage:[NSString stringWithUTF8String:html]];
 }
 
@@ -207,5 +209,9 @@ void windowEnd(void) {
   window->panel.delegate = nil;
   window->panel.contentView = nil;
   [window->panel close];
+  OutpostWindow *last = window;
   window = nil;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    (void)last; // it goes only now, because one of its own functions can have called this
+  });
 }
