@@ -112,6 +112,7 @@ func (d *daemon) gvisor(args ...string) *exec.Cmd {
 
 // start returns when the daemon answers. With from, it has the images that were saved there.
 func (d *daemon) start(from string) error {
+	unix.Unmount(filepath.Join(d.state, "null-netns"), unix.MNT_DETACH) // of a start before, which gVisor leaves
 	for _, p := range []string{d.state, filepath.Join(state(), "store"), filepath.Dir(d.raw)} {
 		if err := os.RemoveAll(p); err != nil {
 			return err

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"path"
 	"regexp"
 	"sync"
 	"time"
@@ -61,14 +62,15 @@ func (g *gate) serve(l net.Listener) error {
 }
 
 var (
-	pushing  = regexp.MustCompile(`^(/v[0-9.]+)?/+(images/.+/push|plugins/.+/push)/*$`)
-	building = regexp.MustCompile(`^(/v[0-9.]+)?/+(build|session|grpc|commit|images)(/|$)`)
+	pushing  = regexp.MustCompile(`^(/v[0-9.]+)?/(images|plugins)/.+/push$`)
+	building = regexp.MustCompile(`^(/v[0-9.]+)?/(build|session|grpc|commit|images)(/|$)`)
 )
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	if r.URL.Path == mayPush {
+	to := path.Clean(r.URL.Path) // as the daemon reads it
+	if to == mayPush {
 		if !g.in.may(r.Header.Get(header)) {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -80,7 +82,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
-	if pushing.MatchString(r.URL.Path) && g.count(0) == 0 {
+	if pushing.MatchString(to) && g.count(0) == 0 {
 		if err := g.in.pushes(r.Header.Get(header)); err != nil {
 			say(w, http.StatusForbidden, err.Error())
 			return
@@ -91,7 +93,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.state.Lock()
 	defer g.state.Unlock()
 	g.used = time.Now()
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && building.MatchString(r.URL.Path) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && building.MatchString(to) {
 		g.changed = g.used
 	}
 }
