@@ -14,6 +14,12 @@ const name = "Outpost"
 // folderPrompt is what the folder question of the system says.
 const folderPrompt = "Choose the folder that agents of all your products work in"
 
+// What the question about the agent limit says.
+const (
+	limitTitle = "Agent limit"
+	limitText  = "How many agents run at a time on this computer, those of others with them. None is stopped when there are more."
+)
+
 // Desktop is the one of the person who is logged in to this computer.
 type Desktop struct{}
 
@@ -44,6 +50,16 @@ func (Desktop) ChooseFolder(ctx context.Context, from string) (string, error) {
 	chosen, err := chooseFolder(ctx, from)
 	if ctx.Err() != nil {
 		return "", nil
+	}
+	return chosen, err
+}
+
+// ChooseLimit has the person choose how many agents run at a time. It gives 0 when they closed it, and when the system has no such question, after it said
+// how to change the limit instead.
+func (Desktop) ChooseLimit(ctx context.Context, now int, choices []int) (int, error) {
+	chosen, err := chooseLimit(ctx, now, choices)
+	if ctx.Err() != nil {
+		return 0, nil
 	}
 	return chosen, err
 }

@@ -1,0 +1,148 @@
+package view
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+)
+
+// Do is what someone pressed. These are all the things that can be done in Outpost itself.
+type Do string
+
+const (
+	OpenSite     Do = "open-site"     // CloudReady, in the browser of the person
+	OpenAsks     Do = "open-asks"     // ID is a question. Opens where CloudReady shows it, for one that is too long for here
+	OpenChat     Do = "open-chat"     // ID is the agent
+	OpenPage     Do = "open-page"     // ID is the agent
+	Stop         Do = "stop"          // ID is the agent
+	StopAll      Do = "stop-all"      //
+	Answer       Do = "answer"        // ID is the question, and Value is Yes or No
+	Migrate      Do = "migrate"       // ID is the terminal
+	TryAgain     Do = "try-again"     // connects now
+	LogIn        Do = "log-in"        //
+	LogOut       Do = "log-out"       //
+	Quit         Do = "quit"          //
+	ChooseFolder Do = "choose-folder" // opens the question of the system for a folder
+	Set          Do = "set"           // ID is the setting, and Value what it is from now on
+	Limit        Do = "limit"         // Value is the number
+	AddSite      Do = "add-site"      // ID is one of the refused websites
+)
+
+// The two answers to a Question.
+const (
+	Yes = "yes"
+	No  = "no"
+)
+
+// Action is one press. It names what it is about by its id, so it always means what was shown, also when that has another place by now. It never has an
+// address, a path or a command in it.
+type Action struct {
+	Do    Do
+	ID    string
+	Value string
+}
+
+// Hands do what is pressed.
+type Hands struct {
+	Control *control.Control
+	// Browse shows an address in the browser of the person.
+	Browse       func(address string) error
+	ChooseFolder control.Picker
+	Quit         func()
+	// Where it was pressed, for the log: "in the menu".
+	Where string
+}
+
+var (
+	errGone    = errors.New("it isn't there any more")
+	errUnknown = errors.New("there is no such setting")
+)
+
+// Do does it. What can take a while goes on after that. An error is in the log already, and says that nothing was done.
+func (h Hands) Do(a Action) error {
+	err := h.do(a)
+	if err != nil && a.Do != Set && a.Do != Limit && a.Do != AddSite { // Control wrote those down
+		h.Control.Log("%q was pressed %s, but %v", a.Do, h.Where, err)
+	}
+	return err
+}
+
+func (h Hands) do(a Action) error {
+	c := h.Control
+	there := func(ok bool) error {
+		if !ok {
+			return errGone
+		}
+		return nil
+	}
+	now := c.Look()
+	agent := slices.IndexFunc(now.Agents, func(one control.Agent) bool { return one.Start == a.ID })
+	switch a.Do {
+	case OpenSite:
+		return h.Browse(now.Settings.Server + "/app")
+	case OpenAsks:
+		for _, one := range now.Agents {
+			for _, y := range one.Yours {
+				if y.Request == a.ID {
+					return h.Browse(now.Settings.Server + "/app/" + y.ProductID + "/outposts")
+				}
+			}
+		}
+		return errGone
+	case OpenChat:
+		if agent < 0 || now.Agents[agent].Chat == "" {
+			return errGone
+		}
+		return h.Browse(Address(now.Settings.Server, now.Agents[agent].Chat))
+	case OpenPage:
+		if agent < 0 {
+			return errGone
+		}
+		c.OpenPage(a.ID)
+	case Stop:
+		if agent < 0 {
+			return errGone
+		}
+		c.StopAgent(a.ID)
+	case StopAll:
+		c.Log("Stopping all agents, %s", h.Where)
+		c.StopAll()
+	case Answer:
+		if a.Value != Yes && a.Value != No {
+			return fmt.Errorf("%q isn't an answer", a.Value)
+		}
+		return there(c.Answer(a.ID, a.Value == Yes) || c.Decide(a.ID, a.Value == Yes))
+	case Migrate:
+		return there(c.Migrate(a.ID))
+	case TryAgain:
+		c.Reload()
+	case LogIn:
+		c.LogIn(h.Browse)
+	case LogOut:
+		c.LogOut(h.Browse)
+	case Quit:
+		h.Quit()
+	case ChooseFolder:
+		c.ChooseFolder(h.ChooseFolder)
+	case Set:
+		return c.Change("--"+a.ID+" "+a.Value+", "+h.Where, func(s *settings.Settings) error { return change(s, a.ID, a.Value) })
+	case Limit:
+		limit, err := strconv.Atoi(a.Value)
+		if err != nil {
+			return err
+		}
+		return c.SetLimit(limit, h.Where)
+	case AddSite:
+		return c.AddWebsite(a.ID)
+	default:
+		return fmt.Errorf("Outpost can't do %q", a.Do)
+	}
+	return nil
+}
+
+// Address is where CloudReady shows a chat. See "Opening a chat" in PROTOCOL.md.
+func Address(server, chat string) string { return server + "/app/chats/" + chat }

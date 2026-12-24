@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -84,8 +86,34 @@ func dialogDoes(window, what, _, _, number uintptr) uintptr {
 // question shows a task dialog, which can have its own words on the buttons. It needs version 6 of comctl32, which the manifest in
 // cmd/outpost/rsrc_windows_*.syso asks for.
 func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
-	if err := taskDialog.Find(); err != nil {
+	pressed, _, err := showDialog(ctx, q, nil, 0)
+	switch {
+	case err != nil:
 		return ask.None, err
+	case pressed == yes:
+		return ask.Yes, nil
+	case pressed == no:
+		return ask.No, nil
+	}
+	return ask.None, nil
+}
+
+// chooseLimit is the same dialog with one of the numbers to choose.
+func chooseLimit(ctx context.Context, now int, choices []int) (int, error) {
+	pressed, chosen, err := showDialog(ctx, ask.Question{Title: limitTitle, Text: limitText, Yes: "Change", No: "Cancel"}, choices, now)
+	if err != nil || pressed != yes || !slices.Contains(choices, chosen) {
+		return 0, err
+	}
+	return chosen, nil
+}
+
+// above is added to a number that can be chosen, so that none is that of a button.
+const above = 1000
+
+// showDialog gives the button that was pressed. With numbers, one of them can be chosen, and `chosen` is that at first.
+func showDialog(ctx context.Context, q ask.Question, numbers []int, chosen int) (int32, int, error) {
+	if err := taskDialog.Find(); err != nil {
+		return 0, 0, err
 	}
 	numbering.Lock()
 	lastDialog++
@@ -123,25 +151,32 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	le.PutUint32(config[60:], 2)
 	le.PutUint64(config[64:], uint64(uintptr(unsafe.Pointer(&buttons[0]))))
 	le.PutUint32(config[72:], no) // the one that Enter presses
+	if len(numbers) > 0 {
+		radios := make([]byte, 12*len(numbers))
+		for i, n := range numbers {
+			le.PutUint32(radios[12*i:], uint32(above+n))
+			le.PutUint64(radios[12*i+4:], text(strconv.Itoa(n)))
+		}
+		pin.Pin(&radios[0])
+		le.PutUint32(config[76:], uint32(len(numbers)))
+		le.PutUint64(config[80:], uint64(uintptr(unsafe.Pointer(&radios[0]))))
+		le.PutUint32(config[88:], uint32(above+chosen))
+		le.PutUint32(config[72:], yes)
+	}
 	le.PutUint64(config[140:], uint64(onDialog()))
 	le.PutUint64(config[148:], uint64(number))
 	if failed != nil {
-		return ask.None, failed
+		return 0, 0, failed
 	}
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var pressed int32
-	result, _, _ := taskDialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&pressed)), 0, 0)
-	switch {
-	case result != 0:
-		return ask.None, fmt.Errorf("the dialog couldn't be shown: 0x%x", uint32(result))
-	case pressed == yes:
-		return ask.Yes, nil
-	case pressed == no:
-		return ask.No, nil
+	var pressed, radio int32
+	result, _, _ := taskDialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&pressed)), uintptr(unsafe.Pointer(&radio)), 0)
+	if result != 0 {
+		return 0, 0, fmt.Errorf("the dialog couldn't be shown: 0x%x", uint32(result))
 	}
-	return ask.None, nil
+	return pressed, int(radio) - above, nil
 }
 
 var (

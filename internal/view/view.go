@@ -1,0 +1,247 @@
+// Package view works out what Outpost shows of itself, and does what is pressed there. The menu of the icon and the window both show the same and can do
+// the same: they only draw it, each in its own way. So there are no sizes, colours or places in here, and it can be tested without a desktop.
+//
+//	view.go       what there is to see: Of makes a State of what Control says
+//	settings.go   the settings in it
+//	action.go     what can be pressed: Hands does it
+//
+// Names and commands in a State come from outside. Whoever draws them only ever shows them as text.
+package view
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+)
+
+// State is all that there is to see, at one moment.
+type State struct {
+	// Name is that of this Outpost, as the site has it.
+	Name string
+	// Count says how many agents are here, such as "3 of 6 agents, 2 working".
+	Count string
+	// Agents is that number alone.
+	Agents int
+	// Status is how all of it is, such as "Connected" or "2 need you".
+	Status Status
+	// Trouble is why no agent can start, or nil.
+	Trouble *Trouble
+	// Needs are the agents that wait for the person, of all products. They aren't in Products.
+	Needs []Agent
+	// Products have all other agents. One without agents isn't there.
+	Products []Product
+	// Terminals are the agents of the person in terminals that can be migrated.
+	Terminals []Terminal
+	Settings  Settings
+	// Off says that nobody is logged in, so there is nothing to stop and nothing to log out from.
+	Off bool
+	// Ending says that Outpost stops its agents and then ends. Nothing can be pressed any more.
+	Ending bool
+}
+
+// Tone is what a Status means, for a colour. The words always say the same.
+type Tone string
+
+const (
+	Quiet Tone = ""
+	Good  Tone = "good" // connected, working
+	Held  Tone = "held" // not connected
+	Bad   Tone = "bad"  // needs the person
+)
+
+// Status is how something is.
+type Status struct {
+	Text string
+	Tone Tone
+}
+
+// Trouble is why no agent can start.
+type Trouble struct {
+	Title, Text string
+	// Do is what helps, with Label for its button: TryAgain or LogIn, or nothing.
+	Do    Do
+	Label string
+}
+
+// Product is one that agents work on here now.
+type Product struct {
+	Name   string
+	Agents []Agent
+}
+
+// Agent is one that is here.
+type Agent struct {
+	// ID is that of its start, and what an Action names.
+	ID string
+	// Name is that of its chat on the site. Of the agent of someone else it says whose it is.
+	Name    string
+	Product string
+	// Doing is a sentence for the window, and Short the same in a word or two.
+	Doing Status
+	Short string
+	// Chat says that OpenChat opens its chat. Never for the agent of someone else.
+	Chat bool
+	// Page says that OpenPage has something to show.
+	Page bool
+	// Questions are those that the person answers in Outpost itself.
+	Questions []Question
+	// Waits says that it only starts when the person says so, which is its only question. Until then there is nothing to stop.
+	Waits bool
+}
+
+// Question is one with two answers. The Action for them is Answer, with its ID and Yes or No.
+type Question struct {
+	ID    string
+	Title string
+	// Text says what it is about, such as the product and the folder.
+	Text string
+	// Exact is the command that is asked about, as ask.Visible writes it. Whoever offers Yes has to show all of it.
+	Exact   string
+	Yes, No string // what the answers are called
+}
+
+// Terminal is an agent in a terminal. Outpost doesn't know which chat it is in.
+type Terminal struct {
+	ID string
+	// Folder is where it works.
+	Folder string
+	// Asked says that it moves once it has finished its task, because the person pressed that.
+	Asked bool
+}
+
+// Of gives what there is to see.
+func Of(s control.State) State {
+	v := State{Name: s.Called, Settings: settingsOf(s), Off: s.Link.State == link.LoggedOut, Ending: s.Ending, Agents: len(s.Agents), Count: count(s)}
+	if v.Name == "" {
+		v.Name = "Outpost"
+	}
+	for _, a := range s.Agents {
+		one, needs := agent(a)
+		if needs {
+			v.Needs = append(v.Needs, one)
+			continue
+		}
+		i := slices.IndexFunc(v.Products, func(p Product) bool { return p.Name == one.Product })
+		if i < 0 {
+			i, v.Products = len(v.Products), append(v.Products, Product{Name: one.Product})
+		}
+		v.Products[i].Agents = append(v.Products[i].Agents, one)
+	}
+	for _, t := range s.Terminals {
+		v.Terminals = append(v.Terminals, Terminal{ID: t.Hash, Folder: t.Folder, Asked: t.Asked})
+	}
+	// Those that are answered here come first, and the products always have the same order
+	slices.SortStableFunc(v.Needs, func(a, b Agent) int { return min(len(b.Questions), 1) - min(len(a.Questions), 1) })
+	slices.SortStableFunc(v.Products, func(a, b Product) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	v.Status, v.Trouble = status(s, len(v.Needs))
+	return v
+}
+
+// count has all agents that take one of the places. One that waits to be approved has its place already.
+func count(s control.State) string {
+	working := 0
+	for _, a := range s.Agents {
+		if a.Working {
+			working++
+		}
+	}
+	switch {
+	case len(s.Agents) == 0:
+		return "No agents"
+	case working == 0:
+		return fmt.Sprintf("%d of %s, none working", len(s.Agents), Number(s.Settings.AgentLimit, "agent"))
+	}
+	return fmt.Sprintf("%d of %s, %d working", len(s.Agents), Number(s.Settings.AgentLimit, "agent"), working)
+}
+
+// Number writes a number with what it counts, such as "1 agent" and "2 agents".
+func Number(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+func status(s control.State, needs int) (Status, *Trouble) {
+	switch {
+	case s.Ending:
+		return Status{"Stopping…", Quiet}, nil
+	case s.Link.State == link.LoggedOut:
+		text := "This computer isn’t connected to an account any more. Log in to run agents here."
+		if s.Notice != "" {
+			text = s.Notice
+		}
+		return Status{"Logged out", Held}, &Trouble{Title: "Logged out", Text: text, Do: LogIn, Label: "Log in"}
+	case s.Broken != "":
+		return Status{"No agent can start", Bad}, &Trouble{Title: "The settings are broken, so no agent starts", Text: "“outpost status” in a terminal says what is wrong."}
+	case s.Link.State == link.Pausing:
+		return Status{"Not connected", Held}, &Trouble{Title: "CloudReady can’t be reached", Text: "Outpost tries again by itself. No new agent can start until then.",
+			Do: TryAgain, Label: "Try again now"}
+	case s.Link.State == link.TooOld:
+		return Status{"Not connected", Held}, &Trouble{Title: "There is a newer version of Outpost", Text: "CloudReady doesn’t work with this one any more. No agent can start until Outpost is updated."}
+	case s.Link.State == link.Connecting:
+		return Status{"Connecting", Quiet}, nil
+	case needs == 1:
+		return Status{"1 needs you", Bad}, nil
+	case needs > 1:
+		return Status{fmt.Sprintf("%d need you", needs), Bad}, nil
+	}
+	return Status{"Connected", Good}, nil
+}
+
+// agent gives one as people see it, and says whether it waits for the person at this computer.
+func agent(a control.Agent) (Agent, bool) {
+	one := Agent{ID: a.Start, Name: a.Name, Product: a.Product, Chat: a.By == "", Page: a.Page, Waits: a.State == protocol.Waiting}
+	if a.By != "" {
+		one.Name = a.By + "’s agent"
+	} else if one.Name == "" { // an older CloudReady leaves it out while nothing was said in the chat
+		one.Name = "New chat in " + a.Product
+	}
+	is := func(tone Tone, short, text string) { one.Short, one.Doing = short, Status{text, tone} }
+	needs := false
+	switch {
+	case one.Waits:
+		q := control.StartQuestion(a.By, a.Product, a.Folder, a.Takes)
+		one.Questions, needs = []Question{{ID: a.Start, Title: q.Title, Text: q.Text, Yes: q.Yes, No: q.No}}, true
+		is(Bad, "waits for you", "Starts when you say so")
+	case len(a.Yours) > 0:
+		for _, y := range a.Yours {
+			one.Questions = append(one.Questions, yours(y))
+		}
+		needs = true
+		is(Bad, "asks you", "Asks you something")
+	case a.State == protocol.Starting:
+		is(Quiet, "starting", "Starting")
+	case a.Needs == protocol.UsageLimit && a.Asks == 0: // Outpost has it go on by itself after that
+		is(Held, "at the usage limit", "At the usage limit of Claude Code")
+	case a.By != "" && (a.Asks > 0 || a.Needs != ""):
+		is(Quiet, "waits for an answer", "Waits for its person")
+	case a.Asks > 0 || a.Needs == protocol.Safeguard:
+		needs = true
+		is(Bad, "needs you", "Asks you something in its chat")
+	case a.Needs != "":
+		needs = true
+		is(Bad, "needs you", "Can’t continue by itself. Look in its chat")
+	case a.Working:
+		is(Good, "working", "Working")
+	case a.By != "":
+		is(Quiet, "waiting", "Waits for its person to write")
+	default:
+		is(Quiet, "waiting", "Waits for you to write")
+	}
+	return one, needs
+}
+
+// yours is something that an agent of someone else wants to do with the logins of this computer.
+func yours(y control.Yours) Question {
+	q := Question{ID: y.Request, Title: y.By + "’s agent wants to push to main, or merge", Text: y.About(), Exact: ask.Visible(y.Exact), Yes: "Allow once", No: "Don’t allow"}
+	if y.Permission == protocol.AskedDeploy {
+		q.Title = y.By + "’s agent wants to deploy"
+	}
+	return q
+}

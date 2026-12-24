@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
@@ -42,6 +43,26 @@ end run`
 func chooseFolder(ctx context.Context, from string) (string, error) {
 	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", chooser, folderPrompt, from).Output()
 	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// It gives false when it was closed.
+const limiter = `on run a
+activate
+set r to choose from list (items 4 thru -1 of a) with title (item 1 of a) with prompt (item 2 of a) default items {item 3 of a}
+if r is false then return ""
+return item 1 of r
+end run`
+
+func chooseLimit(ctx context.Context, now int, choices []int) (int, error) {
+	arguments := []string{"-e", limiter, limitTitle, limitText, strconv.Itoa(now)}
+	for _, n := range choices {
+		arguments = append(arguments, strconv.Itoa(n))
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", arguments...).Output()
+	if chosen := strings.TrimSpace(string(out)); err == nil && chosen != "" {
+		return strconv.Atoi(chosen)
+	}
+	return 0, err
 }
 
 func open(address string, _ func(string, ...any)) error {

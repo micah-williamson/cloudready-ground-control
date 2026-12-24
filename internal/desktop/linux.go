@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -207,32 +208,63 @@ func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
 
 // chooseFolder asks with the folder dialog of zenity or kdialog. Without them, a notification says how to change the folder instead.
 func chooseFolder(ctx context.Context, from string) (string, error) {
-	if here := screen(); here != nil {
-		for _, dialog := range [][]string{
-			{"zenity", "--file-selection", "--directory", "--title=" + folderPrompt, "--filename=" + from + "/"},
-			{"kdialog", "--title", folderPrompt, "--getexistingdirectory", from},
-		} {
-			program, err := exec.LookPath(dialog[0])
-			if err != nil {
-				continue
-			}
-			command := exec.CommandContext(ctx, program, dialog[1:]...)
-			command.Env = here
-			var failed strings.Builder
-			command.Stderr = &failed
-			out, err := command.Output()
-			var exit *exec.ExitError
-			switch {
-			case err == nil:
-				return strings.TrimSuffix(string(out), "\n"), nil
-			case ctx.Err() != nil:
-				return "", nil
-			case errors.As(err, &exit) && exit.ExitCode() == 1 && !strings.Contains(failed.String(), "cannot open display"):
-				return "", nil // it was closed
-			}
-		}
+	chosen, asked := dialogs(ctx,
+		[]string{"zenity", "--file-selection", "--directory", "--title=" + folderPrompt, "--filename=" + from + "/"},
+		[]string{"kdialog", "--title", folderPrompt, "--getexistingdirectory", from},
+	)
+	if asked || ctx.Err() != nil {
+		return chosen, nil
 	}
 	return "", tell(ctx, "To change the folder", "Run: outpost folder <path>")
+}
+
+// chooseLimit does the same for the agent limit.
+func chooseLimit(ctx context.Context, now int, choices []int) (int, error) {
+	usual := []string{"kdialog", "--title", limitTitle, "--default", strconv.Itoa(now), "--combobox", limitText}
+	for _, n := range choices {
+		usual = append(usual, strconv.Itoa(n))
+	}
+	chosen, asked := dialogs(ctx,
+		[]string{"zenity", "--scale", "--title=" + limitTitle, "--text=" + limitText, "--min-value=1", "--max-value=" + strconv.Itoa(slices.Max(choices)),
+			"--value=" + strconv.Itoa(now), "--step=1", "--width=420"},
+		usual,
+	)
+	switch {
+	case chosen != "":
+		return strconv.Atoi(strings.TrimSpace(chosen))
+	case asked || ctx.Err() != nil:
+		return 0, nil
+	}
+	return 0, tell(ctx, fmt.Sprintf("Agent limit: %d", now), "To change it, press the icon of Outpost, then “Agent limit”. Or run: outpost limit 10")
+}
+
+// dialogs shows the first of these that works, and gives what it printed. That is nothing when it was closed. `asked` says that one was there.
+func dialogs(ctx context.Context, all ...[]string) (said string, asked bool) {
+	here := screen()
+	if here == nil {
+		return "", false
+	}
+	for _, dialog := range all {
+		program, err := exec.LookPath(dialog[0])
+		if err != nil {
+			continue
+		}
+		command := exec.CommandContext(ctx, program, dialog[1:]...)
+		command.Env = here
+		var failed strings.Builder
+		command.Stderr = &failed
+		out, err := command.Output()
+		var exit *exec.ExitError
+		switch {
+		case err == nil:
+			return strings.TrimSuffix(string(out), "\n"), true
+		case ctx.Err() != nil:
+			return "", false
+		case errors.As(err, &exit) && exit.ExitCode() == 1 && !strings.Contains(failed.String(), "cannot open display"):
+			return "", true // it was closed
+		}
+	}
+	return "", false
 }
 
 // tell shows a notification without buttons.

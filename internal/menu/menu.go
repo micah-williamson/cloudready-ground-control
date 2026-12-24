@@ -1,222 +1,261 @@
 // Package menu says what is in the menu of the icon. It only has words and what pressing them does, so it is the same on every system and can be
-// tested without a desktop.
+// tested without a desktop. What there is to see and to do comes from view, as for the window.
 package menu
 
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
-	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/link"
-	"github.com/oknormal/cloudready-outpost/internal/protocol"
-	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/view"
 )
 
 // Item is one entry, or a line between entries.
 type Item struct {
-	Text   string
-	Line   bool
-	Gray   bool // can't be pressed
-	Hidden bool
+	// Key is its own among those beside it. An entry with the same Key is the same one later, with other words. One for an agent has the id of that in it,
+	// so an entry never becomes one for another agent.
+	Key  string
+	Text string
+	Line bool
+	Gray bool // can't be pressed
 	// Choice says that it can have a check mark, and Chosen that it has one.
 	Choice, Chosen bool
-	Press          Press
+	Press          view.Action
 	Items          []Item // of its submenu
 }
 
-// Do is what pressing an entry does.
-type Do string
-
 const (
-	Nothing  Do = ""
-	OpenChat Do = "open-chat"
-	OpenPage Do = "open-page"
-	AddSite  Do = "add-site"
-	AskAgain Do = "ask-again"
-	Set      Do = "set"
-	StopAll  Do = "stop-all"
-	LogIn    Do = "log-in"
-	LogOut   Do = "log-out"
-	Quit     Do = "quit"
-	// ChooseFolder asks for another folder, or says how to change it where the system has no question for that.
-	ChooseFolder Do = "choose-folder"
+	// longest is how many characters of a name are in the menu, and longestFolder how many of a folder.
+	longest       = 40
+	longestFolder = 60
+	// wide is how many characters a line of a question has, and most how many lines a command. A menu that is larger doesn't fit on some screens.
+	wide = 70
+	most = 10
 )
 
-// Press is what an entry does, and with what.
-type Press struct {
-	Do    Do
-	Chat  string // for OpenChat
-	Start string // for AskAgain and OpenPage
-	Site  string // for AddSite
-	// For Set: the flag of a permission, or "sandbox".
-	Flag, Value string
-}
-
-// Chats is how many fit in the menu. It is the most agents that the settings allow.
-const Chats = protocol.MaxAgentLimit
-
-// longest is how many characters of a name are in the menu.
-const longest = 40
-
-// Of gives the menu. It always has the same entries in the same places, and hides what isn't there now: on some systems entries can't be added in
-// the middle.
-func Of(s control.State) []Item {
-	off := s.Link.State == link.LoggedOut
-	menu := []Item{{Text: Head(s), Gray: true}, trouble(s), {Text: "Log in", Gray: s.Ending, Hidden: !off, Press: Press{Do: LogIn}}}
-	for i := range Chats {
-		if i < len(s.Agents) {
-			menu = append(menu, chat(s.Agents[i]), page(s.Agents[i], s.Ending))
-		} else {
-			menu = append(menu, Item{Hidden: true}, Item{Hidden: true})
+// Of gives the menu.
+func Of(v view.State) []Item {
+	locked := v.Settings.Locked
+	menu := list{{Key: "head", Text: Head(v), Gray: true}}
+	if t := v.Trouble; t != nil {
+		text := t.Title
+		if t.Do == view.LogIn {
+			text = t.Text // the code is in it
+		}
+		menu.gray("trouble", text)
+		if t.Do != "" {
+			menu.add(Item{Key: "helps", Text: t.Label, Press: view.Action{Do: t.Do}})
+		}
+	} else if v.Status.Text == "Connecting" {
+		menu.gray("trouble", v.Status.Text)
+	}
+	if len(v.Needs) > 0 {
+		menu.line("needs")
+		for _, a := range v.Needs {
+			menu.add(agent(a, v.Ending))
 		}
 	}
-	return append(menu,
-		Item{Line: true},
-		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
-		folder(s, off),
-		refused(s),
-		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
-		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
-		Item{Text: "Quit Outpost", Gray: s.Ending, Press: Press{Do: Quit}},
+	if len(v.Products) > 0 {
+		menu.line("products")
+		for _, p := range v.Products {
+			menu.add(Item{Key: "product " + p.Name, Text: short(p.Name), Gray: true})
+			for _, a := range p.Agents {
+				menu.add(agent(a, v.Ending))
+			}
+		}
+	}
+	menu.line("site")
+	if len(v.Terminals) > 0 {
+		menu.add(terminals(v))
+	}
+	menu.add(Item{Key: "site", Text: "Open CloudReady", Press: view.Action{Do: view.OpenSite}})
+	menu.line("settings")
+	menu.add(
+		Item{Key: "limit", Text: fmt.Sprintf("Agent limit: %d", v.Settings.Limit), Gray: locked, Items: limits(v.Settings)},
+		Item{Key: "permissions", Text: "Permissions", Gray: locked, Items: permissions(v.Settings)},
 	)
+	if len(v.Settings.Others.Settings) > 0 {
+		menu.add(Item{Key: "others", Text: "Agents of others", Gray: locked, Items: group(v.Settings.Others)})
+	}
+	if !v.Off {
+		menu.add(folder(v.Settings))
+	}
+	if len(v.Settings.Refused) > 0 {
+		menu.add(refused(v.Settings))
+	}
+	menu.line("end")
+	if !v.Off {
+		menu.add(
+			Item{Key: "stop-all", Text: "Stop all agents", Gray: v.Agents == 0 || v.Ending, Press: view.Action{Do: view.StopAll}},
+			Item{Key: "log-out", Text: "Log out " + short(v.Settings.Account), Gray: v.Ending, Press: view.Action{Do: view.LogOut}},
+		)
+	}
+	menu.add(Item{Key: "quit", Text: "Quit Outpost", Gray: v.Ending, Press: view.Action{Do: view.Quit}})
+	return menu
 }
 
-// Agents counts those that are here. A chat that waits to be approved has none yet.
-func Agents(s control.State) (all, working int) {
-	for _, a := range s.Agents {
-		if a.State != protocol.Waiting {
-			all++
+type list []Item
+
+func (l *list) add(items ...Item)     { *l = append(*l, items...) }
+func (l *list) gray(key, text string) { l.add(Item{Key: key, Text: text, Gray: true}) }
+func (l *list) line(key string)       { l.add(Item{Key: "line " + key, Line: true}) }
+
+// Head is the first line, such as "office-desktop: 3 of 6 agents, 2 working".
+func Head(v view.State) string {
+	switch {
+	case v.Ending:
+		return short(v.Name) + ": Stopping…"
+	case v.Off:
+		return short(v.Name) + ": Logged out"
+	}
+	return short(v.Name) + ": " + v.Count
+}
+
+func agent(a view.Agent, ending bool) Item {
+	var in list
+	for i, q := range a.Questions {
+		if i > 0 {
+			in.line(q.ID)
 		}
-		if a.Working {
-			working++
+		in.add(question(q)...)
+	}
+	if len(a.Questions) > 0 && (a.Chat || a.Page || !a.Waits) {
+		in.line("agent")
+	}
+	if a.Chat {
+		in.add(Item{Key: "chat", Text: "Open chat", Press: view.Action{Do: view.OpenChat, ID: a.ID}})
+	}
+	if a.Page {
+		in.add(Item{Key: "page", Text: "Open page", Press: view.Action{Do: view.OpenPage, ID: a.ID}})
+	}
+	if !a.Waits {
+		in.add(Item{Key: "stop", Text: "Stop this agent", Press: view.Action{Do: view.Stop, ID: a.ID}})
+	}
+	return Item{Key: "agent " + a.ID, Text: fmt.Sprintf("%s (%s)", short(a.Name), a.Short), Gray: ending, Items: in}
+}
+
+// question has all that the person needs for the answer. A command that is too long for a menu can only be allowed where all of it is.
+func question(q view.Question) []Item {
+	var in list
+	lines := func(what string, all []string) {
+		for i, line := range all {
+			in.gray(fmt.Sprint(what, " ", i, " ", q.ID), line)
 		}
 	}
-	return all, working
+	lines("title", wrap(q.Title))
+	lines("text", wrap(q.Text))
+	command := wrap(q.Exact)
+	whole := q.Exact == "" || ask.Fits(q.Exact) && len(command) <= most
+	if whole {
+		if q.Exact != "" {
+			lines("exact", command)
+		}
+		in.add(Item{Key: "yes " + q.ID, Text: q.Yes, Press: view.Action{Do: view.Answer, ID: q.ID, Value: view.Yes}})
+	} else {
+		in.add(Item{Key: "asks " + q.ID, Text: "See the whole command in CloudReady", Press: view.Action{Do: view.OpenAsks, ID: q.ID}})
+	}
+	in.add(Item{Key: "no " + q.ID, Text: q.No, Press: view.Action{Do: view.Answer, ID: q.ID, Value: view.No}})
+	return in
 }
 
-// Head is the first line, such as "3 agents, 2 working".
-func Head(s control.State) string {
-	all, working := Agents(s)
-	switch {
-	case s.Ending:
-		return "Stopping…"
-	case s.Link.State == link.LoggedOut:
-		return "Not logged in"
-	case all == 0:
-		return "No agents"
+// wrap makes lines that aren't too wide. Nothing gets lost: where there is no space to break at, it breaks in the middle of a word.
+func wrap(text string) []string {
+	var lines []string
+	for line := range strings.SplitSeq(text, "\n") {
+		rest := []rune(line)
+		for len(rest) > wide {
+			at := wide
+			for i := wide; i > wide/2; i-- {
+				if rest[i-1] == ' ' {
+					at = i
+					break
+				}
+			}
+			lines, rest = append(lines, string(rest[:at])), rest[at:]
+		}
+		lines = append(lines, string(rest))
 	}
-	text := count(all, "agent")
-	if working == 0 {
-		return text + ", none working"
-	}
-	return fmt.Sprintf("%s, %d working", text, working)
+	return lines
 }
 
-func count(n int, what string) string {
-	if n == 1 {
-		return "1 " + what
+// terminals has the agents that run in terminals. They have no names here, because only CloudReady knows their chats.
+func terminals(v view.State) Item {
+	in := list{{Key: "about", Text: "Move the chat of an agent to Outpost, once it has finished its task", Gray: true}}
+	for _, t := range v.Terminals {
+		text := "In " + shortFolder(t.Folder)
+		if t.Asked {
+			text += " (moves when it is ready)"
+		}
+		in.add(Item{Key: t.ID, Text: text, Press: view.Action{Do: view.Migrate, ID: t.ID}})
 	}
-	return fmt.Sprintf("%d %ss", n, what)
+	return Item{Key: "terminals", Text: fmt.Sprintf("Migrate terminal agents (%d)", len(v.Terminals)), Gray: v.Ending, Items: in}
 }
 
-// trouble is the second line, which is only there when something isn't as usual.
-func trouble(s control.State) Item {
-	text := ""
-	switch {
-	case s.Ending:
-	case s.Broken != "":
-		text = "The settings are broken, so no agent starts"
-	case s.Link.State == link.LoggedOut:
-		text = s.Notice
-	case s.Link.State == link.Connecting:
-		text = "Connecting"
-	case s.Link.State == link.Pausing:
-		text = "Not connected, trying again"
-	case s.Link.State == link.TooOld:
-		text = "Not connected: there is a newer version"
+func limits(s view.Settings) []Item {
+	in := list{{Key: "about", Text: "How many agents run at a time", Gray: true}}
+	for _, n := range s.Limits {
+		value := strconv.Itoa(n)
+		in.add(Item{Key: value, Text: value, Choice: true, Chosen: n == s.Limit, Press: view.Action{Do: view.Limit, Value: value}})
 	}
-	return Item{Text: text, Gray: true, Hidden: text == ""}
+	return in
 }
 
-func chat(a control.Agent) Item {
-	if a.By != "" {
-		return theirs(a)
-	}
-	name := a.Name
-	if name == "" {
-		name = "New chat in " + a.Product
-	}
-	press, state := Press{Do: OpenChat, Chat: a.Chat}, "listening"
-	switch {
-	case a.State == protocol.Waiting:
-		press, state = Press{Do: AskAgain, Start: a.Start}, "waits for you"
-	case a.State == protocol.Starting:
-		state = "starting"
-	case a.Asks > 0 || a.Needs == protocol.Safeguard:
-		state = "asks you"
-	case a.Needs == protocol.UsageLimit:
-		state = "at the usage limit"
-	case a.Needs != "":
-		state = "needs you"
-	case a.Working:
-		state = "working"
-	}
-	return Item{Text: fmt.Sprintf("%s (%s)", short(name), state), Press: press}
+func permissions(s view.Settings) []Item {
+	in := list{{Key: "about", Text: "What agents may do", Gray: true}}
+	in.add(choices(s.Permissions)...)
+	in.line("sandbox")
+	in.gray("about sandbox", "Sandbox")
+	in.add(choices(s.Sandbox)...)
+	in.line("notes")
+	return append(in, notes(slices.Concat(s.Permissions.Notes, s.Sandbox.Notes))...)
 }
 
-// theirs is an agent of someone else. It only says how that is doing, and there is no chat to open.
-func theirs(a control.Agent) Item {
-	item, state := Item{Gray: true}, "listening"
-	switch {
-	case a.State == protocol.Waiting:
-		item, state = Item{Press: Press{Do: AskAgain, Start: a.Start}}, "waits for you"
-	case a.State == protocol.Starting:
-		state = "starting"
-	case len(a.Yours) > 0:
-		item, state = Item{Press: Press{Do: AskAgain, Start: a.Start}}, "asks you"
-	case a.Needs == protocol.UsageLimit:
-		state = "at the usage limit"
-	case a.Asks > 0 || a.Needs != "":
-		state = "waits for an answer"
-	case a.Working:
-		state = "working"
+func group(g view.Group) []Item { return append(choices(g), notes(g.Notes)...) }
+
+func choices(g view.Group) []Item {
+	var in list
+	for _, one := range g.Settings {
+		item := Item{Key: one.ID, Text: one.Label + ": " + one.Word, Gray: one.Gray}
+		for _, value := range one.Values {
+			item.Items = append(item.Items, Item{Key: value.Value, Text: value.Word, Choice: true, Chosen: value.Value == one.Value,
+				Press: view.Action{Do: view.Set, ID: one.ID, Value: value.Value}})
+		}
+		in.add(item)
 	}
-	item.Text = fmt.Sprintf("%s’s agent (%s)", short(a.By), state)
-	return item
+	return in
 }
 
-// page is under the chat that it belongs to.
-func page(a control.Agent, ending bool) Item {
-	return Item{Text: "   Open page", Gray: ending, Hidden: !a.Page, Press: Press{Do: OpenPage, Start: a.Start}}
+func notes(all []string) []Item {
+	var in list
+	for i, note := range all {
+		in.gray(fmt.Sprint("note ", i), note)
+	}
+	return in
 }
 
-// longestFolder is how many characters of the folder are in the menu.
-const longestFolder = 60
-
-// folder is the one that agents work in, or how many there are. What is too long loses its start, because the end of a path says more.
-func folder(s control.State, off bool) Item {
-	path := "none yet"
-	switch all := s.Settings.Folders(); len(all) {
+// folder is the one that agents work in, or how many there are.
+func folder(s view.Settings) Item {
+	text := "none yet"
+	switch len(s.Folders) {
 	case 0:
 	case 1:
-		path = settings.Show(all[0])
+		text = shortFolder(s.Folders[0])
 	default:
-		path = count(len(all), "folder")
+		text = view.Number(len(s.Folders), "folder")
 	}
-	if all := []rune(path); len(all) > longestFolder {
-		path = "…" + string(all[len(all)-longestFolder+1:])
-	}
-	return Item{Text: "Folder: " + path, Gray: s.Broken != "" || s.Ending, Hidden: off, Press: Press{Do: ChooseFolder}}
+	return Item{Key: "folder", Text: "Folder: " + text, Gray: s.Locked, Press: view.Action{Do: view.ChooseFolder}}
 }
 
 // refused has the websites that agents couldn't open. A name is always there in full: the start of one says nothing about whose it is.
-func refused(s control.State) Item {
-	menu := Item{Text: "Refused websites", Gray: s.Broken != "" || s.Ending, Hidden: true, Items: []Item{{Text: "Press one to add it to the list", Gray: true}}}
+func refused(s view.Settings) Item {
+	in := list{{Key: "about", Text: "Press one to add it to the list", Gray: true}}
 	for _, name := range s.Refused {
-		menu.Hidden = menu.Hidden && name == ""
-		menu.Items = append(menu.Items, Item{Text: "Add " + name, Hidden: name == "", Press: Press{Do: AddSite, Site: name}})
+		in.add(Item{Key: "add " + name, Text: "Add " + name, Press: view.Action{Do: view.AddSite, ID: name}})
 	}
-	return menu
+	return Item{Key: "refused", Text: "Refused websites", Gray: s.Locked, Items: in}
 }
 
 func short(name string) string {
@@ -226,85 +265,12 @@ func short(name string) string {
 	return name
 }
 
-func permissions(s control.State) []Item {
-	agents := []Item{{Text: "What agents may do", Gray: true}}
-	box := []Item{{Line: true}, {Text: "Sandbox", Gray: true}, sandbox(s)}
-	for _, c := range settings.Choices {
-		now := c.Get(s.Settings)
-		item := Item{Text: c.Menu + ": " + c.Word(now), Hidden: idle(s, c)}
-		for _, value := range c.Values {
-			item.Items = append(item.Items, Item{Text: c.Word(value), Choice: true, Chosen: value == now, Press: Press{Do: Set, Flag: c.Flag, Value: string(value)}})
-		}
-		if c.InSandbox() {
-			item.Gray = s.Sandbox != protocol.SandboxOn
-			box = append(box, item)
-		} else {
-			agents = append(agents, item)
-		}
+// shortFolder leaves out the start of a long path, because its end says more.
+func shortFolder(path string) string {
+	if all := []rune(path); len(all) > longestFolder {
+		return "…" + string(all[len(all)-longestFolder+1:])
 	}
-	earlier := 0
-	for _, a := range s.Agents {
-		if a.Earlier {
-			earlier++
-		}
-	}
-	keep := " that runs keeps its earlier ones"
-	if earlier > 1 {
-		keep = " that run keep their earlier ones"
-	}
-	return append(append(agents, box...),
-		Item{Line: true},
-		Item{Text: "To open a login for deploying, run: outpost logins", Gray: true, Hidden: !lacks(s)},
-		Item{Text: "Changes count for agents that start from now on", Gray: true},
-		Item{Text: count(earlier, "agent") + keep, Gray: true, Hidden: earlier == 0},
-	)
-}
-
-// idle says that a choice is about something that isn't there now: agents of others, or a login that is open.
-func idle(s control.State, c settings.Choice) bool {
-	switch c.Flag {
-	case "others-push-main", "others-deploy":
-		return !slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return p.Others == protocol.Yes })
-	case "chat-logins":
-		return !s.Settings.NeedsLogins() || len(s.Settings.Logins) == 0
-	}
-	return false
-}
-
-// lacks says whether agents may deploy, but have no login for it. A menu has no place to type a path, so it can only name the command.
-func lacks(s control.State) bool {
-	return s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() && len(s.Settings.Logins) == 0
-}
-
-func sandbox(s control.State) Item {
-	item := Item{Text: "Sandbox: On"}
-	switch s.Sandbox {
-	case protocol.SandboxOff:
-		item.Text = "Sandbox: Off"
-	case protocol.SandboxNone:
-		item.Text, item.Gray = "No sandbox on this system", true
-	}
-	for _, one := range []struct {
-		text  string
-		value protocol.Sandbox
-	}{{"On", protocol.SandboxOn}, {"Off", protocol.SandboxOff}} {
-		item.Items = append(item.Items, Item{Text: one.text, Choice: true, Chosen: s.Sandbox == one.value,
-			Press: Press{Do: Set, Flag: "sandbox", Value: string(one.value)}})
-	}
-	return item
-}
-
-// Change makes the change of a Set.
-func Change(s *settings.Settings, p Press) error {
-	if p.Flag == "sandbox" {
-		return s.SetSandbox(p.Value)
-	}
-	for _, c := range settings.Choices {
-		if c.Flag == p.Flag {
-			return c.Set(s, p.Value)
-		}
-	}
-	return fmt.Errorf("there is no setting %q", p.Flag)
+	return path
 }
 
 // Steady keeps what was shown while Outpost connects anew. Otherwise the icon would blink at each try, and at each changed permission.
@@ -315,5 +281,34 @@ func Steady(before, now link.Status) link.Status {
 	return now
 }
 
-// Address is where CloudReady shows a chat. See "Opening a chat" in PROTOCOL.md.
-func Address(server, chat string) string { return server + "/app/chats/" + chat }
+// Stay says which of the entries on the screen can stay where they are when these become others, by their keys: as many as possible, in the same order.
+// All others are taken away, and made anew at their place.
+func Stay(before, now []string) map[string]bool {
+	// The longest list of keys that both have in this order. Menus are short, so it can look at all pairs
+	length := make([][]int, len(before)+1)
+	for i := range length {
+		length[i] = make([]int, len(now)+1)
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		for j := len(now) - 1; j >= 0; j-- {
+			if before[i] == now[j] {
+				length[i][j] = length[i+1][j+1] + 1
+			} else {
+				length[i][j] = max(length[i+1][j], length[i][j+1])
+			}
+		}
+	}
+	stay := map[string]bool{}
+	for i, j := 0, 0; i < len(before) && j < len(now); {
+		switch {
+		case before[i] == now[j]:
+			stay[before[i]] = true
+			i, j = i+1, j+1
+		case length[i+1][j] >= length[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return stay
+}

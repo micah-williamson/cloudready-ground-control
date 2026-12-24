@@ -53,7 +53,7 @@ func run() error {
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
 		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
 		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
-		Repositories: repositories.Paths,
+		Repositories: repositories.Paths, ChooseLimit: desktop.Desktop{}.ChooseLimit,
 		Terminals: func(server string) control.Terminals {
 			return &terminals.Finder{Server: server, Program: claude.Installed, States: claude.States}
 		},

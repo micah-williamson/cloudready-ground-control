@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -58,6 +59,8 @@ type App struct {
 	Repositories func(ctx context.Context, folder string) ([]string, error)
 	// Terminals gives what finds agents in terminals that are connected to a CloudReady. Without it, none are found, and none can be ended.
 	Terminals func(server string) control.Terminals
+	// ChooseLimit is the question of the system for the agent limit. Without it, CloudReady can't open that here.
+	ChooseLimit control.LimitPicker
 }
 
 // Icon is the one in the taskbar.
@@ -78,6 +81,7 @@ func commands() []command {
 		{"install", "Connect this computer to CloudReady. Copy the command with its key from there", App.install},
 		{"folder", "Show the folder that agents work in, or change it, such as: folder ~/dev", App.folder},
 		{"permissions", "Show what agents may do, or change it, such as: permissions --deploy ask", App.permissions},
+		{"limit", "Show how many agents run at a time, or change it, such as: limit 10", App.limit},
 		{"websites", "Show the websites for \"Only these websites\", or change them, such as: websites --add example.com", App.websites},
 		{"logins", "Show the logins that agents may read for deploying, or change them, such as: logins --add ~/.aws", App.logins},
 		{"approve", "Answer what waits for you: new chats, and what agents of others want to push or deploy", App.approve},
@@ -554,6 +558,38 @@ func (a App) permissions(ctx context.Context, arguments []string) error {
 	return a.offer(ctx, now)
 }
 
+// ---- limit
+
+func (a App) limit(_ context.Context, arguments []string) error {
+	var wanted *string
+	if len(arguments) > 0 && !strings.HasPrefix(arguments[0], "-") {
+		wanted, arguments = &arguments[0], arguments[1:]
+	}
+	if _, err := a.flags("limit", arguments, nil); err != nil {
+		return err
+	}
+	now, err := a.Store.Load()
+	if err != nil {
+		return err
+	}
+	if wanted != nil {
+		limit, err := strconv.Atoi(*wanted)
+		if err != nil {
+			return fmt.Errorf("%q isn't a number. The agent limit can be from 1 to %d", *wanted, protocol.MaxAgentLimit)
+		}
+		if now, err = a.Store.Change(func(s *settings.Settings) error { return s.SetAgentLimit(limit) }); err != nil {
+			return err
+		}
+		a.journal().Write("Changed the agent limit to %d", limit)
+	}
+	fmt.Fprintf(a.Out, "Agent limit: %d\n", now.AgentLimit)
+	if wanted == nil {
+		return nil
+	}
+	fmt.Fprintln(a.Out, "This counts at once. Agents that run aren't stopped: while there are more, no new one starts.")
+	return a.poke()
+}
+
 // ---- websites
 
 func (a App) websites(_ context.Context, arguments []string) error {
@@ -719,7 +755,7 @@ func (a App) status(ctx context.Context, arguments []string) error {
 		return broken
 	}
 	if running {
-		fmt.Fprintf(a.Out, "\nAgents: %d\n", len(said.State.Agents))
+		fmt.Fprintf(a.Out, "\nAgents: %d of %d\n", len(said.State.Agents), said.State.Settings.AgentLimit)
 		for _, one := range said.State.Agents {
 			name := one.Name
 			if one.By != "" {
@@ -849,9 +885,15 @@ func (a App) run(ctx context.Context, arguments []string) error {
 		return err
 	}
 	defer unlock()
-	c, err := control.New(control.Config{
+	var c *control.Control
+	show := func(protocol.Shown) { // the agent limit is all that there is
+		if a.ChooseLimit != nil {
+			go c.ChooseLimit(a.ChooseLimit)
+		}
+	}
+	c, err = control.New(control.Config{
 		Version: a.Version, Computer: computer(), System: system(), NoSandbox: noSandbox(), Store: a.Store, Journal: a.journal(), Runner: a.Runner,
-		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories, Terminals: a.Terminals, Open: a.Open,
+		Desktop: a.Desktop, Times: a.Times, Programs: a.programs(), Repositories: a.Repositories, Terminals: a.Terminals, Open: a.Open, Show: show,
 	})
 	if err != nil {
 		return err

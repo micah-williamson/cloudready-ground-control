@@ -168,7 +168,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "outpost approve", "Shop: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1 of 6", "Why?", "outpost approve", "Shop: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
@@ -575,5 +575,56 @@ func TestStatusSaysWhenThereIsANewerVersion(t *testing.T) {
 	r.App.Version = "0.1.0-dev"
 	if said := r.must("status"); strings.Contains(said, "newer") || asked != 0 {
 		t.Errorf("a build from source asked %d times: %s", asked, said)
+	}
+}
+
+func TestLimit(t *testing.T) {
+	r := set(t)
+	if _, err := r.do("limit"); err == nil {
+		t.Error("there is a limit before the installation")
+	}
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.must("stop")
+	r.service.over.Wait()
+	has(t, r.must("limit"), "Agent limit: 6")
+	has(t, r.must("limit", "10"), "Agent limit: 10", "counts at once", "outpost start")
+	for _, wrong := range []string{"0", "51", "many", "1.5"} {
+		if said, err := r.do("limit", wrong); err == nil {
+			t.Errorf("%s: %s", wrong, said)
+		}
+	}
+	if _, err := r.do("limit", "3", "4"); err == nil {
+		t.Error("two limits")
+	}
+	if s, err := r.Store.Load(); err != nil || s.AgentLimit != 10 {
+		t.Errorf("%d, %v", s.AgentLimit, err)
+	}
+	has(t, r.must("help"), "limit 10")
+}
+
+func TestLimitWhileOutpostRuns(t *testing.T) {
+	r := set(t)
+	asked := make(chan int, 10)
+	r.ChooseLimit = func(_ context.Context, now int, _ []int) (int, error) { asked <- now; return 7, nil }
+	r.service.app.ChooseLimit = r.ChooseLimit
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(1)
+	r.must("limit", "9")
+	if hello := r.server.Connected(2); hello.AgentLimit != 9 {
+		t.Errorf("%+v", hello)
+	}
+	// The page can open the question of the system, and only the person changes it there
+	r.server.Send(protocol.Show{What: protocol.AgentLimit})
+	if now := <-asked; now != 9 {
+		t.Error(now)
+	}
+	if hello := r.server.Connected(3); hello.AgentLimit != 7 {
+		t.Errorf("%+v", hello)
 	}
 }

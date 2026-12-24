@@ -245,6 +245,48 @@ func TestChooseFolder(t *testing.T) {
 	choose("", "", true)
 }
 
+func TestChooseLimit(t *testing.T) {
+	c := ownBus(t)
+	n := &notifications{can: []string{"body", "body-markup", "actions"}}
+	own(t, c, notes, notesPath, n)
+	dialogs, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
+	t.Setenv("PATH", dialogs)
+	dialog := func(name, then string) {
+		t.Helper()
+		script := "#!/bin/sh\necho " + name + " \"$@\" > '" + asked + "'\n" + then + "\n"
+		if err := os.WriteFile(filepath.Join(dialogs, name), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose := func(want int, call string, told bool) {
+		t.Helper()
+		os.Remove(asked)
+		before, _ := n.count()
+		got, err := (Desktop{}).ChooseLimit(t.Context(), 12, []int{1, 12, 50})
+		if err != nil || got != want {
+			t.Errorf("%d, %v", got, err)
+		}
+		if made, _ := os.ReadFile(asked); !strings.Contains(string(made), call) || call == "" && len(made) > 0 {
+			t.Errorf("called as %s", made)
+		}
+		if after, _ := n.count(); (after > before) != told {
+			t.Errorf("told: %v", after > before)
+		}
+	}
+	dialog("zenity", "echo 20")
+	choose(0, "", true) // without a screen
+	if got := n.shown[0]; !strings.HasPrefix(got, "Agent limit: 12|") || !strings.Contains(got, "outpost limit 10") {
+		t.Error(got)
+	}
+	t.Setenv("DISPLAY", ":99")
+	choose(20, "--min-value=1 --max-value=50 --value=12", false)
+	dialog("zenity", "exit 1") // closed
+	choose(0, "zenity", false)
+	os.Remove(filepath.Join(dialogs, "zenity"))
+	dialog("kdialog", "echo 50")
+	choose(50, limitText+" 1 12 50", false)
+}
+
 // watcher is the part of a desktop that shows icons.
 type watcher struct{ icons chan string }
 
@@ -371,7 +413,36 @@ func TestTray(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	see("No agents")
+	// open is what the desktop says when the menu comes up and goes away.
+	open := func(what string) {
+		t.Helper()
+		if err := menu.Call(about+".Event", 0, int32(0), what, dbus.MakeVariant(0), uint32(0)).Err; err != nil {
+			t.Fatal(err)
+		}
+	}
+	order := func() []string {
+		var version uint32
+		var all layout
+		if err := menu.Call(about+".GetLayout", 0, int32(0), int32(1), []string{}).Store(&version, &all); err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for _, child := range all.Children {
+			var one layout
+			dbus.Store([]any{child.Value()}, &one)
+			text, line := one.What["label"].Value().(string)
+			if !line {
+				text = "---"
+			}
+			texts = append(texts, text)
+		}
+		return texts
+	}
+	agent := func(n int, name string) protocol.Start {
+		return protocol.Start{Start: fmt.Sprint("start_", n), Chat: fmt.Sprint("chat_", n), Name: name, Product: fake.Product, Key: fake.Key, Lasts: 600_000}
+	}
+
+	see("office-desktop: No agents")
 	see("Folder: " + filepath.Join("~", "shop"))
 	see("Permissions > Deploy: Ask > *Ask")
 	press("Permissions > Deploy: Ask > Never")
@@ -380,19 +451,67 @@ func TestTray(t *testing.T) {
 		t.Errorf("%+v, %v", saved, err)
 	}
 	server.Connected(2)
-	server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "a_b", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
-	see("1 agent, none working")
-	see("a__b (listening)") // a single _ would mark a key
+	press("Agent limit: 6 > 10")
+	see("Agent limit: 10 > *10")
+	if hello := server.Connected(3); hello.AgentLimit != 10 {
+		t.Errorf("%+v", hello)
+	}
+	server.Send(agent(1, "a_b"))
+	see("office-desktop: 1 of 10 agents, none working")
+	see("a__b (waiting) > Stop this agent") // a single _ would mark a key
 	runner.Agent(t, 1).Host.Working(true)
 	see("a__b (working)")
-	press("a__b (working)") // there is no browser here, and it goes on
+	press("a__b (working) > Open chat") // there is no browser here, and it goes on
+	server.Send(protocol.Name{Start: "start_1", Name: "Gift wrapping"})
+	see("Gift wrapping (working) > Open chat")
+
+	// While the menu is open, nothing moves: an agent that comes is there afterwards. The words still change
+	server.Send(agent(2, "Prices"))
+	second := runner.Agent(t, 2)
+	third := see("Prices (waiting) > Stop this agent")
+	open("opened")
+	time.Sleep(50 * time.Millisecond)
+	before := len(order())
+	first := see("Gift wrapping (working) > Stop this agent")
+	server.Send(agent(3, "Blog"))
+	runner.Agent(t, 3)
+	second.Host.Working(true)
+	see("Prices (working)")
+	see("office-desktop: 3 of 10 agents, 2 working")
+	server.Send(protocol.Stop{Start: "start_1"})
+	fake.Eventually(t, "it stopped", func() bool { return server.States("start_1") == "starting running stopped" })
+	see("office-desktop: 2 of 10 agents, 1 working")
+	if now := order(); len(now) != before {
+		t.Errorf("the open menu has others: %q", now)
+	}
+	// What was shown for the first agent does nothing to another one, also when it is pressed now
+	menu.Call(about+".Event", 0, first, "clicked", dbus.MakeVariant(0), uint32(0))
+	open("closed")
+	see("Blog (waiting) > Stop this agent")
+	if see("Prices (working) > Stop this agent") != third {
+		t.Error("an entry that stays became another one")
+	}
+	if now := order(); !slices.Equal(now[:6], []string{"office-desktop: 2 of 10 agents, 1 working", "---", "Shop", "Prices (working)", "Blog (waiting)", "---"}) {
+		t.Errorf("%q", now)
+	}
+	menu.Call(about+".Event", 0, first, "clicked", dbus.MakeVariant(0), uint32(0)) // it is gone
+	time.Sleep(50 * time.Millisecond)
+	if got := []string{server.States("start_2"), server.States("start_3")}; !slices.Equal(got, []string{"starting running", "starting running"}) {
+		t.Errorf("others stopped: %q", got)
+	}
+	press("Blog (waiting) > Stop this agent")
+	see("office-desktop: 1 of 10 agents, 1 working")
+	if server.States("start_2") != "starting running" || server.States("start_3") != "starting running stopped" {
+		t.Errorf("start_2: %s, start_3: %s", server.States("start_2"), server.States("start_3"))
+	}
+
 	press("Permissions > Sandbox: On > Off")
 	see("Permissions > Sandbox: Off > *Off")
 	see("Permissions > 1 agent that runs keeps its earlier ones")
 	press("Stop all agents")
-	see("No agents")
+	see("office-desktop: No agents")
 	press("Log out sam@example.com")
-	see("Not logged in")
+	see("office-desktop: Logged out")
 	fake.Eventually(t, "CloudReady knows", func() bool { return server.Known() == "" })
 	press("Log in") // there is no browser here either
 	see("The code is " + fake.Code)
@@ -411,7 +530,7 @@ func TestTray(t *testing.T) {
 		}
 	}
 	<-changed
-	if _, still := read()["a__b (working)"]; still {
+	if _, still := read()["Prices (working)"]; still {
 		t.Error("the chat is still there")
 	}
 	press("Quit Outpost")

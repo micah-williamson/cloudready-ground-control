@@ -1,0 +1,266 @@
+package view
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+)
+
+func state(agents ...control.Agent) control.State {
+	s := settings.Defaults()
+	s.Account = "sam@example.com"
+	return control.State{Called: "sam-desktop", Link: link.Status{State: link.Connected}, Settings: s, Sandbox: protocol.SandboxOn, Agents: agents}
+}
+
+func runs(name, product string, change func(*control.Agent)) control.Agent {
+	a := control.Agent{Start: "start_" + name, Chat: "chat_" + name, Name: name, Product: product, State: protocol.Running}
+	if change != nil {
+		change(&a)
+	}
+	return a
+}
+
+func noras(product string, change func(*control.Agent)) control.Agent {
+	a := runs("nora", product, change)
+	a.By, a.Chat, a.Name = "Nora Lindqvist", "", ""
+	return a
+}
+
+// text writes the agents as someone sees them: those that need the person, and then the products.
+func text(v State) string {
+	var lines []string
+	agents := func(all []Agent) {
+		for _, a := range all {
+			lines = append(lines, fmt.Sprintf("  %s: %s", a.Name, a.Doing.Text))
+		}
+	}
+	lines = append(lines, v.Name+": "+v.Count, v.Status.Text)
+	agents(v.Needs)
+	for _, p := range v.Products {
+		lines = append(lines, p.Name)
+		agents(p.Agents)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestWhatNeedsThePersonComesFirstAndThenTheProducts(t *testing.T) {
+	works := func(a *control.Agent) { a.Working = true }
+	v := Of(state(
+		runs("Console agent, Orchard", "Orchard", works),
+		runs("Gift wrapping", "Shop", func(a *control.Agent) { a.Asks = 1 }),
+		runs("Blog", "blog", nil),
+		noras("Shop", func(a *control.Agent) { a.Yours = []control.Yours{{Request: "request_1", By: "Nora Lindqvist"}} }),
+		runs("Console agent, Shop", "Shop", works),
+		runs("Prices", "Orchard", nil),
+	))
+	want := `sam-desktop: 6 of 6 agents, 2 working
+2 need you
+  Nora Lindqvist’s agent: Asks you something
+  Gift wrapping: Asks you something in its chat
+blog
+  Blog: Waits for you to write
+Orchard
+  Console agent, Orchard: Working
+  Prices: Waits for you to write
+Shop
+  Console agent, Shop: Working`
+	if got := text(v); got != want {
+		t.Errorf("got\n%s\n\nwant\n%s", got, want)
+	}
+	if v := Of(state()); v.Count != "No agents" || v.Status != (Status{"Connected", Good}) || v.Trouble != nil || v.Products != nil {
+		t.Errorf("%+v", v)
+	}
+}
+
+func TestHowAnAgentIs(t *testing.T) {
+	for _, c := range []struct {
+		change       func(*control.Agent)
+		mine, theirs string // the short words, with ! when it needs the person at this computer
+	}{
+		{nil, "waiting", "waiting"},
+		{func(a *control.Agent) { a.State = protocol.Starting }, "starting", "starting"},
+		{func(a *control.Agent) { a.State = protocol.Waiting }, "waits for you!", "waits for you!"},
+		{func(a *control.Agent) { a.Working = true }, "working", "working"},
+		{func(a *control.Agent) { a.Working, a.Asks = true, 1 }, "needs you!", "waits for an answer"},
+		{func(a *control.Agent) { a.Needs = protocol.Safeguard }, "needs you!", "waits for an answer"},
+		{func(a *control.Agent) { a.Needs = protocol.Unknown }, "needs you!", "waits for an answer"},
+		{func(a *control.Agent) { a.Needs = protocol.UsageLimit }, "at the usage limit", "at the usage limit"},
+		{func(a *control.Agent) { a.Needs, a.Asks = protocol.UsageLimit, 1 }, "needs you!", "waits for an answer"},
+	} {
+		for _, one := range []struct {
+			agent control.Agent
+			want  string
+		}{{runs("a", "Shop", c.change), c.mine}, {noras("Shop", c.change), c.theirs}} {
+			got, needs := agent(one.agent)
+			if needs {
+				got.Short += "!"
+			}
+			if got.Short != one.want {
+				t.Errorf("%+v is %q, not %q", one.agent, got.Short, one.want)
+			}
+			if got.Chat != (one.agent.By == "") {
+				t.Errorf("%s: a chat to open is %v", got.Name, got.Chat)
+			}
+		}
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	waits := noras("Shop", func(a *control.Agent) { a.State, a.Folder = protocol.Waiting, "~/shop" })
+	one, _ := agent(waits)
+	if want := (Question{ID: "start_nora", Title: "Start an agent for Nora Lindqvist?", Text: "Shop, in ~/shop", Yes: "Start", No: "Not now"}); len(one.Questions) != 1 || one.Questions[0] != want || !one.Waits {
+		t.Errorf("%+v", one)
+	}
+	pushes := noras("Shop", func(a *control.Agent) {
+		y := control.Yours{Request: "request_1", By: "Nora Lindqvist", Product: "Shop", Folder: "~/shop", Permission: protocol.AskedPushMain, Exact: "git push origin main"}
+		d := y
+		d.Request, d.Permission, d.Exact, d.Logins = "request_2", protocol.AskedDeploy, "make deploy\u202e", []string{"AWS"}
+		a.Yours = []control.Yours{y, d}
+	})
+	one, _ = agent(pushes)
+	for i, want := range []Question{
+		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "> git push origin main", "Allow once", "Don’t allow"},
+		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command can read your logins: AWS.", "> make deploy[U+202E]", "Allow once", "Don’t allow"},
+	} {
+		if one.Questions[i] != want {
+			t.Errorf("%+v", one.Questions[i])
+		}
+	}
+}
+
+func TestTrouble(t *testing.T) {
+	at := func(change func(*control.State)) State { s := state(); change(&s); return Of(s) }
+	for _, c := range []struct {
+		v             State
+		status, title string
+		do            Do
+	}{
+		{at(func(s *control.State) { s.Link.State = link.Pausing }), "Not connected", "CloudReady can’t be reached", TryAgain},
+		{at(func(s *control.State) { s.Link.State = link.TooOld }), "Not connected", "There is a newer version of Outpost", ""},
+		{at(func(s *control.State) { s.Link.State = link.LoggedOut }), "Logged out", "Logged out", LogIn},
+		{at(func(s *control.State) { s.Broken = "a comma is missing" }), "No agent can start", "The settings are broken, so no agent starts", ""},
+	} {
+		if c.v.Trouble == nil || c.v.Status.Text != c.status || c.v.Trouble.Title != c.title || c.v.Trouble.Do != c.do || (c.do == "") != (c.v.Trouble.Label == "") {
+			t.Errorf("%+v: %+v", c.v.Status, c.v.Trouble)
+		}
+	}
+	if v := at(func(s *control.State) { s.Link.State, s.Notice = link.LoggedOut, "The code is KDRT-4821" }); v.Trouble.Text != "The code is KDRT-4821" || !v.Off {
+		t.Errorf("%+v", v.Trouble)
+	}
+	if v := at(func(s *control.State) { s.Ending = true }); v.Status.Text != "Stopping…" || !v.Settings.Locked || v.Trouble != nil {
+		t.Errorf("%+v", v)
+	}
+}
+
+func words(g Group) string {
+	var all []string
+	for _, s := range g.Settings {
+		all = append(all, s.Label+": "+s.Word)
+	}
+	return strings.Join(all, "\n")
+}
+
+func TestSettings(t *testing.T) {
+	s := state()
+	home, _ := os.UserHomeDir()
+	s.Settings.CommonFolder = filepath.Join(home, "dev")
+	s.Refused = [control.Refused]string{1: "a.example", 3: "b.example"}
+	v := Of(s).Settings
+	if v.Limit != 6 || !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 50}) || v.MostAgents != 50 || v.Locked {
+		t.Errorf("%+v", v)
+	}
+	if !slices.Equal(v.Folders, []string{filepath.Join("~", "dev")}) || !slices.Equal(v.Refused, []string{"a.example", "b.example"}) || v.Others.Settings != nil {
+		t.Errorf("%+v", v)
+	}
+	if got := words(v.Sandbox); got != "Sandbox: On\nAgent’s internet: Allow\nBrowser, localhost: Restricted ports\nBrowser, public internet: Ask" {
+		t.Error(got)
+	}
+	s.Settings.AgentLimit = 12
+	s.Settings.Products = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}
+	v = Of(s).Settings
+	if !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30, 50}) || words(v.Others) != "Push to main, and merge: You are asked\nDeploy: You are asked" {
+		t.Errorf("%+v", v)
+	}
+	if strings.Contains(words(v.Permissions), "main, and merge: You") {
+		t.Errorf("those of others are there twice: %s", words(v.Permissions))
+	}
+	for sandbox, want := range map[protocol.Sandbox]string{protocol.SandboxOff: "Off", protocol.SandboxNone: "None on this system"} {
+		s.Sandbox = sandbox
+		all := Of(s).Settings.Sandbox.Settings
+		if all[0].Word != want || all[0].Gray != (sandbox == protocol.SandboxNone) || !all[1].Gray || !all[2].Gray || !all[3].Gray {
+			t.Errorf("%s: %+v", sandbox, all)
+		}
+	}
+}
+
+func TestEverySettingCanBeSet(t *testing.T) {
+	s := state()
+	s.Settings.Products, s.Settings.Logins = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}, []string{"/home/sam/.aws"}
+	v := Of(s).Settings
+	seen := 0
+	for _, g := range []Group{v.Permissions, v.Sandbox, v.Others} {
+		for _, one := range g.Settings {
+			seen++
+			for _, value := range one.Values {
+				now := s.Settings
+				if err := change(&now, one.ID, value.Value); err != nil {
+					t.Errorf("%s %s: %v", one.ID, value.Value, err)
+				}
+				after := s
+				after.Settings, after.Sandbox = now, now.Sandbox
+				w := Of(after).Settings
+				if !slices.ContainsFunc(slices.Concat(w.Permissions.Settings, w.Sandbox.Settings, w.Others.Settings), func(is Setting) bool {
+					return is.ID == one.ID && is.Value == value.Value && is.Word == value.Word
+				}) {
+					t.Errorf("%s isn't %s", one.ID, value.Value)
+				}
+			}
+		}
+	}
+	if seen != len(settings.Choices)+1 {
+		t.Errorf("%d settings", seen)
+	}
+	if change(&s.Settings, "server", "x") == nil {
+		t.Error("something else can be set")
+	}
+}
+
+func TestNotes(t *testing.T) {
+	const line = "To open a login for deploying, run: outpost logins"
+	for _, c := range []struct {
+		deploy  protocol.Permission
+		sandbox protocol.Sandbox
+		logins  []string
+		want    bool
+	}{
+		{protocol.Never, protocol.SandboxOn, nil, false},
+		{protocol.Ask, protocol.SandboxOn, nil, true},
+		{protocol.Allow, protocol.SandboxOn, nil, true},
+		{protocol.Allow, protocol.SandboxOn, []string{"/home/sam/.aws"}, false},
+		{protocol.Allow, protocol.SandboxOff, nil, false},
+		{protocol.Allow, protocol.SandboxNone, nil, false},
+	} {
+		s := state()
+		s.Settings.Permissions.Deploy, s.Sandbox, s.Settings.Logins = c.deploy, c.sandbox, c.logins
+		if got := slices.Contains(Of(s).Settings.Permissions.Notes, line); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+	early := func(a *control.Agent) { a.Earlier = true }
+	for want, s := range map[string]control.State{
+		"1 agent that runs keeps its earlier ones":  state(runs("a", "Shop", early), runs("b", "Shop", nil)),
+		"2 agents that run keep their earlier ones": state(runs("a", "Shop", early), runs("b", "Shop", early)),
+	} {
+		if notes := Of(s).Settings.Permissions.Notes; notes[len(notes)-1] != want {
+			t.Errorf("%q", notes)
+		}
+	}
+}

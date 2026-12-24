@@ -1,0 +1,131 @@
+package view
+
+import (
+	"slices"
+
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+)
+
+// Settings are what the person can change in Outpost.
+type Settings struct {
+	// Limit is how many agents run at a time. Limits are those that a menu offers, and MostAgents is the highest that it can be.
+	Limit      int
+	Limits     []int
+	MostAgents int
+	// Permissions, Sandbox and Others are what agents may do. Others is only there while agents of others can start here.
+	Permissions, Sandbox, Others Group
+	// Folders are all that agents work in, as people see them.
+	Folders []string
+	// Refused are websites that agents couldn't open, and that the person can add to the list.
+	Refused []string
+	Account string
+	// Locked says that nothing here can be changed now, such as while the settings file is broken.
+	Locked bool
+}
+
+// Group is some settings that belong together.
+type Group struct {
+	Settings []Setting
+	// Notes are for below them, such as from when on a change counts.
+	Notes []string
+}
+
+// Setting is one with some values to choose from. The Action to change it is Set, with its ID and the Value.
+type Setting struct {
+	// ID is the flag of a permission, or "sandbox".
+	ID    string
+	Label string
+	// Value is the present one. Word is how people see it.
+	Value, Word string
+	Values      []Value
+	// Gray says that it doesn't count now, such as one of the sandbox while that is off.
+	Gray bool
+}
+
+// Value is one that a setting can have.
+type Value struct{ Value, Word string }
+
+const theSandbox = "sandbox"
+
+func settingsOf(s control.State) Settings {
+	v := Settings{
+		Limit: s.Settings.AgentLimit, Limits: s.Settings.AgentLimits(), MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
+		Locked: s.Broken != "" || s.Ending,
+	}
+	for _, folder := range s.Settings.Folders() {
+		v.Folders = append(v.Folders, settings.Show(folder))
+	}
+	for _, name := range s.Refused {
+		if name != "" {
+			v.Refused = append(v.Refused, name)
+		}
+	}
+	v.Sandbox.Settings = []Setting{sandbox(s)}
+	shared := slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return p.Others == protocol.Yes })
+	for _, c := range settings.Choices {
+		now := c.Get(s.Settings)
+		one := Setting{ID: c.Flag, Label: c.Menu, Value: string(now), Word: c.Word(now)}
+		for _, value := range c.Values {
+			one.Values = append(one.Values, Value{string(value), c.Word(value)})
+		}
+		switch {
+		case c.InSandbox():
+			one.Gray = s.Sandbox != protocol.SandboxOn
+			v.Sandbox.Settings = append(v.Sandbox.Settings, one)
+		case c.ForOthers():
+			if shared {
+				v.Others.Settings = append(v.Others.Settings, one)
+			}
+		case c.Flag == "chat-logins" && (!s.Settings.NeedsLogins() || len(s.Settings.Logins) == 0): // no login is open that it could be about
+		default:
+			v.Permissions.Settings = append(v.Permissions.Settings, one)
+		}
+	}
+	// A menu has no place to type a path, so it can only name the command
+	if s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() && len(s.Settings.Logins) == 0 {
+		v.Permissions.Notes = append(v.Permissions.Notes, "To open a login for deploying, run: outpost logins")
+	}
+	v.Permissions.Notes = append(v.Permissions.Notes, "Changes count for agents that start from now on")
+	earlier := 0
+	for _, a := range s.Agents {
+		if a.Earlier {
+			earlier++
+		}
+	}
+	switch {
+	case earlier == 1:
+		v.Permissions.Notes = append(v.Permissions.Notes, "1 agent that runs keeps its earlier ones")
+	case earlier > 1:
+		v.Permissions.Notes = append(v.Permissions.Notes, Number(earlier, "agent")+" that run keep their earlier ones")
+	}
+	if v.Others.Settings != nil {
+		v.Others.Notes = []string{"They never may more than your own agents"}
+	}
+	return v
+}
+
+func sandbox(s control.State) Setting {
+	one := Setting{ID: theSandbox, Label: "Sandbox", Value: string(s.Sandbox), Word: "On", Values: []Value{{string(protocol.SandboxOn), "On"}, {string(protocol.SandboxOff), "Off"}}}
+	switch s.Sandbox {
+	case protocol.SandboxOff:
+		one.Word = "Off"
+	case protocol.SandboxNone:
+		one.Word, one.Gray, one.Values = "None on this system", true, nil
+	}
+	return one
+}
+
+// change makes the change of a Set.
+func change(s *settings.Settings, id, value string) error {
+	if id == theSandbox {
+		return s.SetSandbox(value)
+	}
+	for _, c := range settings.Choices {
+		if c.Flag == id {
+			return c.Set(s, value)
+		}
+	}
+	return errUnknown
+}
