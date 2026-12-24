@@ -43,6 +43,7 @@ type trial struct {
 	open      func(address string) error // in the browser
 	show      func(protocol.Shown)
 	pick      control.Picker
+	move      control.MoveAsker
 	together  func(ctx context.Context, folder, path string) ([]string, error)
 }
 
@@ -111,7 +112,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show, Move: r.move})
 	if err != nil {
 		r.t.Fatal(err)
 	}

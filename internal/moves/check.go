@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
@@ -28,7 +29,7 @@ func check(ctx context.Context, r *Record) error {
 	defer done()
 	var reasons []string
 	say := func(text string, values ...any) {
-		if text = fmt.Sprintf(text, values...); !slices.Contains(reasons, text) {
+		if text = protocol.Line(fmt.Sprintf(text, values...), 600); !slices.Contains(reasons, text) {
 			reasons = append(reasons, text)
 		}
 	}
@@ -179,6 +180,11 @@ func (r *Record) git(ctx context.Context, say func(string, ...any)) error {
 				repair.Trees = append(repair.Trees, t.Path)
 			case t.Locked:
 				say("%s has the locked worktree %s, which isn’t there now. Connect its disk, or unlock it.", show(at), show(t.Path))
+			default:
+				// Git would write a .git into any folder that is only named here, and an agent can have written that name
+				if _, err := os.Lstat(t.Path); err == nil {
+					say("%s names %s as its worktree, but that doesn’t lead back to it. Run “git worktree repair” there first, or delete that folder.", show(at), show(t.Path))
+				}
 			}
 		}
 		if len(repair.Trees) > 0 {

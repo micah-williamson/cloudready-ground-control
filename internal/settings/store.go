@@ -61,6 +61,9 @@ func (s Store) Running() string { return s.path("running.lock") }
 // Projects is where it is kept in which project the agents of each product worked last. Agents have a say in that, so it isn't in the settings.
 func (s Store) Projects() string { return s.path("projects.json") }
 
+// Moves has the projects that were moved into the folder of their product, and what is needed to bring them back.
+func (s Store) Moves() string { return s.path("moves.json") }
+
 // Agents has a folder for each agent that runs now.
 func (s Store) Agents() string { return s.path("agents") }
 
@@ -203,7 +206,7 @@ func remove(path string) error {
 
 // Remove deletes all files of Outpost, and its folder. It only takes away what it knows, so a file of someone else is never lost.
 func (s Store) Remove() error {
-	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
+	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Moves(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
 	var failed []error
 	for _, name := range append(append(names, unfinished...), s.Folder) {

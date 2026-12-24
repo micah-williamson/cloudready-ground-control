@@ -276,6 +276,9 @@ func (j Journal) back(ctx context.Context, k kept) error {
 		}
 		if err != nil {
 			stay[f.Path] = true
+			if link, ok := errors.AsType[*os.LinkError](err); ok { // the paths are said here
+				err = link.Err
+			}
 			failed = append(failed, fmt.Errorf("%s couldn't go back to %s: %w", show(to), show(from), err))
 			continue
 		}
@@ -321,7 +324,7 @@ func (j Journal) Recover(ctx context.Context) (*Record, error) {
 		}
 	}
 	if failed := j.back(ctx, k); failed != nil {
-		return r, errors.Join(err, failed)
+		return r, failed
 	}
 	return r, nil
 }

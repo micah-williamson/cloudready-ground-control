@@ -16,7 +16,8 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
-// Folders finds and checks the folder of a product. It never moves, copies or deletes a file of a project: all that it makes is a new, empty folder.
+// Folders finds and checks the folder of a product. It never moves, copies or deletes a file of a project: all that it makes is a new, empty folder. What
+// moves projects is in moves.go.
 type Folders struct {
 	Store settings.Store
 	// Programs are those that run outside of the sandbox. A folder with one of them in it can't be chosen.
@@ -335,6 +336,13 @@ func (c *Control) ChooseFolder(id string) {
 		}()
 		folder, undo := c.asksFolder(c.life, id, name, alone)
 		if folder == "" {
+			return
+		}
+		given, closed := c.comesAlong(c.life, id, folder)
+		if closed {
+			undo()
+		}
+		if given || closed {
 			return
 		}
 		err := c.Change(fmt.Sprintf("%s has the folder %s, in the menu", name, settings.Show(folder)), func(s *settings.Settings) error {

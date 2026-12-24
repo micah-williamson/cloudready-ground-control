@@ -431,6 +431,21 @@ func TestInTheWay(t *testing.T) {
 	os.Rename(far+"-away", far)
 	p.git(p.dev("shop"), "worktree", "unlock", far)
 
+	// A folder that isn't a worktree, and that Git would make one
+	mine := filepath.Join(p.root, "elsewhere", "mine")
+	p.write(filepath.Join(mine, "a.txt"), "")
+	name := p.dev("shop", ".git", "worktrees", "shop-01", "gitdir")
+	was, _ := os.ReadFile(name)
+	p.write(name, filepath.Join(mine, ".git")+"\n")
+	if _, err := p.journal().Move(t.Context(), p.planned(), all, ""); !strings.Contains(strings.Join(Reasons(err), ""), "doesn’t lead back") {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(mine, ".git")); err == nil {
+		t.Error("it was changed")
+	}
+	p.write(name, string(was))
+	os.RemoveAll(mine)
+
 	if runtime.GOOS != "windows" {
 		link := func(from, to, why string, ids ...string) {
 			t.Helper()
