@@ -204,7 +204,7 @@ const (
 	// arguments are for the browser. It has no name of any server, so nothing in it can reach the internet, not even what it does by itself.
 	arguments = `--host-resolver-rules="MAP * ~NOTFOUND" --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings`
 	// version is the oldest WebView2 Runtime that has all of this. Those of Windows 11 update themselves.
-	version = "106.0.1370.28"
+	version = "112.0.1722.34"
 )
 
 // text gives a function that says a text. Whoever asks takes the memory of it.
