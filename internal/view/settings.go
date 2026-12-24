@@ -122,7 +122,7 @@ func settingsOf(s control.State) Settings {
 		v.Permissions.Notes = append(v.Permissions.Notes, Number(earlier, "agent")+" that run keep their earlier ones")
 	}
 	if v.Others.Settings != nil {
-		v.Others.Notes = []string{"They never may more than your own agents"}
+		v.Others.Notes = []string{"They never get more than your own agents"}
 	}
 	return v
 }

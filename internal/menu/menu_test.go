@@ -188,7 +188,7 @@ Agents of others
     * You are asked
     They are asked
     Never
-  (They never may more than your own agents)
+  (They never get more than your own agents)
 Folders
   (Press one to choose another folder)
   Shop: ~/dev/shop
