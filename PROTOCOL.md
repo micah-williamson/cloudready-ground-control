@@ -199,7 +199,7 @@ Start an agent for a chat.
 **The same `start` can arrive twice, and starts one agent.** CloudReady sends it again on each new connection until it has heard an `agent` message about it. The `key` can be another one then.
 
 - Outpost remembers the ids of starts for 24 hours, also after it was started again.
-- When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Outpost crashed is `stopped`.
+- When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Outpost ended or crashed is `cut-off`.
 - **A chat has one agent.** A `start` with another id, for a chat whose agent is still there, starts nothing. It gets `failed` with `other`. To replace an agent, CloudReady sends `stop` first, and `start` after it has heard `stopped`.
 
 **With `takes`, the new agent starts in the folder that the one in the terminal is in, when that is in the folder of the product, and otherwise in the folder of the product itself.** Taking over gives it no access to anything outside of that folder. The one in the terminal continues until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
@@ -460,10 +460,13 @@ How the agent of a start is doing, each time that this changes.
 | `starting` | It was approved, or needs no approval |
 | `running` | The agent runs. Whether it is in its chat, CloudReady sees by itself |
 | `declined` | "Not now" on the desktop |
-| `stopped` | By a `stop`, by the person in Outpost, or because Outpost ends |
+| `stopped` | By a `stop`, by the person in Outpost, or by something that they changed there |
+| `cut-off` | It was here when Outpost ended or crashed, and nobody had stopped it. In a version before 5 this is `stopped` too |
 | `failed` | It couldn't start, or it broke. Always has a `reason`, which no other state has |
 
-Nothing comes after `declined`, `stopped` and `failed`. "Try again" is a new `start` with an id of its own.
+Nothing comes after `declined`, `stopped`, `cut-off` and `failed`. "Try again" is a new `start` with an id of its own.
+
+**An agent that was cut off comes back.** After the next `hello`, CloudReady sends a new `start` for its chat, as for one that it thought was there and that isn't in the `hello`. It sends them one after the other, the oldest first: the next one when the one before is `running`, waits for the person, or didn't start. It doesn't for one that the person stopped, wherever that was, one that `failed`, and one that was cut off again and again within minutes. The new agent is another one: it hears from CloudReady what was said in the chat, and that the one before was cut off.
 
 | `reason` | |
 | --- | --- |
@@ -730,7 +733,7 @@ Outpost tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a m
 | `withdraw` | A request that isn't sent again after a `hello` is over |
 | `name` | CloudReady sends the names of the agents in the `hello` |
 
-An agent that CloudReady thought was there, and that isn't in the `hello`, isn't on the computer any more.
+An agent that CloudReady thought was there, and that isn't in the `hello`, isn't on the computer any more. It was [cut off](#agent), so another one starts in its place.
 
 ## Versions
 
@@ -738,7 +741,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 | `protocol` | |
 | --- | --- |
-| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to`, `logins` and `why` in `ask`; the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
+| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to`, `logins` and `why` in `ask`; the state `cut-off` and the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
 | 4 | New: `interrupt`, `notify` and `wake` |
 | 3 | New: `needs`, `blocked` and `choose` |
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |

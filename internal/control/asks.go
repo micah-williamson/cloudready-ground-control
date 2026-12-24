@@ -151,7 +151,7 @@ func (c *Control) askRunner(ctx context.Context, a *agent, r *request) {
 	}
 	answered := func(yes bool) {
 		if yes && !whole {
-			c.browse(c.config.Open, c.now().Server+"/app/"+a.product.ID+"/outposts")
+			c.browse(c.config.Open, c.now().Server+"/app/"+a.product.ID+"/settings/outposts")
 		} else if !c.Answer(y.Request, yes) {
 			c.log("The answer to %s on this computer came too late", y.Request)
 		}

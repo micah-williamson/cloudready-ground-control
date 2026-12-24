@@ -110,5 +110,8 @@ func (a AgentState) before() AgentState {
 	if a.Reason == NotShared {
 		a.Reason = Other
 	}
+	if a.State == CutOff {
+		a.State = Stopped
+	}
 	return a
 }

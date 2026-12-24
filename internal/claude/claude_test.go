@@ -20,6 +20,7 @@ import (
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -31,6 +32,7 @@ import (
 // The variables are those of the tests of the sandbox: OUTPOST_TEST_TOOLS has a pasta that isn't installed, and with
 // OUTPOST_TEST_REQUIRE=1 nothing is left out. OUTPOST_TEST_SELF is a build of testdata/self to use, such as one that has an
 // AppArmor profile. OUTPOST_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
+// OUTPOST_TEST_DOCKER is a folder that has the programs of Docker already, for the test with it.
 var self, pretend string
 
 func TestMain(m *testing.M) {
@@ -736,6 +738,11 @@ func TestAsk(t *testing.T) {
 		t.Error("an answer was remembered")
 	}
 	asks(true, "Bash", map[string]any{"command": "npm test && npm run deploy"}, "deploy: npm test && npm run deploy")
+	// Also when it isn't called by that name alone. What only a script says, the Docker of Outpost refuses
+	for _, push := range []string{"docker push r.example/shop:1", "/usr/bin/docker push r.example/shop:1", "docker login -u a --password-stdin r.example < key && docker push r.example/shop:1", "docker build --push -t r.example/shop:1 .",
+		"sh -c 'docker push r.example/shop:1'", "podman push r.example/shop:1", "npx cdk publish-assets Shop"} {
+		asks(false, "Bash", map[string]any{"command": push}, "deploy: "+push)
+	}
 	asks(true, "Edit", map[string]any{"file_path": r.folder + "/README.md", "new_string": "x"}, "edit: "+settings.Show(filepath.Join(r.folder, "README.md")))
 	before := len(r.questions())
 	if r.may("Read", map[string]any{"file_path": r.folder + "/README.md"}) != "yes" || len(r.questions()) != before {
@@ -906,7 +913,11 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}
-		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, "Docker doesn't run") && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
+		pushes := "Docker doesn't run"
+		if docker.Supported() {
+			pushes = "`docker push`"
+		}
+		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, pushes) && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
 			t.Errorf("%s: %s", c.is, got)
 		}
 	}

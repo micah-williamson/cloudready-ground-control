@@ -101,7 +101,7 @@ func TestWhatIsPressed(t *testing.T) {
 	}
 	cant(Action{Do: Answer, ID: question.ID, Value: No}) // the first one counted
 	cant(Action{Do: OpenAsks, ID: question.ID})
-	if want := []string{server.URL + "/app", server.URL + "/app/chats/chat_start_1", server.URL + "/app/" + fake.Product.ID + "/outposts"}; !slices.Equal(opened, want) {
+	if want := []string{server.URL + "/app", server.URL + "/app/chats/chat_start_1", server.URL + "/app/" + fake.Product.ID + "/settings/outposts"}; !slices.Equal(opened, want) {
 		t.Errorf("opened %q", opened)
 	}
 
