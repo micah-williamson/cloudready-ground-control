@@ -29,6 +29,12 @@ jobs:
             (cd ../elsewhere && GOCACHE=$(mktemp -d) go build -trimpath -buildvcs=false -o ../second ./cmd/outpost)
             cmp ../first ../second
             sha256sum ../first
+            if [ "$GOOS" = linux ]; then
+              go build -trimpath -buildvcs=false -o ../first ./cmd/outpost-window
+              (cd ../elsewhere && GOCACHE=$(mktemp -d) go build -trimpath -buildvcs=false -o ../second ./cmd/outpost-window)
+              cmp ../first ../second
+              sha256sum ../first
+            fi
           done
   test:
     strategy:

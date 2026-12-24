@@ -81,7 +81,7 @@ On Windows, `winget install --id Microsoft.PowerShell` installs PowerShell 7. Wi
 
 ## 3. Download, check and install
 
-Each release has one program for each system. The commands below download it, check it and put it in place. Run the block of your system as a whole. It ends with the version of Outpost. If it stops before that, a download or a check failed, and nothing was installed.
+Each release has one program for each system, and for Linux a second one with the window of Outpost. The commands below download it, check it and put it in place. Run the block of your system as a whole. It ends with the version of Outpost. If it stops before that, a download or a check failed, and nothing was installed.
 
 The check uses the [GitHub CLI](https://cli.github.com), `gh`, in a current version, without an account or login. If yours is missing or too old, the commands download the official release of the GitHub CLI into a temporary folder, compare it with the checksums of that release, use it for this check only and delete it. Nothing is installed for that, and no password is needed.
 
@@ -100,6 +100,7 @@ sh <<'EOF'
   repo=oknormal/cloudready-outpost
   case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) echo "There is no release for $(uname -m)"; exit 1 ;; esac
   file=outpost-linux-$arch
+  window=outpost-window-linux-$arch
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -121,15 +122,22 @@ sh <<'EOF'
   tag=$(latest "$repo")
   url=https://github.com/$repo/releases/download/$tag
   curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl"
-  grep " $file\$" SHA256SUMS | sha256sum -c -
-  "$gh" attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
-    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
-  echo "The checksum and the attestation of $file $tag are right"
+  grep -q " $window\$" SHA256SUMS || window= # releases before the window
+  [ -z "$window" ] || curl -sSfLO "$url/$window"
+  for one in "$file" $window; do
+    grep " $one\$" SHA256SUMS | sha256sum -c -
+    "$gh" attestation verify "$one" --repo "$repo" --bundle attestations.jsonl \
+      --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+    echo "The checksum and the attestation of $one $tag are right"
+  done
   mkdir -p ~/.local/bin
+  [ -z "$window" ] || install -m 755 "$window" ~/.local/bin/outpost-window
   install -m 755 "$file" ~/.local/bin/outpost
   ~/.local/bin/outpost version
 EOF
 ```
+
+`outpost-window` is the window that the icon opens. It has to be in the same folder as `outpost` and of the same version. It uses WebKitGTK 4.1, which many desktops have: see [The window](building.md#the-window) for the package. Where it can't open, the icon has a menu instead, and nothing else is missing.
 
 ### macOS
 
@@ -291,4 +299,4 @@ To update, run `outpost stop`, then step 3 of your system above, then `outpost s
 
 ## Uninstall
 
-`outpost uninstall` disconnects the computer and removes the settings and the autostart. Then delete the program.
+`outpost uninstall` disconnects the computer and removes the settings and the autostart. Then delete the program, and on Linux also `outpost-window` beside it.

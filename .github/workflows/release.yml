@@ -120,7 +120,7 @@ jobs:
           .github/scripts/licenses.sh > dist/LICENSES.txt
           cd dist
           sha256sum outpost-* | tee SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" = 6 ]
+          [ "$(wc -l < SHA256SUMS)" = 8 ]
           # Also as an annotation and in the summary of the run, where they can be read without the files
           text=$(cat SHA256SUMS)
           echo "::notice title=SHA-256::${text//$'\n'/%0A}"
@@ -164,7 +164,13 @@ jobs:
           grep " $FILE\$" SHA256SUMS | "${sum[@]}" -c -
           chmod +x "$FILE"
           case $RUNNER_OS in
-            Linux) file "$FILE" | grep 'statically linked' ;;
+            Linux)
+              file "$FILE" | grep 'statically linked'
+              window=${FILE/outpost-/outpost-window-}
+              grep " $window\$" SHA256SUMS | sha256sum -c -
+              chmod +x "$window"
+              [ "$(./"$window" version)" = "$VERSION" ] # the one of the same version is the only one that Outpost opens
+              ;;
             macOS)
               otool -L "$FILE" | grep Cocoa.framework # the menu bar icon
               vtool -show-build "$FILE" | grep -E 'minos 13\.0'
