@@ -40,7 +40,8 @@ const dns = "169.254.1.1" // pasta answers here, and asks the computer
 //	          sandbox-hold         keeps it open
 //	        the agent
 //	          bash, sh, git …      are this program for the agent: it enters the inner box, and starts the real one there.
-//	                               After Box.Once, it makes a box for this command alone
+//	                               After Box.Once, it makes a box for this command alone. After Box.Lend, Outpost makes
+//	                               all of this once more for the command. See lend.go
 //
 // So it doesn't depend on the agent that commands are in the inner box, as long as it starts them with a shell. A variable such as
 // CLAUDE_CODE_SHELL_PREFIX isn't enough: the settings of a project can switch it off, and a command can write those. git is there
@@ -201,6 +202,10 @@ func (b *box) build() (err error) {
 		if err != nil {
 			return err
 		}
+		if w.at == commandsWay {
+			e := entryOf(l)
+			b.way, l = e, e
+		}
 		b.open(w.way, l)
 		ways = append(ways, mount{"--ro-bind", file, w.at})
 		if w.at == ownWay {
@@ -210,6 +215,17 @@ func (b *box) build() (err error) {
 			b.Proxy = proxy(wayPort, w.direct)
 			back = append(back, mount{"--ro-bind", w.at, w.at})
 		}
+	}
+	if !b.alone {
+		file := filepath.Join(b.Dir, filepath.Base(lendWay))
+		l, err := Listen(file)
+		if err != nil {
+			return err
+		}
+		b.lends(l)
+		b.inside.Lend = lendWay
+		b.Closed = append(b.Closed, lendWay)
+		ways = append(ways, mount{"--ro-bind", file, lendWay})
 	}
 	doorOut, doorIn, err := b.openDoor()
 	if err != nil {
@@ -282,6 +298,7 @@ func (b *box) build() (err error) {
 const (
 	ownWay      = "/run/cloudready-outpost-own"
 	commandsWay = "/run/cloudready-outpost-way"
+	lendWay     = "/run/cloudready-outpost-lend" // For commands of Box.Lend, only in the box of the agent
 	wayPort     = 48123
 )
 
@@ -477,7 +494,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 	last := &tail{}
 	if cmd.Stderr == nil {
 		cmd.Stderr = last
-	} else {
+	} else if _, direct := cmd.Stderr.(*os.File); !direct {
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, last)
 	}
 	result := make(chan error)
@@ -500,6 +517,11 @@ func (b *box) Start(cmd *exec.Cmd) error {
 		var info [128]byte
 		_, _, e := syscall.Syscall6(syscall.SYS_WAITID, 1 /* P_PID */, uintptr(cmd.Process.Pid), uintptr(unsafe.Pointer(&info)), syscall.WEXITED|syscall.WNOHANG|syscall.WNOWAIT, 0, 0)
 		ended := e == 0 && info[0] == byte(syscall.SIGCHLD)
+		select {
+		case <-b.quit:
+			ended = true
+		default:
+		}
 		if ended || time.Now().After(end) {
 			kill(cmd)
 			cmd.Wait()
@@ -557,6 +579,16 @@ func insideWatch() error {
 }
 
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+// only is the start of a command that has this box for itself. All that is left of it ends with the box, which ends with the command.
+func (b *box) only(command string) (cmd *exec.Cmd, started func() error, end func(), err error) {
+	cmd = b.Agent(b.Prefix(), command)
+	return cmd, func() error { return nil }, func() {
+		if cmd.Process != nil {
+			kill(cmd)
+		}
+	}, nil
+}
 
 // --- What runs inside ---
 

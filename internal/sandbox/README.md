@@ -15,6 +15,7 @@ Runs an agent and its commands with access to one folder, which can have many pr
 - `Start` verifies the sandbox and returns an error if it doesn't hold.
 - `Box.Prefix()` is the shell prefix that runs a command inside the sandbox. It isn't needed on Windows.
 - `Config.Open` makes paths and variables available to all commands. `Config.Once` makes them available to one approved command.
+- `Box.Lend` runs one approved command with a login, in a sandbox of its own. See [A login for one command](#a-login-for-one-command).
 - `OUTPOST_PORTS` contains the ports for servers that the person should see. `Box.Dial` connects to them, and [browser](../browser/README.md) shows them in a window.
 - On Linux and Windows, these ports are only open on the computer with `Allow`. On Windows they are at `127.0.0.2`, see `Limits.Address`, and without `Allow` there are none.
 
@@ -36,6 +37,26 @@ Git doesn't write to `config`: it writes to `config.lock` and renames it. A read
 - On macOS and Windows, the rules are for paths, and include these names.
 
 On Linux, single files in the folder of a project, such as `.mcp.json` and the `.git` file of a worktree, are read-only mounts. Linux removes such a mount when somebody outside of the sandbox replaces the file. The mount is made again right away, which took up to 2 milliseconds in tests. A process that waits for this moment can open the file and write to it, also later. A process that made a mount namespace of its own never gets the new mount, so it can write to the file from then on. `Box.Appeared` lists files that were replaced.
+
+## A login for one command
+
+`Config.Open` and `Config.Once` are for what the person opened before the agent started. `Box.Lend` opens a login later, for one command, and nothing else of the agent gets it. The agent gets a text to run in place of the command, which counts once and for one minute. Where the command would start, a new sandbox is made instead:
+
+| | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| What was allowed is written down | In the memory of Outpost | In the memory of Outpost | In a file that no sandbox can open |
+| The command runs in | A second sandbox, with a network of its own | A second set of rules | A third environment |
+| The login | Mounted for reading, only there | A copy, deleted at the end | Opened for reading, only there |
+| What the command leaves running | Ends with the sandbox | Is ended, except what cut itself loose | Ends with the environment |
+
+- The home folder is empty but for the login, and so is the folder for temporary files. Both are deleted at the end.
+- It starts in the folder that was approved. When another folder is there by then, it doesn't run.
+- It has the variables of Outpost and not those of the agent, and no input.
+- The command ends when the agent stops it, and with the agent.
+- The rules for websites and protected files are the same as for other commands.
+- All code of the project that the command runs can read the login while it runs. The agent can change that code until then.
+- Programs can't renew the login. Some fail then, such as `aws` when it has to store a new session.
+- On macOS, a process that cut itself loose from the command can go on without the login. The parts for macOS and Windows have tests, which haven't run on such a computer yet.
 
 ## Network
 

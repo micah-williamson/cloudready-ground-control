@@ -96,6 +96,11 @@ type Box interface {
 	// Once is for one command that the person allowed, and gives the text that the agent has to run in its place.
 	// Exactly that command then runs once with Config.Once open, whatever the agent does with the text.
 	Once(command string) (string, error)
+	// Lend is for one command that the person allowed to read a login, and gives the text that the agent has to run in its place, within a minute.
+	// Exactly that command then runs once, in that folder, in a sandbox of its own that has these files and folders for reading. Neither the agent nor
+	// anything else that it runs can open them, and all that the command started ends with it, before the login is closed again. Its
+	// home folder is empty but for the login, and it gets no input.
+	Lend(command, folder string, read []string) (string, error)
 	// Commands counts what went into the box of the commands. If an agent ran one and this didn't grow, it went past it: stop it.
 	Commands() int
 	// Ports are those of the agent, for pages that the person looks at. No other agent has them. With Allow they are open on 127.0.0.1 of this
