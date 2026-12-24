@@ -2,7 +2,7 @@
 
 Outpost runs on your computer and starts a coding agent for each new chat in [CloudReady](https://cloudready.dev). You open a chat in the browser, and an agent is there. No terminal needed.
 
-![The menu of Outpost on Linux Mint](docs/menu-linux-mint.png)
+<img src="docs/window.png" width="400" alt="The window of Outpost, with a question of someone else’s agent on top">
 
 ## Features
 
@@ -12,7 +12,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
-- **In your taskbar.** See [which agents are running](#the-menu), open their chats, answer what waits for you, change settings or stop them.
+- **In your taskbar.** See [which agents are running](#the-window), open their chats, answer what waits for you, change settings or stop them.
 - **Linux, macOS and Windows.**
 
 Outpost starts [Claude Code](https://claude.com/claude-code). Support for other agents is planned.
@@ -52,12 +52,24 @@ CloudReady can only send a small, fixed set of messages. None of them can contai
 Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, on its Outposts page in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
 - **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
-- **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It never moves, copies or deletes your files.
-- **To change it**, choose "Folders" in the menu, or run `outpost folders`. Your agents that run keep what they started with, and those of others stop.
+- **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
+- **To change it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. Your agents that run keep what they started with, and those of others stop.
 - **After an update from Outpost 0.3**, your products go on in the one folder that they share, for your own agents only. Their agents can open each other's projects until you give each product its own. When a product worked in one project there, and all worktrees of that are in it, Outpost suggests that project.
+- **Projects can move along** when you give one of these products a new folder. See [Moving projects](#moving-projects).
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
 - **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Outpost or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
+
+### Moving projects
+
+When products share a folder and you give one of them another, Outpost lists the projects that could move there. Those that seem to belong to the product are chosen: its agents worked there and no others did, or they have its name. You can change that, or start with an empty folder. Nothing moves before you say so in Outpost on this computer. CloudReady can't ask for it, and neither can an agent in the sandbox.
+
+- **A repository moves with all of its worktrees** in the shared folder, and `git worktree repair` makes them find each other again. It needs Git 2.31 or later. A worktree elsewhere stays where it is. Changes that aren't committed stay as they are.
+- **Moving is renaming**, so it only works on the same disk. Nothing is copied, deleted or replaced.
+- **Outpost first looks for what is in the way:** an agent, a file that is there already, a link or a Git setting that would lead nowhere, a locked worktree that isn't there, or a program of yours that has a file open or works there. Then it moves nothing and says why. On Windows, open files are only noticed while moving, and everything moves back.
+- **All of it moves, or nothing.** Each step is written down first. After a crash or a power cut, Outpost finishes the move or takes it back before any agent starts.
+- **To undo it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. It works as long as nothing else is in the old places.
+- **What has the old paths needs the new ones**, such as terminals, editors, scripts and Python environments. Claude Code keeps its sessions by path, so an agent whose project moved doesn't continue its old session, but starts with what its chat has.
 
 ## Who can use it
 
@@ -67,18 +79,26 @@ You choose on the Outposts page of a product whether others in it can use your c
 - **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
 - **You see whose agents are there**, and can stop them. You don't see what their chats are about. But whoever runs a computer could read what agents did on it.
 - **They get no window on your desktop**, and can't take over agents in your terminals.
-- **The [agent limit](#the-menu)** counts yours and theirs together.
+- **The [agent limit](#the-window)** counts yours and theirs together.
 
-## The menu
+## The window
 
-The icon of Outpost is in the taskbar, or in the menu bar of a Mac. Its menu has the same names for this computer and for the chats as CloudReady, also after you rename one.
+The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on it opens the window. It has the same names for this computer and for the chats as CloudReady, also after you rename one.
 
-- **What waits for you** is at the top, such as a push to main, a new product or a website. A question of an agent in your own chat is answered in the chat. One of an agent of someone else can be answered here.
-- **Your agents** come next, by product. Each has "Open chat" and "Stop this agent".
+- **What waits for you** is at the top, such as a push to main, a new product or an agent that asks you something. A question of an agent in your own chat is answered in the chat. One of an agent of someone else can be answered here.
+- **Your agents** come next, by product. A click on one opens its chat, and "Stop" stops it.
 - **Agents of others** show whose they are and for which product, and nothing of their chats. You can stop them.
-- **Migrate terminal agents** lists your agents that run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
-- **Agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
-- **Folders, permissions and refused websites** can be changed here too.
+- **Migrate** is there when some of your agents run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
+- **Settings** has the agent limit, permissions, folders and refused websites. There you can also stop all agents, log out and quit.
+- **The agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
+
+It closes with Escape or a click beside it, and all of it works with the keyboard. It is light or dark as your system is. Questions that can't wait, such as whether to connect a product, open it by themselves.
+
+### When there is a menu instead
+
+Where the window can't open, the icon has a menu with the same in it. The window needs WebKitGTK 4.1 on Linux and WebView2 on Windows, which many computers have already. See [The window](docs/building.md#the-window) for the package.
+
+Some desktops on Linux always open a menu on a click. "Open Outpost" at its top opens the window. With Wayland, the desktop decides where the window is.
 
 While the menu is open, its entries stay where they are. On Cinnamon this ends after 15 seconds, because it doesn't tell Outpost when a menu closes.
 
@@ -103,7 +123,7 @@ With "Send now" in the chat, the agent also stops what it is writing. If it wait
 
 When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to be started with the command from CloudReady. It can work in any folder.
 
-After you choose "Migrate" in the chat, or the agent under "Migrate terminal agents" in the menu, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+After you choose "Migrate" in the chat, or the agent in the window of Outpost, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
 The new agent starts in the folder of the old one when that is inside [your folder](#the-folder-of-a-product), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
 
@@ -152,7 +172,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 
 An agent can show you a page of a server that it started. Outpost opens it in a browser window with an empty profile and a sandbox of its own. The two browser settings above decide what the page can reach. An agent can't change them, and can only choose which of its ports to show.
 
-- The window opens by itself. After you close it, it stays closed until you write in the chat again or choose "Open page" in the menu.
+- The window opens by itself. After you close it, it stays closed until you write in the chat again or choose "Page" beside the agent in the window of Outpost.
 - **Restricted ports** are those of the servers that the agent started. By default, the page can't reach other local servers or your other programs.
 - With **Ask**, the page can only reach a website on the internet after you allow it.
 - The profile is deleted when the window closes.
@@ -161,7 +181,7 @@ The guarded browser is available on Linux. The version for macOS is experimental
 
 ### Websites
 
-With "Only these websites", everything that isn't on your list is refused. Add websites with `outpost websites --add <name>`, or from "Refused websites" in the menu.
+With "Only these websites", everything that isn't on your list is refused. Add websites with `outpost websites --add <name>`, or from "Refused websites" in the settings of Outpost.
 
 ## Security
 
@@ -182,7 +202,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | --- | --- |
 | `outpost install` | Connect this computer to CloudReady |
 | `outpost connect` | Answer whether this computer is connected to a product, who can use it, and where its folder is |
-| `outpost folders` | Show the folder of each product, and choose others |
+| `outpost folders` | Show the folder of each product, choose others, and move projects there or back |
 | `outpost folder` | Change the folder of one product with a command |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions |
@@ -204,7 +224,7 @@ Run `outpost help` for all commands and options.
 | macOS | `~/Library/Application Support/cloudready-outpost` |
 | Windows | `%LocalAppData%\cloudready-outpost` |
 
-The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Only your user account can read the credential. On Windows it is also encrypted.
+The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
 
 ## Building from source
 

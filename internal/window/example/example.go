@@ -15,6 +15,10 @@ func All() []Example {
 	return []Example{
 		{"well", window.Open{}, Well()},
 		{"needs-you", window.Open{}, NeedsYou()},
+		{"joining", window.Open{}, with(Well(), func(s *window.State) {
+			s.Status = window.Status{Text: "1 needs you", Tone: window.Bad}
+			s.Joining = []window.Joining{{ID: "product_4", Title: "Connect this computer to Garden shop?"}}
+		})},
 		{"no-agents", window.Open{}, with(Well(), func(s *window.State) {
 			s.Line, s.Products, s.Terminals = "No agents", nil, nil
 		})},
@@ -58,7 +62,7 @@ func Well() window.State {
 			}},
 			{Name: "Orchard", Agents: []window.Agent{{ID: "start_3", Name: "Console agent, Orchard", Doing: waits, Chat: true}}},
 		},
-		Terminals: []window.Terminal{{ID: "terminal_1", Name: "Orchard, prices", About: "~/dev/orchard"}, {ID: "terminal_2", Name: "Photo prints", About: "~/dev/prints-api"}},
+		Terminals: []window.Terminal{{ID: "terminal_1", Folder: "~/dev/orchard"}, {ID: "terminal_2", Folder: "~/dev/prints-api", Asked: true}},
 		Settings:  Settings(),
 	}
 }
@@ -71,6 +75,7 @@ func NeedsYou() window.State {
 		Answers: []window.Choice{{Value: "yes", Label: "Allow once", Main: true}, {Value: "no", Label: "Don’t allow"}}}}
 	s.Needs = []window.Agent{{ID: "start_1", Name: "Workstream agent, Gift wrapping", Doing: window.Status{Text: "Asks you something in its chat", Tone: window.Bad}, Chat: true}}
 	s.Products = []window.Product{{Name: "Orchard", Agents: []window.Agent{{ID: "start_3", Name: "Console agent, Orchard", Doing: working, Chat: true}}}}
+	s.Asks[0].Answers = append(s.Asks[0].Answers, window.Choice{Value: "stop", Label: "Stop this agent", Link: true})
 	return s
 }
 
@@ -114,7 +119,8 @@ func Settings() window.Settings {
 					Values: []window.Value{{Value: "allow", Label: "Allow"}, {Value: "listed", Label: "Only these websites"}, {Value: "never", Label: "Never"}}},
 			}},
 		},
-		Folders: Split().Folders, Shared: "2 products share one",
+		Folders: Split().Folders, Shared: "2 products share one", Account: "sam@example.com",
+		Moves:   []window.Moved{{ID: "moved_1", Name: "Photo prints", About: "2 projects, from ~/dev to ~/products/photo-prints"}},
 		Refused: []string{"registry.npmjs.org", "fonts.example.com", "xn--80ak6aa92e.com"},
 	}
 }

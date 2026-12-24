@@ -18,6 +18,10 @@ type Settings struct {
 	Permissions, Sandbox, Others Group
 	// Folders are where agents work, one for each product.
 	Folders []Folder
+	// Keep says that the person wants to leave them as they are for now.
+	Keep bool
+	// Moves are projects that moved into the folder of their product, and that UndoMove brings back. None while something moves.
+	Moves []control.Moved
 	// Refused are websites that agents couldn't open, and that the person can add to the list.
 	Refused []string
 	Account string
@@ -52,6 +56,8 @@ type Folder struct {
 	Path string
 	// With is how many other products are in the same one.
 	With int
+	// Worked is where its agents worked last in that, or empty.
+	Worked string
 }
 
 // Value is one that a setting can have.
@@ -62,7 +68,10 @@ const theSandbox = "sandbox"
 func settingsOf(s control.State) Settings {
 	v := Settings{
 		Limit: s.Settings.AgentLimit, Limits: s.Settings.AgentLimits(), MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
-		Locked: s.Broken != "" || s.Ending,
+		Keep: s.Settings.KeepFolders, Locked: s.Broken != "" || s.Ending,
+	}
+	if !s.Moving {
+		v.Moves = s.Moves
 	}
 	for _, p := range s.Settings.Products {
 		one := Folder{ID: p.ID, Name: p.Name}
@@ -71,7 +80,7 @@ func settingsOf(s control.State) Settings {
 			one.Path = settings.Show(folder)
 		}
 		if !own {
-			one.With = max(0, len(s.Settings.Common())-1)
+			one.With, one.Worked = max(0, len(s.Settings.Common())-1), s.Worked[p.ID]
 		}
 		v.Folders = append(v.Folders, one)
 	}

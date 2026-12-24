@@ -24,4 +24,5 @@ void remove_menu_item(int menuId);
 void show_menu_item(int menuId);
 void reset_menu();
 void show_menu();
+void icon_place(int *x, int *y);
 void quit();

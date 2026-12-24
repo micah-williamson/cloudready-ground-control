@@ -376,6 +376,11 @@ func TestFolders(t *testing.T) {
 	if got := find(t, of(s), "Notes: "+filepath.Join("~", "notes")); got.Press != (view.Action{Do: view.ChooseFolder, ID: "prod_notes"}) {
 		t.Errorf("%+v", got)
 	}
+	s.Moves = []control.Moved{{ID: "moved_1", Name: "Notes", From: "~/dev", To: "~/notes", Projects: []string{"notes"}}}
+	if got := find(t, of(s), "Move the projects of Notes back to ~/dev"); got.Press != (view.Action{Do: view.UndoMove, ID: "moved_1"}) {
+		t.Errorf("%+v", got)
+	}
+	s.Moves = nil
 	s.Settings.CommonFolder = ""
 	same(t, entries(), "(Press one to choose another folder)\nShop: none yet\nBlog: none yet\nNotes: ~/notes")
 	// The end of a long one says the most.

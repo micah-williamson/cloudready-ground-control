@@ -132,10 +132,10 @@ func TestQuestions(t *testing.T) {
 	})
 	one, _ = agent(pushes)
 	for i, want := range []Question{
-		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "> git push origin main", "Allow once", "Don’t allow"},
-		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command, and all code of the project that it runs, can read your logins: AWS.", "> make deploy[U+202E]", "Allow once", "Don’t allow"},
+		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "git push origin main", "Allow once", "Don’t allow"},
+		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command, and all code of the project that it runs, can read your logins: AWS.", "make deploy\u202e", "Allow once", "Don’t allow"},
 		{"request_3", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command gets none of your logins for deploying.\nIt asks because of npm publish (“Deploy or publish”).",
-			"> npm publish --tag next", "Allow once", "Don’t allow"},
+			"npm publish --tag next", "Allow once", "Don’t allow"},
 	} {
 		if one.Questions[i] != want {
 			t.Errorf("%+v", one.Questions[i])
@@ -154,6 +154,7 @@ func TestTrouble(t *testing.T) {
 		{at(func(s *control.State) { s.Link.State = link.TooOld }), "Not connected", "There is a newer version of Outpost", ""},
 		{at(func(s *control.State) { s.Link.State = link.LoggedOut }), "Logged out", "Logged out", LogIn},
 		{at(func(s *control.State) { s.Broken = "a comma is missing" }), "No agent can start", "The settings are broken, so no agent starts", ""},
+		{at(func(s *control.State) { s.HalfMoved, s.Agents = "it was stopped in the middle", nil }), "1 needs you", "Projects are only partly moved", FinishMove},
 	} {
 		if c.v.Trouble == nil || c.v.Status.Text != c.status || c.v.Trouble.Title != c.title || c.v.Trouble.Do != c.do || (c.do == "") != (c.v.Trouble.Label == "") {
 			t.Errorf("%+v: %+v", c.v.Status, c.v.Trouble)
@@ -161,6 +162,12 @@ func TestTrouble(t *testing.T) {
 	}
 	if v := at(func(s *control.State) { s.Link.State, s.Notice = link.LoggedOut, "The code is KDRT-4821" }); v.Trouble.Text != "The code is KDRT-4821" || !v.Off {
 		t.Errorf("%+v", v.Trouble)
+	}
+	if v := at(func(s *control.State) {
+		s.HalfMoved, s.Moving, s.Moves = "it was stopped in the middle", true, []control.Moved{{ID: "moved_1"}}
+	}); v.Status.Text != "Moving projects" ||
+		v.Trouble != nil || v.Settings.Moves != nil {
+		t.Errorf("%+v", v)
 	}
 	if v := at(func(s *control.State) { s.Ending = true }); v.Status.Text != "Stopping…" || !v.Settings.Locked || v.Trouble != nil {
 		t.Errorf("%+v", v)

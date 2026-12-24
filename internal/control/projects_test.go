@@ -18,7 +18,7 @@ func TestTheListOfProjectsHasALimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range mostProjects + 3 {
-		p.all = append(p.all, project{fmt.Sprint("prod_", i), "/dev/x"})
+		p.all = append(p.all, project{Product: fmt.Sprint("prod_", i), Path: "/dev/x"})
 	}
 	if err := p.set("prod_0", "/dev/y"); err != nil {
 		t.Fatal(err)

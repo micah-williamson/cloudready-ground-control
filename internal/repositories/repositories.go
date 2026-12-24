@@ -335,3 +335,78 @@ func worktree(config string) (value string) {
 	}
 	return value
 }
+
+// Tree is a worktree as its repository has it written down.
+type Tree struct {
+	Path   string // where it should be
+	Locked bool   // Git never forgets it by itself, such as one on a disk that isn't always there
+	There  bool   // it is there, and leads back to this repository
+}
+
+// Trees gives the worktrees that a repository knows, wherever they are. `common` is its Git folder.
+func Trees(common string) ([]Tree, error) {
+	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var all []Tree
+	for _, e := range entries {
+		git := filepath.Join(common, "worktrees", e.Name())
+		dot := filepath.FromSlash(line(filepath.Join(git, "gitdir")))
+		if dot == "" {
+			continue
+		}
+		if !filepath.IsAbs(dot) {
+			dot = filepath.Join(git, dot)
+		}
+		t := Tree{Path: filepath.Dir(dot)}
+		_, err := os.Lstat(filepath.Join(git, "locked"))
+		t.Locked = err == nil
+		if at, err := At(t.Path); err == nil && at.Git == git {
+			t.Path, t.There = at.Path, true
+		}
+		all = append(all, t)
+	}
+	return all, nil
+}
+
+// Leads gives the places that the Git settings of a place lead to, as they are written there, each with the folder that it counts from: Git folders that
+// are elsewhere, other repositories that it takes objects from, and folders in its configuration. For a worktree, those of its repository aren't among them.
+func (p Place) Leads() (all []Lead) {
+	if to, ok := strings.CutPrefix(line(filepath.Join(p.Path, ".git")), "gitdir: "); ok && !p.Worktree {
+		all = append(all, Lead{p.Path, filepath.FromSlash(to)})
+	}
+	if git := p.Git; git != "" {
+		data, _ := read(filepath.Join(git, "objects", "info", "alternates"))
+		for to := range strings.Lines(string(data)) {
+			if to = strings.TrimSpace(to); to != "" && !strings.HasPrefix(to, "#") {
+				all = append(all, Lead{filepath.Join(git, "objects"), filepath.FromSlash(to)})
+			}
+		}
+		for _, name := range []string{"config", "config.worktree"} {
+			data, _ := read(filepath.Join(git, name))
+			for text := range strings.Lines(string(data)) {
+				_, to, ok := strings.Cut(text, "=")
+				to = strings.TrimPrefix(strings.Trim(strings.TrimSpace(to), `"`), "file://")
+				to = filepath.FromSlash(strings.ReplaceAll(to, `\\`, `\`))
+				up := ".." + string(filepath.Separator)
+				if !ok || !filepath.IsAbs(to) && !strings.HasPrefix(to, up) {
+					continue
+				}
+				// A path of the configuration counts from the folder of the project, but "worktree" of a submodule from its Git folder
+				from := cmp.Or(p.Path, git)
+				if key, _, _ := strings.Cut(text, "="); strings.EqualFold(strings.TrimSpace(key), "worktree") {
+					from = git
+				}
+				all = append(all, Lead{from, to})
+			}
+		}
+	}
+	return all
+}
+
+// Lead is a path that is written down somewhere. From is the folder that it counts from when it isn't a full one.
+type Lead struct{ From, To string }

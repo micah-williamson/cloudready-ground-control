@@ -24,6 +24,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/journal"
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/local"
+	"github.com/oknormal/cloudready-outpost/internal/moves"
 	"github.com/oknormal/cloudready-outpost/internal/newest"
 	"github.com/oknormal/cloudready-outpost/internal/private"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -84,7 +85,7 @@ func commands() []command {
 	return []command{
 		{"install", "Connect this computer to CloudReady. Copy the command with its key from there", App.install},
 		{"connect", "Answer whether this computer is connected to a product, who can use it, and where its folder is", App.connect},
-		{"folders", "Show the folder of each product, and give them others", App.folders},
+		{"folders", "Show the folder of each product, give them others, and move their projects there or back", App.folders},
 		{"folder", "Change the folder of a product, such as: folder --product Shop ~/products/shop", App.folder},
 		{"permissions", "Show what agents may do, or change it, such as: permissions --deploy ask", App.permissions},
 		{"limit", "Show how many agents run at a time, or change it, such as: limit 10", App.limit},
@@ -921,6 +922,9 @@ func (a App) uninstall(ctx context.Context, arguments []string) error {
 	}
 	if _, err := a.end(ctx); err != nil {
 		return err
+	}
+	if half, err := (moves.Journal{File: a.Store.Moves()}).Unfinished(); err == nil && half != nil { // only that file knows how to bring it together
+		return errors.New("some projects were only partly moved. Run \"outpost start\" and then \"outpost folders\" to finish that first")
 	}
 	if err := a.Service.Remove(); err != nil {
 		return err

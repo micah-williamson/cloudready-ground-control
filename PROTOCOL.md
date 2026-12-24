@@ -12,7 +12,7 @@ This document describes all messages between CloudReady and Outpost. CloudReady 
 | [`answer`](#answer) | Pass on what the person said to a permission request |
 | [`choose`](#choose) | Pass on what the person chose after Claude's safeguards flagged a message |
 | [`key`](#key) | Give an agent that is here a new key for its chat |
-| [`name`](#name) | Call the chat something else in the menu |
+| [`name`](#name) | Call the chat something else in Outpost |
 | [`products`](#products) | Say which products this computer is connected to. A new one makes Outpost ask the person there |
 | [`called`](#called) | Call the computer something else in Outpost |
 | [`show`](#show) | Open the setting for the number of agents, for the person to change it there |
@@ -163,7 +163,7 @@ Start an agent for a chat.
 | --- | --- |
 | `start` | Id of this start. Every later message about the agent has it |
 | `chat` | Id of the chat, to open it in the browser. With `own` false, an id that was made for this start alone and opens nothing |
-| `name` | What the menu calls the chat. Line, 0 to 200 characters. Empty while nothing was said in it, and always with `own` false |
+| `name` | What Outpost calls the chat. Line, 0 to 200 characters. Empty while nothing was said in it, and always with `own` false |
 | `product` | `id` and `name`, a line of 1 to 200 characters. The computer knows the folder of the product, and picks where in it the agent starts |
 | `key` | Connects one agent to this chat, once. Outpost makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
 | `lasts` | How long the key works when nobody uses it |
@@ -460,7 +460,7 @@ How the agent of a start is doing, each time that this changes.
 | `starting` | It was approved, or needs no approval |
 | `running` | The agent runs. Whether it is in its chat, CloudReady sees by itself |
 | `declined` | "Not now" on the desktop |
-| `stopped` | By a `stop`, by the person in the menu, or because Outpost ends |
+| `stopped` | By a `stop`, by the person in Outpost, or because Outpost ends |
 | `failed` | It couldn't start, or it broke. Always has a `reason`, which no other state has |
 
 Nothing comes after `declined`, `stopped` and `failed`. "Try again" is a new `start` with an id of its own.
@@ -843,7 +843,7 @@ With the new credential. The person cancelled on the computer. 204, and 404 when
 
 ## Opening a chat
 
-Pressing a chat in the menu opens this address in the browser, at the CloudReady of the settings:
+Pressing a chat in Outpost opens this address in the browser, at the CloudReady of the settings:
 
 ```
 /app/chats/<chat>

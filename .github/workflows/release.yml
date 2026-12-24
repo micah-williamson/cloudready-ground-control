@@ -173,6 +173,7 @@ jobs:
               ;;
             macOS)
               otool -L "$FILE" | grep Cocoa.framework # the menu bar icon
+              otool -L "$FILE" | grep WebKit.framework # its window
               vtool -show-build "$FILE" | grep -E 'minos 13\.0'
               codesign --verify --strict --verbose=2 "$FILE" || [ "$FILE" = outpost-darwin-amd64 ] # Go signs arm64 itself
               if [ "$SIGNED" = true ]; then codesign --verify --strict --check-notarization -R=notarized "$FILE"; fi

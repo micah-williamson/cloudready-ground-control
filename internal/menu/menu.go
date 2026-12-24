@@ -152,8 +152,9 @@ func question(q view.Question) []Item {
 	}
 	lines("title", wrap(q.Title))
 	lines("text", wrap(q.Text))
-	command := wrap(q.Exact)
-	whole := q.Exact == "" || ask.Fits(q.Exact) && len(command) <= most
+	exact := ask.Visible(q.Exact)
+	command := wrap(exact)
+	whole := q.Exact == "" || ask.Fits(exact) && len(command) <= most
 	if whole {
 		if q.Exact != "" {
 			lines("exact", command)
@@ -256,6 +257,12 @@ func folders(s view.Settings) []Item {
 			path += ", with " + view.Number(f.With, "other product")
 		}
 		in.add(Item{Key: "product " + f.ID, Text: name + ": " + path, Press: view.Action{Do: view.ChooseFolder, ID: f.ID}})
+	}
+	if len(s.Moves) > 0 {
+		in.line("moves")
+		for _, m := range s.Moves {
+			in.add(Item{Key: "undo " + m.ID, Text: "Move the projects of " + short(m.Name) + " back to " + shortFolder(m.From), Press: view.Action{Do: view.UndoMove, ID: m.ID}})
+		}
 	}
 	return in
 }

@@ -9,11 +9,11 @@
 package view
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -65,7 +65,7 @@ type Status struct {
 // Trouble is why no agent can start.
 type Trouble struct {
 	Title, Text string
-	// Do is what helps, with Label for its button: TryAgain or LogIn, or nothing.
+	// Do is what helps, with Label for its button: TryAgain, LogIn or FinishMove, or nothing.
 	Do    Do
 	Label string
 }
@@ -102,7 +102,8 @@ type Question struct {
 	Title string
 	// Text says what it is about, such as the product and the folder.
 	Text string
-	// Exact is the command that is asked about, as ask.Visible writes it. Whoever offers Yes has to show all of it.
+	// Exact is the command that is asked about, as the agent wrote it. Whoever offers Yes has to show all of it, also the characters that nobody sees:
+	// ask.Visible does that.
 	Exact   string
 	Yes, No string // what the answers are called
 }
@@ -200,12 +201,22 @@ func status(s control.State, needs int) (Status, *Trouble) {
 		return Status{"Not connected", Held}, &Trouble{Title: "There is a newer version of Outpost", Text: "CloudReady doesn’t work with this one any more. No agent can start until Outpost is updated."}
 	case s.Link.State == link.Connecting:
 		return Status{"Connecting", Quiet}, nil
-	case needs == 1:
-		return Status{"1 needs you", Bad}, nil
-	case needs > 1:
-		return Status{fmt.Sprintf("%d need you", needs), Bad}, nil
+	case s.Moving: // also while it tries again what was only done in part
+		return Status{"Moving projects", Quiet}, nil
+	case s.HalfMoved != "":
+		return needYou(needs + 1), &Trouble{Title: "Projects are only partly moved", Do: FinishMove, Label: "Try again",
+			Text: "No agent starts in their folders until that is settled. " + control.Sentence(errors.New(s.HalfMoved))}
+	case needs > 0:
+		return needYou(needs), nil
 	}
 	return Status{"Connected", Good}, nil
+}
+
+func needYou(n int) Status {
+	if n == 1 {
+		return Status{"1 needs you", Bad}
+	}
+	return Status{fmt.Sprintf("%d need you", n), Bad}
 }
 
 // agent gives one as people see it, and says whether it waits for the person at this computer.
@@ -253,7 +264,7 @@ func agent(a control.Agent) (Agent, bool) {
 
 // yours is something that an agent of someone else wants to do with the logins of this computer.
 func yours(y control.Yours) Question {
-	q := Question{ID: y.Request, Title: y.By + "’s agent wants to push to main, or merge", Text: y.About(), Exact: ask.Visible(y.Exact), Yes: "Allow once", No: "Don’t allow"}
+	q := Question{ID: y.Request, Title: y.By + "’s agent wants to push to main, or merge", Text: y.About(), Exact: y.Exact, Yes: "Allow once", No: "Don’t allow"}
 	if y.Permission == protocol.AskedDeploy {
 		q.Title = y.By + "’s agent wants to deploy"
 	}

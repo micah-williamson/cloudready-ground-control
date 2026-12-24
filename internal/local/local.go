@@ -10,9 +10,11 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/moves"
 )
 
 // What a command can ask for.
@@ -24,15 +26,23 @@ const (
 	// Connect and Leave are the answers to one of State.Open.
 	Connect = "connect"
 	Leave   = "leave"
-	Quit    = "quit"
+	// PlanMove, Move, UndoMove and FinishMove move projects. Only a person in a terminal is ever asked about that.
+	PlanMove   = "plan-move"
+	Move       = "move"
+	UndoMove   = "undo-move"
+	FinishMove = "finish-move"
+	Quit       = "quit"
 )
 
 type asks struct {
 	Do    string `json:"do"`
-	About string `json:"about"` // the start for Decide, the request for Answer, and the product for Leave
+	About string `json:"about"` // the start for Decide, the request for Answer, the product for Leave and PlanMove, and the id for Move and UndoMove
 	Yes   bool   `json:"yes"`
 	// Agreed is for Connect.
 	Agreed control.Agreed `json:"agreed"`
+	// Folder is for PlanMove, and Projects are for Move.
+	Folder   string   `json:"folder"`
+	Projects []string `json:"projects"`
 }
 
 // Said is the answer.
@@ -40,8 +50,12 @@ type Said struct {
 	State control.State `json:"state"`
 	// Done says that it still waited for the decision.
 	Done bool `json:"done"`
-	// Failed is why it didn't work, for Connect and Leave.
+	// Failed is why it didn't work, for Connect, Leave and all that moves projects.
 	Failed string `json:"failed"`
+	// Reasons are what was in the way, when nothing was moved because of something that the person can change.
+	Reasons []string `json:"reasons"`
+	// Moving is the answer to PlanMove.
+	Moving control.Moving `json:"moving"`
 	// NoIcon says why there is no icon in the taskbar. It is empty when there is one.
 	NoIcon string `json:"noIcon"`
 }
@@ -50,6 +64,9 @@ type Said struct {
 var ErrNotRunning = errors.New("Outpost isn't running")
 
 const patience = 5 * time.Second
+
+// moving is how long everything about moving projects can take: all of their files are looked at.
+const moving = 15 * time.Minute
 
 // Serve answers until ctx ends. Only one program can do that, so Outpost needs the lock before.
 func Serve(ctx context.Context, path string, c *control.Control, noIcon func() string, quit func()) error {
@@ -101,6 +118,20 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 		said.Failed = failed(c.Connect(asked.Agreed))
 	case Leave:
 		said.Failed = failed(c.Leave(asked.About))
+	case PlanMove, Move, UndoMove, FinishMove:
+		line.SetDeadline(time.Now().Add(moving))
+		var err error
+		switch ctx := context.Background(); asked.Do {
+		case PlanMove:
+			said.Moving, err = c.PlanMove(ctx, asked.About, asked.Folder)
+		case Move:
+			err = c.Move(ctx, asked.About, asked.Projects)
+		case UndoMove:
+			err = c.UndoMove(ctx, asked.About)
+		default:
+			err = c.FinishMove(ctx)
+		}
+		said.Failed, said.Reasons = failed(err), moves.Reasons(err)
 	case Quit:
 		defer quit()
 	default:
@@ -125,6 +156,11 @@ func Ask(path, do, about string, yes bool) (Said, error) {
 	return send(path, asks{Do: do, About: about, Yes: yes})
 }
 
+// AskToMove is for PlanMove, Move, UndoMove and FinishMove.
+func AskToMove(path, do, about, folder string, projects []string) (Said, error) {
+	return send(path, asks{Do: do, About: about, Folder: folder, Projects: projects})
+}
+
 // Agree is Connect.
 func Agree(path string, agreed control.Agreed) (Said, error) {
 	return send(path, asks{Do: Connect, Agreed: agreed})
@@ -138,6 +174,9 @@ func send(path string, what asks) (Said, error) {
 	}
 	defer line.Close()
 	line.SetDeadline(time.Now().Add(patience))
+	if slices.Contains([]string{PlanMove, Move, UndoMove, FinishMove}, what.Do) {
+		line.SetDeadline(time.Now().Add(moving))
+	}
 	if err := json.MarshalWrite(line, what); err != nil {
 		return said, err
 	}

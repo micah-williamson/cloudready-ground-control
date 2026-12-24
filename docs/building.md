@@ -71,7 +71,9 @@ xcode-select --install
 go build -trimpath ./cmd/outpost
 ```
 
-The menu bar icon uses the frameworks of macOS and requires the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has no icon.
+The menu bar icon and its window use the frameworks of macOS and require the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has neither.
+
+The window is a part of `outpost` here, with the same page as on Linux. It is a WKWebView, the web view of macOS, so no library is added for it.
 
 Releases are built with `MACOSX_DEPLOYMENT_TARGET=13.0`, so that they run on macOS 13 and later.
 
@@ -84,6 +86,16 @@ go build -trimpath ./cmd/outpost
 ```
 
 This creates `outpost.exe`. A C compiler isn't required.
+
+### The window on Windows
+
+The window is a part of `outpost.exe`, with the same page as on Linux. It is in WebView2, the web view of Microsoft Edge. Windows 11 has it, and so do most computers with Windows 10. Outpost doesn't install it: without it, the icon has a menu.
+
+Programs mostly use WebView2 with a library around it and with Microsoft's `WebView2Loader.dll`. Outpost holds a login, so it has neither. [`webview2.go`](../internal/window/webview2.go) calls the few functions that it needs by itself, without cgo, so the build stays reproducible. Their numbers are from `WebView2.h` of the [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) 1.0.4443.33. Microsoft doesn't change them, and adds what is new under new names. WebView2 itself is updated by Windows, and 106 is the oldest version that works.
+
+WebView2 always wants a folder for its data. It gets `window` in the folder of Outpost, in private mode, and that is deleted when Outpost ends. It is started so that it finds no address on the internet, and without the tools for developers.
+
+To look at the window with made-up agents on Windows or macOS, without Outpost, run `go run ./internal/window/testdata/try needs-you`.
 
 ### The sandbox on Windows
 
@@ -110,7 +122,7 @@ CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...
 ```
 
-Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`, and those of the window need `Xvfb` and WebKitGTK 4.1. On Windows, the sandbox tests need the sandbox and `git`.
+Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`, and those of the window need `Xvfb` and WebKitGTK 4.1. On Windows, the sandbox tests need the sandbox and `git`, and that of the window needs WebView2. On Windows and macOS, the window comes up on the screen for a few seconds.
 
 The tests use temporary folders and don't change your settings. `OUTPOST_TEST_LOGIN=1` enables an additional test that starts and removes a real service in your account.
 
@@ -124,7 +136,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o dist/outpost-windo
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o dist/outpost-darwin-arm64 ./cmd/outpost
 ```
 
-Outpost supports `linux`, `windows` and `darwin`, each with `amd64` and `arm64`. A macOS build from another system has no menu bar icon.
+Outpost supports `linux`, `windows` and `darwin`, each with `amd64` and `arm64`. A macOS build from another system has no menu bar icon and no window.
 
 ## Reproducible builds
 

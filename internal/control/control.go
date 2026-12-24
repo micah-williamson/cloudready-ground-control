@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/filter"
 	"github.com/oknormal/cloudready-outpost/internal/journal"
 	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/moves"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
 	"github.com/oknormal/cloudready-outpost/internal/terminals"
@@ -68,9 +70,16 @@ type Control struct {
 	told     []protocol.ToldProduct
 	starts   *memory
 	projects *projects
-	choosing bool      // a folder is being asked for, from the menu
-	limiting bool      // and so is the agent limit
-	shown    time.Time // when CloudReady opened something here
+	choosing bool // a folder is being asked for, from the menu
+	limiting bool // and so is the agent limit
+	undoing  bool // and so is whether projects move back
+	// Projects that move into the folder of their product.
+	plan    *planned
+	moving  chan struct{}  // not nil while they move, and closes when that is over
+	past    []moves.Record // those that can be undone, the last one first
+	half    *moves.Record  // one that was only done in part
+	halfWhy error          // and why
+	shown   time.Time      // when CloudReady opened something here
 	// What CloudReady wants this computer to be connected to, and what became of the questions about that.
 	wanted      []protocol.ForProduct
 	left        map[string]bool // the person said "Don't connect", and CloudReady may not know it yet
@@ -127,6 +136,7 @@ func New(config Config) (*Control, error) {
 	if c.projects, err = recallProjects(config.Store.Projects()); err != nil {
 		c.log("The list of projects was broken, so this one is new: %v", err)
 	}
+	c.recover(context.Background()) // before any agent starts. When it can't, that is in State.HalfMoved
 	return c, nil
 }
 
@@ -311,6 +321,14 @@ type State struct {
 	Terminals []Terminal `json:"terminals"`
 	// Open are the products that the person has to decide about here.
 	Open []Joining `json:"open"`
+	// Moves are projects that were moved into the folder of their product, and that UndoMove can bring back, the last one first.
+	Moves []Moved `json:"moves"`
+	// Moving says that projects are being moved now. Agents that should start wait until that is over.
+	Moving bool `json:"moving"`
+	// HalfMoved says why projects are only partly moved, or is empty. FinishMove tries it again.
+	HalfMoved string `json:"halfMoved"`
+	// Worked is where the agents of a product worked last, for each one that is in the folder of all, and from there.
+	Worked map[string]string `json:"worked"`
 	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
 	// what is under the mouse must not become another name. An empty one is a free place.
 	Refused [Refused]string `json:"refused"`
@@ -353,9 +371,17 @@ func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: cmp.Or(c.called, c.config.Computer),
-		Terminals: c.terminals(), Open: c.open()}
+		Terminals: c.terminals(), Open: c.open(), Worked: map[string]string{}, Moves: c.moved(), Moving: c.moving != nil}
+	if c.halfWhy != nil {
+		s.HalfMoved = c.halfWhy.Error()
+	}
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
+	}
+	for _, p := range c.settings.Common() {
+		if at, err := filepath.Rel(c.settings.CommonFolder, c.projects.of(p.ID)); err == nil && at != "." && filepath.IsLocal(at) {
+			s.Worked[p.ID] = at
+		}
 	}
 	for i, r := range c.refused {
 		if r.by != nil && !filter.On(c.settings.Websites, r.name) {
@@ -645,6 +671,7 @@ type agent struct {
 	folder            string // all that it can open
 	only              bool   // that is only for this product
 	project           string // where it works, in folder
+	inside            bool   // it is at work there, and doesn't only wait
 	settings          settings.Settings
 	logins            []string // for deploying, that a command of it can get
 	state             protocol.State
@@ -876,6 +903,9 @@ func (c *Control) place(product protocol.Product, by string) (string, bool, *age
 		return "", false, &agents.Failure{Reason: protocol.NoFolder,
 			Err: fmt.Errorf("no folder is chosen for %s on this computer. Run \"outpost connect\"", product.Name)}
 	}
+	if err := c.halfMoved(folder); err != nil {
+		return "", false, &agents.Failure{Reason: protocol.Other, Err: err}
+	}
 	return folder, only, nil
 }
 
@@ -884,7 +914,13 @@ func (c *Control) run(a *agent) {
 	defer close(a.gone)
 	defer a.stop()
 	state, reason := protocol.Stopped, protocol.Reason("")
-	err := c.approved(a)
+	err := c.still(a, false)
+	if err == nil {
+		err = c.approved(a)
+	}
+	if err == nil {
+		err = c.still(a, true)
+	}
 	if err == nil {
 		err = c.work(a)
 		if err == nil {
@@ -959,16 +995,9 @@ func (c *Control) approved(a *agent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// The person can have changed something while the chat waited. That counts, because the agent only starts now.
-	c.suits()
-	folder, only, failure := c.place(a.product, a.by)
-	if failure != nil {
-		return failure
+	if err := c.placed(a); err != nil {
+		return err
 	}
-	a.project = folder
-	if a.takes != nil {
-		a.project = takesOverIn(folder, a.takes.Folder)
-	}
-	a.folder, a.only, a.settings = folder, only, c.settingsFor(a.by)
 	a.state, a.since = protocol.Starting, time.Now()
 	c.saved(c.starts.set(protocol.AgentState{Start: a.start, State: a.state}))
 	c.out.Put(protocol.Agent{Start: a.start, State: a.state})
@@ -1011,6 +1040,7 @@ func (c *Control) once(ctx context.Context, again <-chan struct{}, q ask.Questio
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
+		q.Listed = true // see view.Agent.Questions
 		answer, err := c.config.Desktop.Ask(shown, q)
 		if err != nil && shown.Err() == nil {
 			c.log("The question can't be shown on the desktop: %v. Run \"outpost approve\" to answer it", err)
