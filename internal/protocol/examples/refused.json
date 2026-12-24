@@ -45,7 +45,12 @@
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
         "takes": "",
-        "command": "npm run deploy"
+        "command": "npm run deploy",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -62,7 +67,12 @@
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
         "takes": "",
-        "folder": "~/dev/other"
+        "folder": "~/dev/other",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -81,7 +91,12 @@
         "takes": "",
         "permissions": {
           "deploy": "allow"
-        }
+        },
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -98,7 +113,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -114,7 +134,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -130,7 +155,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -146,7 +176,12 @@
         },
         "key": "https://example.com/mcp/3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -162,7 +197,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -171,14 +211,19 @@
         "type": "start",
         "start": "start_q4z8nw2kfy7cx5hb9mtj",
         "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
-        "name": "Fine\u202etxt.exe",
+        "name": "Fine‮txt.exe",
         "product": {
           "id": "prod_w5h9kx3nq7tb2mdz8vfr",
           "name": "CloudReady"
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -194,7 +239,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -209,7 +259,12 @@
           "name": "CloudReady"
         },
         "lasts": 600000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -225,7 +280,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 0,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -241,7 +301,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 31536000000,
-        "takes": ""
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -293,7 +358,12 @@
           "name": "CloudReady"
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
-        "lasts": 600000
+        "lasts": 600000,
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -309,7 +379,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": "4711"
+        "takes": "4711",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -325,7 +400,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": "b7d2049fc16e4a538e0d7261fa93c5b8"
+        "takes": "b7d2049fc16e4a538e0d7261fa93c5b8",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -341,7 +421,12 @@
         },
         "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
         "lasts": 600000,
-        "takes": "A5B8AD99093D6D25D05606A8CF13AF974719BB6753971C2740836753EEED4A04"
+        "takes": "A5B8AD99093D6D25D05606A8CF13AF974719BB6753971C2740836753EEED4A04",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        },
+        "own": true
       }
     },
     {
@@ -431,6 +516,180 @@
       }
     },
     {
+      "why": "The title of a chat of someone else",
+      "message": {
+        "type": "start",
+        "start": "start_b2wd9hk4xz7qm5tv8nrc",
+        "chat": "other_v8nq3tz6xk2wm9hb4rdc",
+        "name": "Faster payment queue",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "by": {
+          "id": "person_n4hq8zk2vw7xb5tm9rdc",
+          "name": "Nora Lindqvist"
+        },
+        "own": false,
+        "key": "5a0e9c27d4b1436f8e72b0c5d9f3a618",
+        "lasts": 600000,
+        "takes": ""
+      }
+    },
+    {
+      "why": "An agent of someone else that takes over a terminal",
+      "message": {
+        "type": "start",
+        "start": "start_b2wd9hk4xz7qm5tv8nrc",
+        "chat": "other_v8nq3tz6xk2wm9hb4rdc",
+        "name": "",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "by": {
+          "id": "person_n4hq8zk2vw7xb5tm9rdc",
+          "name": "Nora Lindqvist"
+        },
+        "own": false,
+        "key": "5a0e9c27d4b1436f8e72b0c5d9f3a618",
+        "lasts": 600000,
+        "takes": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"
+      }
+    },
+    {
+      "why": "A start that says nothing about whose it is",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "takes": "",
+        "own": true
+      }
+    },
+    {
+      "why": "A start that doesn't say whether it is one's own",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera"
+        }
+      }
+    },
+    {
+      "why": "A person with an email address",
+      "message": {
+        "type": "start",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "chat": "chat_m3vb7tq2xk9wd4hn8rpz",
+        "name": "Agent interactions",
+        "product": {
+          "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+          "name": "CloudReady"
+        },
+        "key": "3f9a1c7e5b2d4860af13c92e7b6d5048",
+        "lasts": 600000,
+        "takes": "",
+        "by": {
+          "id": "person_7c2xk9wd4hn8rpzvb3tq",
+          "name": "Sam Rivera",
+          "email": "sam@example.com"
+        },
+        "own": true
+      }
+    },
+    {
+      "why": "A connection that doesn't say who runs the computer",
+      "message": {
+        "type": "connected",
+        "connection": "connection_7k2mq9xw4hvb3n8rt5pd",
+        "name": "office-desktop"
+      }
+    },
+    {
+      "why": "A product with its folder",
+      "message": {
+        "type": "products",
+        "products": [
+          {
+            "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "name": "CloudReady",
+            "others": "everyone",
+            "people": 4,
+            "folder": "~/dev"
+          }
+        ]
+      }
+    },
+    {
+      "why": "A product that says yes for the person at the computer",
+      "message": {
+        "type": "products",
+        "products": [
+          {
+            "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "name": "CloudReady",
+            "others": "yes",
+            "people": 4
+          }
+        ]
+      }
+    },
+    {
+      "why": "The people of a product by name",
+      "message": {
+        "type": "products",
+        "products": [
+          {
+            "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "name": "CloudReady",
+            "others": "everyone",
+            "people": ["Nora Lindqvist"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "Another agent limit",
+      "message": {
+        "type": "show",
+        "what": "agent-limit",
+        "limit": 50
+      }
+    },
+    {
+      "why": "Showing something that nobody knows",
+      "message": {
+        "type": "show",
+        "what": "permissions"
+      }
+    },
+    {
+      "why": "A name with a line break",
+      "message": {
+        "type": "called",
+        "name": "office\nConnect?"
+      }
+    },
+    {
       "why": "A message of the computer",
       "message": {
         "type": "alive"
@@ -442,7 +701,7 @@
       "why": "A message that there isn't",
       "message": {
         "type": "output",
-        "text": "\u2026"
+        "text": "…"
       }
     },
     {
@@ -476,7 +735,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -500,7 +759,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -524,7 +783,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -547,7 +806,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "products": [
@@ -577,7 +836,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "permissions": {
           "newChat": "ask",
@@ -600,7 +859,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev\nConnect this computer?",
         "permissions": {
@@ -630,7 +889,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "beos",
         "folder": "~/dev",
         "permissions": {
@@ -652,9 +911,9 @@
       "why": "Another protocol",
       "message": {
         "type": "hello",
-        "protocol": 5,
+        "protocol": 6,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -702,7 +961,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -729,7 +988,9 @@
         "start": "start_q4z8nw2kfy7cx5hb9mtj",
         "permission": "deploy",
         "exact": "",
-        "folder": "~/dev/cloudready"
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": []
       }
     },
     {
@@ -739,8 +1000,10 @@
         "request": "request_t6mw3zq8xb5kv9hn2rdf",
         "start": "start_q4z8nw2kfy7cx5hb9mtj",
         "permission": "newChat",
-        "exact": "npm run build &&\n  npm run deploy -- --name \"Gr\u00f6\u00dfe\"",
-        "folder": "~/dev/cloudready"
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": []
       }
     },
     {
@@ -750,8 +1013,10 @@
         "request": "request_t6mw3zq8xb5kv9hn2rdf",
         "start": "start_q4z8nw2kfy7cx5hb9mtj",
         "permission": "internet",
-        "exact": "npm run build &&\n  npm run deploy -- --name \"Gr\u00f6\u00dfe\"",
-        "folder": "~/dev/cloudready"
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": []
       }
     },
     {
@@ -760,7 +1025,7 @@
         "type": "hello",
         "protocol": 2,
         "version": "0.2.0",
-        "name": "B\u00fcro \ud83d\udcbb",
+        "name": "Büro 💻",
         "system": "windows",
         "folder": "~/dev",
         "permissions": {
@@ -1061,6 +1326,346 @@
       "message": {
         "type": "stop",
         "start": "start_q4z8nw2kfy7cx5hb9mtj"
+      }
+    },
+    {
+      "why": "The one folder of all products, in a version that has one for each",
+      "message": {
+        "type": "hello",
+        "protocol": 5,
+        "version": "0.4.0",
+        "name": "office-desktop",
+        "system": "linux",
+        "permissions": {
+          "newChat": "allow",
+          "edit": "allow",
+          "commands": "allow",
+          "internet": "allow",
+          "commit": "allow",
+          "pullRequest": "allow",
+          "pushMain": "never",
+          "deploy": "ask"
+        },
+        "othersMay": {
+          "pushMain": "runner",
+          "deploy": "never"
+        },
+        "sandbox": "on",
+        "agentLimit": 6,
+        "agents": [
+          {
+            "start": "start_q4z8nw2kfy7cx5hb9mtj",
+            "state": "running"
+          },
+          {
+            "start": "start_k5bx8hw3zt6nq2mv9rdc",
+            "state": "failed",
+            "reason": "crashed"
+          }
+        ],
+        "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"],
+        "folder": "~/dev"
+      }
+    },
+    {
+      "why": "The folder beside those of the products",
+      "message": {
+        "type": "hello",
+        "protocol": 5,
+        "version": "0.4.0",
+        "name": "office-desktop",
+        "system": "linux",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folder": "~/products/cloudready",
+            "alone": true,
+            "others": "yes"
+          },
+          {
+            "product": "prod_k2m7tq9xw4hvb3n8rzcd",
+            "folder": "~/dev",
+            "alone": false,
+            "others": "asked"
+          },
+          {
+            "product": "prod_q8zt4nw6kx3hv9mb2rfc",
+            "folder": "",
+            "alone": false,
+            "others": "no"
+          }
+        ],
+        "permissions": {
+          "newChat": "allow",
+          "edit": "allow",
+          "commands": "allow",
+          "internet": "allow",
+          "commit": "allow",
+          "pullRequest": "allow",
+          "pushMain": "never",
+          "deploy": "ask"
+        },
+        "othersMay": {
+          "pushMain": "runner",
+          "deploy": "never"
+        },
+        "sandbox": "on",
+        "agentLimit": 6,
+        "agents": [
+          {
+            "start": "start_q4z8nw2kfy7cx5hb9mtj",
+            "state": "running"
+          },
+          {
+            "start": "start_k5bx8hw3zt6nq2mv9rdc",
+            "state": "failed",
+            "reason": "crashed"
+          }
+        ],
+        "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"],
+        "folder": "~/dev"
+      }
+    },
+    {
+      "why": "A product without its folder",
+      "message": {
+        "type": "products",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "alone": true,
+            "others": "yes"
+          }
+        ]
+      }
+    },
+    {
+      "why": "An agreement that there isn't",
+      "message": {
+        "type": "products",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folder": "~/dev",
+            "alone": true,
+            "others": "always"
+          }
+        ]
+      }
+    },
+    {
+      "why": "No agent limit",
+      "message": {
+        "type": "hello",
+        "protocol": 5,
+        "version": "0.4.0",
+        "name": "office-desktop",
+        "system": "linux",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folder": "~/products/cloudready",
+            "alone": true,
+            "others": "yes"
+          },
+          {
+            "product": "prod_k2m7tq9xw4hvb3n8rzcd",
+            "folder": "~/dev",
+            "alone": false,
+            "others": "asked"
+          },
+          {
+            "product": "prod_q8zt4nw6kx3hv9mb2rfc",
+            "folder": "",
+            "alone": false,
+            "others": "no"
+          }
+        ],
+        "permissions": {
+          "newChat": "allow",
+          "edit": "allow",
+          "commands": "allow",
+          "internet": "allow",
+          "commit": "allow",
+          "pullRequest": "allow",
+          "pushMain": "never",
+          "deploy": "ask"
+        },
+        "othersMay": {
+          "pushMain": "runner",
+          "deploy": "never"
+        },
+        "sandbox": "on",
+        "agents": [
+          {
+            "start": "start_q4z8nw2kfy7cx5hb9mtj",
+            "state": "running"
+          },
+          {
+            "start": "start_k5bx8hw3zt6nq2mv9rdc",
+            "state": "failed",
+            "reason": "crashed"
+          }
+        ],
+        "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
+      }
+    },
+    {
+      "why": "An agent limit of nothing",
+      "message": {
+        "type": "hello",
+        "protocol": 5,
+        "version": "0.4.0",
+        "name": "office-desktop",
+        "system": "linux",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folder": "~/products/cloudready",
+            "alone": true,
+            "others": "yes"
+          },
+          {
+            "product": "prod_k2m7tq9xw4hvb3n8rzcd",
+            "folder": "~/dev",
+            "alone": false,
+            "others": "asked"
+          },
+          {
+            "product": "prod_q8zt4nw6kx3hv9mb2rfc",
+            "folder": "",
+            "alone": false,
+            "others": "no"
+          }
+        ],
+        "permissions": {
+          "newChat": "allow",
+          "edit": "allow",
+          "commands": "allow",
+          "internet": "allow",
+          "commit": "allow",
+          "pullRequest": "allow",
+          "pushMain": "never",
+          "deploy": "ask"
+        },
+        "othersMay": {
+          "pushMain": "runner",
+          "deploy": "never"
+        },
+        "sandbox": "on",
+        "agentLimit": 0,
+        "agents": [
+          {
+            "start": "start_q4z8nw2kfy7cx5hb9mtj",
+            "state": "running"
+          },
+          {
+            "start": "start_k5bx8hw3zt6nq2mv9rdc",
+            "state": "failed",
+            "reason": "crashed"
+          }
+        ],
+        "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
+      }
+    },
+    {
+      "why": "More for others than there is",
+      "message": {
+        "type": "hello",
+        "protocol": 5,
+        "version": "0.4.0",
+        "name": "office-desktop",
+        "system": "linux",
+        "products": [
+          {
+            "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+            "folder": "~/products/cloudready",
+            "alone": true,
+            "others": "yes"
+          },
+          {
+            "product": "prod_k2m7tq9xw4hvb3n8rzcd",
+            "folder": "~/dev",
+            "alone": false,
+            "others": "asked"
+          },
+          {
+            "product": "prod_q8zt4nw6kx3hv9mb2rfc",
+            "folder": "",
+            "alone": false,
+            "others": "no"
+          }
+        ],
+        "permissions": {
+          "newChat": "allow",
+          "edit": "allow",
+          "commands": "allow",
+          "internet": "allow",
+          "commit": "allow",
+          "pullRequest": "allow",
+          "pushMain": "never",
+          "deploy": "ask"
+        },
+        "othersMay": {
+          "pushMain": "allow",
+          "deploy": "runner"
+        },
+        "sandbox": "on",
+        "agentLimit": 6,
+        "agents": [
+          {
+            "start": "start_q4z8nw2kfy7cx5hb9mtj",
+            "state": "running"
+          },
+          {
+            "start": "start_k5bx8hw3zt6nq2mv9rdc",
+            "state": "failed",
+            "reason": "crashed"
+          }
+        ],
+        "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
+      }
+    },
+    {
+      "why": "A request for somebody that there isn't",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "admin",
+        "logins": ["AWS"]
+      }
+    },
+    {
+      "why": "A request with the path of a login",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": ["AWS"],
+        "login": "~/.aws"
+      }
+    },
+    {
+      "why": "An answer that changes the request",
+      "message": {
+        "type": "answered",
+        "request": "request_v3kz8nt5wq2xb7hm4rdc",
+        "allow": true,
+        "exact": "git push"
+      }
+    },
+    {
+      "why": "Leaving without saying what",
+      "message": {
+        "type": "leave"
       }
     }
   ]

@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -15,12 +16,10 @@ func TestTheDocumentHasTheExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all []any
-	for _, file := range []string{"from-server.json", "from-computer.json"} {
-		var some []any
-		example(t, file, &some)
-		all = append(all, some...)
-	}
+	var sent, told []any
+	example(t, "from-server.json", &sent)
+	example(t, "from-computer.json", &told)
+	all := slices.Concat(sent, told)
 	var setup map[string]map[string]any
 	example(t, "setup.json", &setup)
 	for _, one := range setup {
@@ -29,7 +28,7 @@ func TestTheDocumentHasTheExamples(t *testing.T) {
 		}
 	}
 
-	shown := map[any]bool{}
+	shown := map[any]bool{} // with the side, because both have a "products"
 	for _, block := range regexp.MustCompile("(?s)```json\n(.*?)```").FindAllSubmatch(document, -1) {
 		var value map[string]any
 		if err := json.Unmarshal(jsontext.Value(block[1]), &value); err != nil {
@@ -37,19 +36,28 @@ func TestTheDocumentHasTheExamples(t *testing.T) {
 			continue
 		}
 		found := false
-		for _, one := range all {
-			found = found || reflect.DeepEqual(one, any(value))
+		for i, one := range all {
+			if reflect.DeepEqual(one, any(value)) {
+				found = true
+				if i < len(sent) {
+					shown[[2]any{"from CloudReady", value["type"]}] = true
+				} else if kind, ok := value["type"]; ok {
+					shown[[2]any{"from the computer", kind}] = true
+				}
+			}
 		}
 		if !found {
 			t.Errorf("not in the examples:\n%s", block[1])
 		}
-		if kind, ok := value["type"]; ok {
-			shown[kind] = true
-		}
 	}
-	for _, m := range []Message{Connected{}, Start{}, Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{}, Hello{}, Agent{}, AskPerson{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{}} {
-		if !shown[m.kind()] {
-			t.Errorf("the document has no example of %q", m.kind())
+	for _, m := range []Message{Connected{}, Products{}, Called{}, Show{}, Start{}, Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{},
+		Hello{}, Agent{}, AskPerson{}, Answered{}, ProductsHere{}, Leave{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{}} {
+		side := "from the computer"
+		if _, ok := m.(FromServer); ok {
+			side = "from CloudReady"
+		}
+		if !shown[[2]any{side, m.kind()}] {
+			t.Errorf("the document has no example of %q %s", m.kind(), side)
 		}
 	}
 }

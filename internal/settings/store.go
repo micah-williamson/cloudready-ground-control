@@ -48,7 +48,11 @@ func Place() (Store, error) {
 
 func (s Store) path(name string) string { return filepath.Join(s.Folder, name) }
 
-func (s Store) File() string    { return s.path("settings.json") }
+func (s Store) File() string { return s.path("settings.json") }
+
+// before is the file as the version of Outpost before folders for products left it.
+func (s Store) before() string { return s.path("settings-2.json") }
+
 func (s Store) Log() string     { return s.path("log") }
 func (s Store) Socket() string  { return s.path("socket") }
 func (s Store) Starts() string  { return s.path("starts.json") }
@@ -65,23 +69,54 @@ func (s Store) lock() string       { return s.path("settings.lock") }
 
 // Load reads the settings. ErrNone says that there are none. A file that is broken is an error, and never becomes the defaults: those can allow more
 // than the person did. Only what is missing in it gets its default, because an older version of Outpost didn't know it.
+//
+// A file of version 2 becomes one of version 3 here. When that can't be written, the settings count all the same.
 func (s Store) Load() (Settings, error) {
+	found, old, err := s.load()
+	if err == nil && old != nil {
+		if now, err := s.Change(func(*Settings) error { return nil }); err == nil {
+			return now, nil
+		}
+	}
+	return found, err
+}
+
+// load gives the file too when it is of version 2.
+func (s Store) load() (found Settings, old []byte, err error) {
 	data, err := private.Read(s.File(), largest)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Settings{}, ErrNone
+		return Settings{}, nil, ErrNone
 	}
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, nil, err
 	}
-	found := Defaults()
-	err = json.Unmarshal(data, &found, json.RejectUnknownMembers(true))
+	// Two names are different since version 3. Someone who changes the file by hand can still write the earlier ones, and the later ones count
+	in := struct {
+		*Settings
+		MostAgents *int    `json:"mostAgents"`
+		Folder     *string `json:"folder"`
+	}{Settings: new(Defaults())}
+	var names map[string]jsontext.Value
+	if err = json.Unmarshal(data, &in, json.RejectUnknownMembers(true)); err == nil {
+		err = json.Unmarshal(data, &names)
+	}
 	if err == nil {
+		found = *in.Settings
+		if _, both := names["agentLimit"]; !both && in.MostAgents != nil {
+			found.AgentLimit = *in.MostAgents
+		}
+		if _, both := names["commonFolder"]; !both && in.Folder != nil {
+			found.CommonFolder = *in.Folder
+		}
+		if found.Version == version-1 {
+			found.Version, old = version, data
+		}
 		err = found.check()
 	}
 	if err != nil {
-		return Settings{}, fmt.Errorf("the settings in %s are broken: %w", s.File(), err)
+		return Settings{}, nil, fmt.Errorf("the settings in %s are broken: %w", s.File(), err)
 	}
-	return found, nil
+	return found, old, nil
 }
 
 // Allows is for filter.ForAgent. It reads the list each time, so a website that the person adds or removes counts at once, also for agents that run.
@@ -103,7 +138,7 @@ func (s Store) Change(change func(*Settings) error) (Settings, error) {
 		return Settings{}, err
 	}
 	defer unlock()
-	now, err := s.Load()
+	now, old, err := s.load()
 	if errors.Is(err, ErrNone) {
 		now, err = Defaults(), nil
 	}
@@ -119,6 +154,11 @@ func (s Store) Change(change func(*Settings) error) (Settings, error) {
 	data, err := json.Marshal(now, jsontext.WithIndent("  "))
 	if err != nil {
 		return Settings{}, err
+	}
+	if old != nil {
+		if err := private.Write(s.before(), old); err != nil {
+			return Settings{}, err
+		}
 	}
 	return now, private.Write(s.File(), append(data, '\n'))
 }
@@ -163,7 +203,7 @@ func remove(path string) error {
 
 // Remove deletes all files of Outpost, and its folder. It only takes away what it knows, so a file of someone else is never lost.
 func (s Store) Remove() error {
-	names := []string{s.File(), s.credential(), s.Starts(), s.Projects(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
+	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
 	var failed []error
 	for _, name := range append(append(names, unfinished...), s.Folder) {

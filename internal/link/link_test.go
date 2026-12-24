@@ -29,13 +29,17 @@ type side struct {
 
 func (s *side) Hello(version int) protocol.Hello {
 	s.out.Restart()
-	return protocol.Hello{Protocol: version, Version: "0.2.0", Name: "desk", System: "linux", Folder: "~/dev", Sandbox: "on",
+	return protocol.Hello{Protocol: version, Version: "0.2.0", Name: "desk", System: "linux", Folder: "~/dev", Sandbox: "on", Products: []protocol.ToldProduct{},
+		OthersMay: protocol.OthersMay{PushMain: "runner", Deploy: "runner"}, AgentLimit: 6,
 		Permissions: protocol.Permissions{NewChat: "allow", Edit: "allow", Commands: "allow", Internet: "allow", Commit: "allow",
 			PullRequest: "allow", PushMain: "never", Deploy: "never"},
 		Agents: []protocol.AgentState{}}
 }
-func (s *side) Opened(protocol.Hello) {}
+func (s *side) Opened(protocol.Hello, protocol.Connected) {}
 func (s *side) Received(m protocol.FromServer) {
+	if _, ok := m.(protocol.Products); ok { // comes at the start of each connection
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.received = append(s.received, m)
@@ -104,9 +108,9 @@ func TestOnlyWholeAndKnownMessagesCount(t *testing.T) {
 	for _, text := range []string{
 		"data: {\"type\":\"run\",\"command\":\"ls\"}\n\n",
 		"data: {\"type\":\"stop\",\"start\":\"start_1\",\"path\":\"/\"}\n\n",
-		"data: {\"type\":\"connected\",\"connection\":\"connection_9\"}\n\n",
+		"data: {\"type\":\"connected\",\"connection\":\"connection_9\",\"name\":\"desk\",\"runner\":\"person_1\"}\n\n",
 		"data: hello\n\n",
-		"data: " + name(strings.Repeat("a", 40_000)) + "\n\n",
+		"data: " + name(strings.Repeat("a", 70_000)) + "\n\n",
 		": a comment\n\nevent: name\nid: 4\nretry: 1\n\n",
 		"data: " + name("one") + "\n\n",
 		"data: " + name("two") + "\r\n\r\n",

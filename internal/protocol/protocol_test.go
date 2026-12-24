@@ -34,18 +34,25 @@ func same(t *testing.T, a, b []byte) {
 	}
 }
 
-func reads[M Message](t *testing.T, file string, read func([]byte) (M, error), kinds ...string) {
+func reads[M Message](t *testing.T, file string, read func([]byte, int) (M, error), kinds ...string) {
 	var all []jsontext.Value
 	example(t, file, &all)
 	seen := map[string]bool{}
 	for _, one := range all {
-		m, err := read(one)
+		version := Version
+		var hello struct {
+			Protocol int `json:"protocol"`
+		}
+		if json.Unmarshal(one, &hello) == nil && hello.Protocol != 0 {
+			version = hello.Protocol
+		}
+		m, err := read(one, version)
 		if err != nil {
 			t.Errorf("%v\n%s", err, one)
 			continue
 		}
 		seen[m.kind()] = true
-		data, err := Write(m)
+		data, err := Write(m, version)
 		if err != nil {
 			t.Error(err)
 		}
@@ -62,14 +69,14 @@ func reads[M Message](t *testing.T, file string, read func([]byte) (M, error), k
 }
 
 func TestReadsTheExamples(t *testing.T) {
-	reads(t, "from-server.json", ReadFromServer, "connected", "start", "key", "name", "stop", "interrupt", "notify", "end", "answer", "choose")
-	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "needs", "withdraw", "new-key", "wake", "terminals", "blocked", "ended", "alive")
+	reads(t, "from-server.json", ReadFromServer, "connected", "products", "called", "show", "start", "key", "name", "stop", "interrupt", "notify", "end", "answer", "choose")
+	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "answered", "products", "leave", "needs", "withdraw", "new-key", "wake", "terminals", "blocked", "ended", "alive")
 }
 
 func TestReadsWhatIsInThem(t *testing.T) {
 	var all []jsontext.Value
 	example(t, "from-server.json", &all)
-	m, err := ReadFromServer(all[1])
+	m, err := ReadFromServer(all[5], Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +84,7 @@ func TestReadsWhatIsInThem(t *testing.T) {
 		Start: "start_q4z8nw2kfy7cx5hb9mtj", Chat: "chat_m3vb7tq2xk9wd4hn8rpz", Name: "Agent interactions",
 		Product: Product{ID: "prod_w5h9kx3nq7tb2mdz8vfr", Name: "CloudReady"},
 		Key:     "3f9a1c7e5b2d4860af13c92e7b6d5048", Lasts: 600_000,
+		By: Person{ID: "person_7c2xk9wd4hn8rpzvb3tq", Name: "Sam Rivera"}, Own: true,
 	}
 	if m != want {
 		t.Errorf("got %+v", m)
@@ -99,12 +107,12 @@ func TestRefuses(t *testing.T) {
 		t.Fatal("no examples")
 	}
 	for _, r := range refused.FromServer {
-		if m, err := ReadFromServer(r.Message); err == nil {
+		if m, err := ReadFromServer(r.Message, Version); err == nil {
 			t.Errorf("%s: read as %+v", r.Why, m)
 		}
 	}
 	for _, r := range refused.FromComputer {
-		if m, err := ReadFromComputer(r.Message); err == nil {
+		if m, err := ReadFromComputer(r.Message, Version); err == nil {
 			t.Errorf("%s: read as %+v", r.Why, m)
 		}
 	}
@@ -120,7 +128,7 @@ func TestRefusesWhatAFileCantHave(t *testing.T) {
 		"half a character":  `{"type":"name","start":"start_a","name":"\ud83d"}`,
 		"more than allowed": `{"type":"stop","start":"start_a"` + strings.Repeat(" ", MaxFromServer) + `}`,
 	} {
-		if m, err := ReadFromServer([]byte(data)); err == nil {
+		if m, err := ReadFromServer([]byte(data), Version); err == nil {
 			t.Errorf("%s: read as %+v", why, m)
 		}
 	}
@@ -133,23 +141,23 @@ func TestAnErrorDoesntSayTheKey(t *testing.T) {
 		`{"type":"key","start":"start_a","key":["` + secret + `"],"lasts":1}`,
 		`{"type":"key","start":"start_a","` + secret + `":"","lasts":1}`,
 	} {
-		if _, err := ReadFromServer([]byte(data)); err == nil || strings.Contains(err.Error(), secret) {
+		if _, err := ReadFromServer([]byte(data), Version); err == nil || strings.Contains(err.Error(), secret) {
 			t.Errorf("got %v", err)
 		}
 	}
 }
 
 func TestCountsCharactersAndNotBytes(t *testing.T) {
-	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: strings.Repeat("💻", MaxExact), Folder: "~/a"}
-	if _, err := Write(ask); err != nil {
+	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: strings.Repeat("💻", MaxExact), Folder: "~/a", To: ToPerson, Logins: []string{}}
+	if _, err := Write(ask, Version); err != nil {
 		t.Error(err)
 	}
 	ask.Exact += "a"
-	if _, err := Write(ask); err == nil {
+	if _, err := Write(ask, Version); err == nil {
 		t.Error("wrote a command that is too long")
 	}
 	ask.Exact = "echo \xff"
-	if _, err := Write(ask); err == nil {
+	if _, err := Write(ask, Version); err == nil {
 		t.Error("wrote a command that would arrive as another one")
 	}
 }
@@ -223,5 +231,55 @@ func TestLine(t *testing.T) {
 		if err := line("it", got, 0, 20); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// What a CloudReady before Sharing sends and gets has fewer fields. Each version takes only its own.
+func TestSpeaksWithAnOlderCloudReady(t *testing.T) {
+	const (
+		connected = `{"type":"connected","connection":"connection_a"}`
+		start     = `{"type":"start","start":"start_a","chat":"chat_a","name":"","product":{"id":"prod_a","name":"Shop"},"key":"3f9a1c7e5b2d4860af13c92e7b6d5048","lasts":1,"takes":""}`
+	)
+	for _, data := range []string{connected, start} {
+		if m, err := ReadFromServer([]byte(data), Version); err == nil {
+			t.Errorf("read as %+v", m)
+		}
+		m, err := ReadFromServer([]byte(data), Waking)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if s, ok := m.(Start); ok && !s.Own {
+			t.Error("a start without a person isn't of the runner")
+		}
+		back, err := Write(m, Waking)
+		if err != nil {
+			t.Error(err)
+		}
+		same(t, []byte(data), back)
+	}
+	now := strings.Replace(start, `"takes":""`, `"takes":"","by":{"id":"person_a","name":"Nora Lindqvist"},"own":false`, 1)
+	if _, err := ReadFromServer([]byte(now), Version); err != nil {
+		t.Error(err)
+	}
+	if m, err := ReadFromServer([]byte(now), Waking); err == nil {
+		t.Errorf("read as %+v", m)
+	}
+
+	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: "make", Folder: "~/a", To: ToPerson, Logins: []string{"AWS"}}
+	data, err := Write(ask, Waking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, []byte(`{"type":"ask","request":"request_a","start":"start_a","permission":"commands","exact":"make","folder":"~/a"}`), data)
+	ask.To = ToRunner
+	for _, m := range []Message{ask, Answered{Request: "request_a", Allow: true}, ProductsHere{Products: []ToldProduct{}}, Leave{Product: "prod_a"}} {
+		if data, err := Write(m, Waking); err == nil {
+			t.Errorf("wrote %s", data)
+		}
+	}
+	data, err = Write(Agent{Start: "start_a", State: Failed, Reason: NotShared}, Waking)
+	if err != nil || !strings.Contains(string(data), `"other"`) {
+		t.Errorf("wrote %s, %v", data, err)
 	}
 }

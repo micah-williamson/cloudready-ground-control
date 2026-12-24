@@ -55,7 +55,7 @@ func (c *Control) ChooseFolder(pick Picker) {
 
 // chooseFolder asks once, and says whether to ask again.
 func (c *Control) chooseFolder(pick Picker) bool {
-	before := c.now().Folder
+	before := c.now().CommonFolder
 	chosen, err := pick(c.life, before)
 	if err != nil {
 		c.log("The folder can't be asked for here: %v. Run \"outpost folder <path>\"", err)
@@ -85,7 +85,7 @@ func (c *Control) chooseFolder(pick Picker) bool {
 	}
 	if answer == ask.Yes { // a failure is in the log
 		c.Change("the folder is "+settings.Show(folder)+", in the menu", func(s *settings.Settings) error {
-			s.Folder = folder
+			s.CommonFolder = folder
 			return nil
 		})
 	}

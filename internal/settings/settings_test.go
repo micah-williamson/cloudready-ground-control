@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -23,7 +24,7 @@ func store(t *testing.T) Store {
 func TestDefaultsAreThoseOfTheSpec(t *testing.T) {
 	want := protocol.Permissions{NewChat: "allow", Edit: "allow", Commands: "allow", Internet: "allow", Commit: "allow", PullRequest: "allow",
 		PushMain: "ask", Deploy: "ask"}
-	if s := Defaults(); s.Permissions != want || s.Sandbox != protocol.SandboxOn || s.MostAgents != 6 || s.BrowserLocalhost != OwnPorts || s.BrowserInternet != protocol.Ask {
+	if s := Defaults(); s.Permissions != want || s.Sandbox != protocol.SandboxOn || s.AgentLimit != 6 || s.BrowserLocalhost != OwnPorts || s.BrowserInternet != protocol.Ask {
 		t.Errorf("%+v", s)
 	}
 }
@@ -57,20 +58,20 @@ func TestSettingsComeBack(t *testing.T) {
 	folder := t.TempDir()
 	saved, err := s.Change(func(now *Settings) error {
 		now.Permissions.Deploy = protocol.Ask
-		now.Folder = folder
+		now.CommonFolder = folder
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	found, err := s.Load()
-	if err != nil || found.Permissions != saved.Permissions || found.Folder != folder || found.Version != 2 {
+	if err != nil || found.Permissions != saved.Permissions || found.CommonFolder != folder || found.Version != 3 {
 		t.Errorf("%+v, %v", found, err)
 	}
-	if _, err := s.Change(func(now *Settings) error { now.MostAgents = 0; return nil }); err == nil {
+	if _, err := s.Change(func(now *Settings) error { now.AgentLimit = 0; return nil }); err == nil {
 		t.Error("saved settings that don't fit")
 	}
-	if again, _ := s.Load(); again.MostAgents != 6 {
+	if again, _ := s.Load(); again.AgentLimit != 6 {
 		t.Error("a change that failed was saved")
 	}
 }
@@ -85,14 +86,19 @@ func TestBrokenSettingsNeverBecomeTheDefaults(t *testing.T) {
 		"empty":                  ``,
 		"an unknown field":       `{"version":2,"allowAll":true}`,
 		"the old format":         `{"version":1}`,
-		"products in the new":    `{"version":2,"products":[]}`,
 		"a folder that is null":  `{"version":2,"folder":null,"logins":null,"sandbox":null}`,
 		"an unknown permission":  `{"version":2,"permissions":{"psuhMain":"never"}}`,
 		"an unknown value":       `{"version":2,"permissions":{"commands":"no"}}`,
 		"null":                   `{"version":2,"permissions":{"commands":null}}`,
 		"asks for each website":  `{"version":2,"permissions":{"internet":"ask"}}`,
 		"sandbox none":           `{"version":2,"sandbox":"none"}`,
-		"a newer version":        `{"version":3}`,
+		"a newer version":        `{"version":4}`,
+		"a product without id":   `{"version":3,"products":[{"id":"","name":"Shop","folder":"","others":"no"}]}`,
+		"a product twice":        `{"version":3,"products":[{"id":"a","name":"","folder":"","others":"no"},{"id":"a","name":"","folder":"","others":"yes"}]}`,
+		"others maybe":           `{"version":3,"products":[{"id":"a","name":"","folder":"","others":"asked"}]}`,
+		"a product of nowhere":   `{"version":3,"products":[{"id":"a","name":"","folder":"shop","others":"no"}]}`,
+		"a push without asking":  `{"version":3,"othersPushMain":"allow"}`,
+		"too many agents":        `{"version":3,"agentLimit":51}`,
 		"a server without https": `{"version":2,"server":"http://example.com"}`,
 		"a folder of nowhere":    `{"version":2,"folder":"shop"}`,
 		"an address as website":  `{"version":2,"websites":["127.0.0.1"]}`,
@@ -290,5 +296,155 @@ func TestCredentialAndRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(s.Folder); err == nil {
 		t.Error("the folder is still there")
+	}
+}
+
+// written is a file of settings that is there already.
+func written(t *testing.T, s Store, text string) {
+	t.Helper()
+	if err := errors.Join(private.Folder(s.Folder), private.Write(s.File(), []byte(text))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTakesOverTheSettingsOfBefore(t *testing.T) {
+	folder := filepath.ToSlash(t.TempDir())
+	// As Outpost 0.3 writes them
+	const before = `{
+  "version": 2, "server": "https://cloudready.dev", "account": "sam@example.com",
+  "permissions": {"newChat": "ask", "edit": "allow", "commands": "never", "internet": "listed", "commit": "allow", "pullRequest": "allow", "pushMain": "never", "deploy": "allow"},
+  "browserLocalhost": "never", "browserInternet": "never", "sandbox": "off", "websites": ["example.com"], "mostAgents": 9, "folder": "FOLDER", "logins": []
+}
+`
+	text := strings.Replace(before, "FOLDER", folder, 1)
+	s := store(t)
+	written(t, s, text)
+	found, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Defaults()
+	want.Account, want.AgentLimit, want.CommonFolder, want.Sandbox, want.Websites = "sam@example.com", 9, folder, protocol.SandboxOff, []string{"example.com"}
+	want.BrowserLocalhost, want.BrowserInternet = protocol.Never, protocol.Never
+	want.Permissions = protocol.Permissions{NewChat: "ask", Edit: "allow", Commands: "never", Internet: "listed", Commit: "allow", PullRequest: "allow", PushMain: "never", Deploy: "allow"}
+	if !reflect.DeepEqual(found, want) {
+		t.Errorf("got  %+v\nwant %+v", found, want)
+	}
+	if kept, err := os.ReadFile(s.before()); err != nil || string(kept) != text {
+		t.Errorf("kept %q, %v", kept, err)
+	}
+	now, err := os.ReadFile(s.File())
+	if err != nil || !strings.Contains(string(now), `"version": 3`) || strings.Contains(string(now), "mostAgents") || strings.Contains(string(now), `"folder"`) {
+		t.Errorf("wrote %s, %v", now, err)
+	}
+	if again, err := s.Load(); err != nil || !reflect.DeepEqual(again, want) {
+		t.Errorf("%+v, %v", again, err)
+	}
+	if err := s.Remove(); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(s.Folder); err == nil {
+		t.Error("something is left")
+	}
+}
+
+func TestTheLaterNamesCount(t *testing.T) {
+	one, two := filepath.ToSlash(t.TempDir()), filepath.ToSlash(t.TempDir())
+	for _, version := range []string{"2", "3"} {
+		s := store(t)
+		written(t, s, `{"version":`+version+`,"mostAgents":9,"folder":"`+one+`"}`)
+		if found, err := s.Load(); err != nil || found.AgentLimit != 9 || found.CommonFolder != one {
+			t.Errorf("version %s: %+v, %v", version, found, err)
+		}
+		written(t, s, `{"version":`+version+`,"agentLimit":3,"mostAgents":9,"folder":"`+one+`","commonFolder":"`+two+`"}`)
+		if found, err := s.Load(); err != nil || found.AgentLimit != 3 || found.CommonFolder != two {
+			t.Errorf("version %s with both: %+v, %v", version, found, err)
+		}
+		written(t, s, `{"version":`+version+`,"mostAgents":9,"allowAll":true}`)
+		if found, err := s.Load(); err == nil {
+			t.Errorf("version %s: read an unknown name as %+v", version, found)
+		}
+		if data, _ := os.ReadFile(s.File()); !strings.Contains(string(data), "allowAll") {
+			t.Error("a broken file was written over")
+		}
+	}
+}
+
+func TestSettingsOfBeforeCountWhenNothingCanBeWritten(t *testing.T) {
+	s := store(t)
+	written(t, s, `{"version":2,"mostAgents":9,"permissions":{"deploy":"never"}}`)
+	if err := os.Mkdir(s.before(), 0o700); err != nil { // so the earlier file can't be kept
+		t.Fatal(err)
+	}
+	if found, err := s.Load(); err != nil || found.AgentLimit != 9 || found.Permissions.Deploy != protocol.Never || found.Version != 3 {
+		t.Errorf("%+v, %v", found, err)
+	}
+	if data, err := os.ReadFile(s.File()); err != nil || !strings.Contains(string(data), "mostAgents") {
+		t.Errorf("the file is %s, %v", data, err)
+	}
+}
+
+func TestAProductIsAloneInItsFolder(t *testing.T) {
+	above := t.TempDir()
+	folder := func(name string) string {
+		path := filepath.Join(above, name)
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	shop, inShop, other, common := folder("shop"), folder("shop/web"), folder("other"), folder("dev")
+	link := filepath.Join(above, "link")
+	if err := os.Symlink(shop, link); err != nil {
+		t.Skip(err)
+	}
+	for _, one := range []struct {
+		what, mine, theirs, common string
+		alone                      bool
+	}{
+		{"two folders", shop, other, "", true},
+		{"the same one", shop, shop, "", false},
+		{"theirs is in mine", shop, inShop, "", false},
+		{"mine is in theirs", inShop, shop, "", false},
+		{"theirs leads to mine through a link", shop, link, "", false},
+		{"theirs leads into mine through a link", shop, filepath.Join(link, "web"), "", false},
+		{"they have none yet", shop, "", "", true},
+		{"they are in the common one", shop, "", common, true},
+		{"the common one is around mine", shop, "", above, false},
+		{"mine is the common one", "", other, common, false},
+		{"nobody is in the common one", shop, other, above, true},
+	} {
+		s := Defaults()
+		s.CommonFolder = one.common
+		s.Products = []Product{{ID: "a", Folder: one.mine, Others: protocol.No}, {ID: "b", Folder: one.theirs, Others: protocol.No}}
+		if s.Alone("a") != one.alone {
+			t.Errorf("%s: %v", one.what, !one.alone)
+		}
+	}
+	if (Defaults()).Alone("a") {
+		t.Error("a product that isn't here is alone")
+	}
+}
+
+func TestAnAgentOfSomeoneElseNeverMayMore(t *testing.T) {
+	for _, own := range []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never} {
+		for _, others := range []protocol.May{protocol.AskRunner, protocol.AskThem, protocol.NeverMay} {
+			s := Defaults()
+			s.Permissions.PushMain, s.Permissions.Deploy, s.OthersPushMain, s.OthersDeploy = own, own, others, others
+			want := protocol.Ask
+			if own == protocol.Never || others == protocol.NeverMay {
+				want = protocol.Never
+			}
+			theirs := s.ForOthers()
+			if theirs.Permissions.PushMain != want || theirs.Permissions.Deploy != want {
+				t.Errorf("own %s, others %s: %s and %s", own, others, theirs.Permissions.PushMain, theirs.Permissions.Deploy)
+			}
+			if s.Permissions.PushMain != own {
+				t.Error("it changed the settings themselves")
+			}
+			if theirs.BrowserLocalhost != protocol.Never || theirs.BrowserInternet != protocol.Never {
+				t.Error("it gets a window")
+			}
+		}
 	}
 }

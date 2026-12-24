@@ -269,8 +269,8 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	}
 	now, err := a.Store.Change(func(s *settings.Settings) error {
 		fresh := settings.Defaults() // what isn't in the command gets its default
-		fresh.Server, fresh.Account, fresh.MostAgents, fresh.Websites = server, found.Account, s.MostAgents, s.Websites
-		fresh.Folder, fresh.Logins = folder, s.Logins // logins are of the computer, not of an account
+		fresh.Server, fresh.Account, fresh.AgentLimit, fresh.Websites = server, found.Account, s.AgentLimit, s.Websites
+		fresh.CommonFolder, fresh.Logins = folder, s.Logins // logins are of the computer, not of an account
 		if err := each(&fresh, changes); err != nil {
 			return err
 		}
@@ -448,7 +448,7 @@ func (a App) folder(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	if folder == now.Folder {
+	if folder == now.CommonFolder {
 		fmt.Fprintf(a.Out, "Agents work in %s already. %s\n", settings.Show(folder), repositories)
 		return nil
 	}
@@ -460,7 +460,7 @@ func (a App) folder(ctx context.Context, arguments []string) error {
 	if !yes {
 		return errors.New("cancelled. The folder wasn't changed")
 	}
-	if _, err = a.Store.Change(func(s *settings.Settings) error { s.Folder = folder; return nil }); err != nil {
+	if _, err = a.Store.Change(func(s *settings.Settings) error { s.CommonFolder = folder; return nil }); err != nil {
 		return err
 	}
 	a.journal().Write("Changed the folder to %s", settings.Show(folder))
@@ -469,16 +469,33 @@ func (a App) folder(ctx context.Context, arguments []string) error {
 	return a.poke()
 }
 
-// folderLine says which folder it is, or how to choose one.
+// folderLine says which folders there are, or how to choose one.
 func folderLine(s settings.Settings) string {
-	if s.Folder == "" {
-		return "No folder yet. Choose one: outpost folder <path>"
+	folder := func(path string) string {
+		if path == "" {
+			return "no folder yet"
+		}
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			return settings.Show(path) + " (it isn't there any more)"
+		}
+		return settings.Show(path)
 	}
-	line := "Folder: " + settings.Show(s.Folder)
-	if info, err := os.Stat(s.Folder); err != nil || !info.IsDir() {
-		line += " (it isn't there any more)"
+	if len(s.Products) == 0 {
+		if s.CommonFolder == "" {
+			return "No folder yet. Choose one: outpost folder <path>"
+		}
+		return "Folder: " + folder(s.CommonFolder)
 	}
-	return line
+	lines := []string{"Products:"}
+	for _, p := range s.Products {
+		where, _ := s.FolderOf(p.ID)
+		who := "only for you"
+		if p.Others == protocol.Yes {
+			who = "also for others"
+		}
+		lines = append(lines, fmt.Sprintf("  %s: %s, %s", p.Name, folder(where), who))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // client speaks as this computer.
@@ -620,7 +637,7 @@ func (a App) approve(ctx context.Context, arguments []string) error {
 			continue
 		}
 		waiting++
-		question := control.StartQuestion(one.Product, one.Folder, one.Takes)
+		question := control.StartQuestion(one.By, one.Product, one.Folder, one.Takes)
 		if one.Name != "" {
 			question.Text += fmt.Sprintf("\nThe chat is called %q.", one.Name)
 		}
@@ -687,12 +704,16 @@ func (a App) status(ctx context.Context, arguments []string) error {
 		fmt.Fprintf(a.Out, "\nAgents: %d\n", len(said.State.Agents))
 		for _, one := range said.State.Agents {
 			name := one.Name
-			if name == "" {
+			if one.By != "" {
+				name = control.Whose(one.By)
+			} else if name == "" {
 				name = "New chat"
 			}
 			state := string(one.State)
 			if one.State == protocol.Waiting {
 				state = "waits for you. Run: outpost approve"
+			} else if one.By != "" && (one.Asks > 0 || one.Needs != "" && one.Needs != protocol.UsageLimit) {
+				state = "waits for an answer"
 			} else if one.Asks > 0 || one.Needs == protocol.Safeguard {
 				state = "asks you something in the chat"
 			} else if one.Needs == protocol.UsageLimit {

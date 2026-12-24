@@ -1,6 +1,61 @@
 [
   {
     "type": "hello",
+    "protocol": 5,
+    "version": "0.4.0",
+    "name": "office-desktop",
+    "system": "linux",
+    "products": [
+      {
+        "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+        "folder": "~/products/cloudready",
+        "alone": true,
+        "others": "yes"
+      },
+      {
+        "product": "prod_k2m7tq9xw4hvb3n8rzcd",
+        "folder": "~/dev",
+        "alone": false,
+        "others": "asked"
+      },
+      {
+        "product": "prod_q8zt4nw6kx3hv9mb2rfc",
+        "folder": "",
+        "alone": false,
+        "others": "no"
+      }
+    ],
+    "permissions": {
+      "newChat": "allow",
+      "edit": "allow",
+      "commands": "allow",
+      "internet": "allow",
+      "commit": "allow",
+      "pullRequest": "allow",
+      "pushMain": "never",
+      "deploy": "ask"
+    },
+    "othersMay": {
+      "pushMain": "runner",
+      "deploy": "never"
+    },
+    "sandbox": "on",
+    "agentLimit": 6,
+    "agents": [
+      {
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "state": "running"
+      },
+      {
+        "start": "start_k5bx8hw3zt6nq2mv9rdc",
+        "state": "failed",
+        "reason": "crashed"
+      }
+    ],
+    "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
+  },
+  {
+    "type": "hello",
     "protocol": 4,
     "version": "0.3.0",
     "name": "office-desktop",
@@ -18,8 +73,15 @@
     },
     "sandbox": "on",
     "agents": [
-      { "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
-      { "start": "start_k5bx8hw3zt6nq2mv9rdc", "state": "failed", "reason": "crashed" }
+      {
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "state": "running"
+      },
+      {
+        "start": "start_k5bx8hw3zt6nq2mv9rdc",
+        "state": "failed",
+        "reason": "crashed"
+      }
     ],
     "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
   },
@@ -44,19 +106,52 @@
     "agents": [],
     "terminals": []
   },
-  { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "waiting" },
-  { "type": "agent", "start": "start_x7r2dv5mbq9tk3wz8nhc", "state": "declined" },
-  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "starting" },
-  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
-  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "stopped" },
-  { "type": "agent", "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "failed", "reason": "not-logged-in" },
+  {
+    "type": "agent",
+    "start": "start_x7r2dv5mbq9tk3wz8nhc",
+    "state": "waiting"
+  },
+  {
+    "type": "agent",
+    "start": "start_x7r2dv5mbq9tk3wz8nhc",
+    "state": "declined"
+  },
+  {
+    "type": "agent",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "state": "starting"
+  },
+  {
+    "type": "agent",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "state": "running"
+  },
+  {
+    "type": "agent",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "state": "stopped"
+  },
+  {
+    "type": "agent",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "state": "failed",
+    "reason": "not-logged-in"
+  },
+  {
+    "type": "agent",
+    "start": "start_b2wd9hk4xz7qm5tv8nrc",
+    "state": "failed",
+    "reason": "not-shared"
+  },
   {
     "type": "ask",
     "request": "request_t6mw3zq8xb5kv9hn2rdf",
     "start": "start_q4z8nw2kfy7cx5hb9mtj",
     "permission": "deploy",
     "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
-    "folder": "~/dev/cloudready"
+    "folder": "~/dev/cloudready",
+    "to": "person",
+    "logins": ["AWS"]
   },
   {
     "type": "ask",
@@ -64,9 +159,36 @@
     "start": "start_q4z8nw2kfy7cx5hb9mtj",
     "permission": "browser-internet",
     "exact": "fonts.example.com",
-    "folder": "~/dev/cloudready"
+    "folder": "~/dev/cloudready",
+    "to": "person",
+    "logins": []
   },
-  { "type": "needs", "request": "request_r5tz8mk2wq7xb4nc9hvd", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "safeguard" },
+  {
+    "type": "ask",
+    "request": "request_v3kz8nt5wq2xb7hm4rdc",
+    "start": "start_b2wd9hk4xz7qm5tv8nrc",
+    "permission": "pushMain",
+    "exact": "git push origin main",
+    "folder": "~/products/cloudready",
+    "to": "runner",
+    "logins": []
+  },
+  {
+    "type": "answered",
+    "request": "request_v3kz8nt5wq2xb7hm4rdc",
+    "allow": true
+  },
+  {
+    "type": "answered",
+    "request": "request_v3kz8nt5wq2xb7hm4rdc",
+    "allow": false
+  },
+  {
+    "type": "needs",
+    "request": "request_r5tz8mk2wq7xb4nc9hvd",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "kind": "safeguard"
+  },
   {
     "type": "needs",
     "request": "request_c3hx7vn9kt2mw5zq8bdr",
@@ -74,26 +196,104 @@
     "kind": "usage-limit",
     "resets": "2026-12-23T18:00:00Z"
   },
-  { "type": "needs", "request": "request_w6bq2zk8rx4tn7mh5vdc", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "usage-limit" },
-  { "type": "needs", "request": "request_n8dm4tw6hz9kb3xq7rvc", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "turn-failed" },
-  { "type": "needs", "request": "request_k2vr9xb5mq3hw8tz6ndc", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "unknown" },
-  { "type": "withdraw", "request": "request_t6mw3zq8xb5kv9hn2rdf" },
-  { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
-  { "type": "wake", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
-  { "type": "terminals", "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"] },
-  { "type": "terminals", "terminals": [] },
+  {
+    "type": "needs",
+    "request": "request_w6bq2zk8rx4tn7mh5vdc",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "kind": "usage-limit"
+  },
+  {
+    "type": "needs",
+    "request": "request_n8dm4tw6hz9kb3xq7rvc",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "kind": "turn-failed"
+  },
+  {
+    "type": "needs",
+    "request": "request_k2vr9xb5mq3hw8tz6ndc",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "kind": "unknown"
+  },
+  {
+    "type": "withdraw",
+    "request": "request_t6mw3zq8xb5kv9hn2rdf"
+  },
+  {
+    "type": "new-key",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj"
+  },
+  {
+    "type": "wake",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj"
+  },
+  {
+    "type": "terminals",
+    "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"]
+  },
+  {
+    "type": "terminals",
+    "terminals": []
+  },
   {
     "type": "blocked",
     "terminals": [
-      { "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04", "waits": "permission" },
-      { "terminal": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9", "waits": "input" },
-      { "terminal": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b", "waits": "dialog" },
-      { "terminal": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35", "waits": "other" }
+      {
+        "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04",
+        "waits": "permission"
+      },
+      {
+        "terminal": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+        "waits": "input"
+      },
+      {
+        "terminal": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "waits": "dialog"
+      },
+      {
+        "terminal": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+        "waits": "other"
+      }
     ]
   },
-  { "type": "blocked", "terminals": [] },
-  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "ended" },
-  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "gone" },
-  { "type": "ended", "start": "start_n6tk3hx9vq2wz8bm4rdf", "how": "failed" },
-  { "type": "alive" }
+  {
+    "type": "blocked",
+    "terminals": []
+  },
+  {
+    "type": "ended",
+    "start": "start_n6tk3hx9vq2wz8bm4rdf",
+    "how": "ended"
+  },
+  {
+    "type": "ended",
+    "start": "start_n6tk3hx9vq2wz8bm4rdf",
+    "how": "gone"
+  },
+  {
+    "type": "ended",
+    "start": "start_n6tk3hx9vq2wz8bm4rdf",
+    "how": "failed"
+  },
+  {
+    "type": "products",
+    "products": [
+      {
+        "product": "prod_w5h9kx3nq7tb2mdz8vfr",
+        "folder": "~/products/cloudready",
+        "alone": true,
+        "others": "yes"
+      }
+    ]
+  },
+  {
+    "type": "products",
+    "products": []
+  },
+  {
+    "type": "leave",
+    "product": "prod_k2m7tq9xw4hvb3n8rzcd"
+  },
+  {
+    "type": "alive"
+  }
 ]

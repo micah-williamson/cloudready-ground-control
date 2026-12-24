@@ -193,7 +193,7 @@ func TestTheMenuChoosesAFolder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return now.Folder
+		return now.CommonFolder
 	}
 	asked := func() int { return len(r.person.Asked()) }
 
@@ -224,7 +224,7 @@ func TestTheMenuChoosesAFolder(t *testing.T) {
 	r.person.Answers <- ask.Yes // change
 	choose(home, dev)
 	fake.Eventually(t, "changed", func() bool { return folder() == want })
-	if hello := r.server.Connected(2); hello.Folder != settings.Show(want) {
-		t.Errorf("%q", hello.Folder)
+	if hello := r.server.Connected(2); folderIn(hello) != settings.Show(want) {
+		t.Errorf("%q", folderIn(hello))
 	}
 }

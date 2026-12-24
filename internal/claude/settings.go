@@ -168,7 +168,11 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	say := func(format string, values ...any) { fmt.Fprintf(&b, format+"\n", values...) }
 	p := job.Settings.Permissions
 	say("# Where you are\n")
-	say("Outpost started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
+	if job.By == "" {
+		say("Outpost started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
+	} else {
+		say("Outpost started you for one chat in CloudReady. The computer that you are on belongs to someone else, who shares it with the person of your chat. There is no terminal: the person only sees what you say with the cloudready tools, and can't open anything on this computer.\n")
+	}
 	say("- Your folder: %s.", job.Folder)
 	list, more := listed(found)
 	alone := len(list) == 0 || len(list) == 1 && list[0] == job.Folder // the folder is the project
@@ -189,7 +193,9 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 			say("- In Git Bash, a `sh` or `bash` that another program starts, such as Git, Node.js or PowerShell, crashes when its output goes to a file. So `git clone ../other 2>log` fails. Use a pipe instead: `git clone ../other 2>&1 | cat >log`.")
 		}
 		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
-		if ports := box.Ports(); page {
+		if ports := box.Ports(); job.By != "" {
+			say("- When you made something that the person should look at, show screenshots of it in the chat, with add_files and draw_artifact of cloudready. They can't open a page or a file on this computer, so don't give them an address.")
+		} else if page {
 			say("- When you made something that the person should look at, use a port from %d to %d (OUTPOST_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)
 		} else if len(ports) > 0 && job.Settings.Permissions.Internet == protocol.Allow {
 			say("- For a page that the person should look at, use a port from %d to %d (OUTPOST_PORTS). They open it as http://%s:%d, on this computer only.", ports[0], ports[len(ports)-1], cmp.Or(box.Limits().Address, "127.0.0.1"), ports[0])
@@ -200,10 +206,16 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	say("\n# What you may do\n")
 	for _, one := range []struct {
 		what string
+		of   protocol.Asked
 		is   protocol.Permission
-	}{{"Read and change files in your folder", p.Edit}, {"Run commands", p.Commands}, {"Make branches and commits", p.Commit},
-		{"Push branches and make pull requests", p.PullRequest}, {"Push to main, master or the default branch, and merge pull requests", p.PushMain}, {"Deploy or publish", p.Deploy}} {
+	}{{"Read and change files in your folder", protocol.AskedEdit, p.Edit}, {"Run commands", protocol.AskedCommands, p.Commands},
+		{"Make branches and commits", protocol.AskedCommit, p.Commit}, {"Push branches and make pull requests", protocol.AskedPullRequest, p.PullRequest},
+		{"Push to main, master or the default branch, and merge pull requests", protocol.AskedPushMain, p.PushMain},
+		{"Deploy or publish", protocol.AskedDeploy, p.Deploy}} {
 		word := map[protocol.Permission]string{protocol.Allow: "yes", protocol.Ask: "the person is asked each time, in the chat"}[one.is]
+		if one.is == protocol.Ask && job.AsksRunner(one.of) {
+			word = "who runs this computer is asked each time. That can take long, so say in the chat what you wait for, and go on with other work meanwhile if there is any"
+		}
 		if word == "" {
 			word = "no"
 		}
@@ -211,10 +223,12 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	}
 	if box != nil && p.Deploy != protocol.Never {
 		switch {
+		case len(job.Logins) == 0 && job.By != "":
+			say("- There is no login for deploying here. If a deploy needs one, say so in the chat: only who runs this computer can open one, in Outpost.")
 		case len(job.Logins) == 0:
 			say("- There is no login for deploying here. If a deploy needs one, tell the person that they can open it with \"outpost logins\". It counts for agents that start afterwards.")
 		case p.Deploy == protocol.Ask:
-			say("- The person opened a login for deploying. It is only there while a deploy command runs that they allowed, and only for reading.")
+			say("- There is a login for deploying. It is only there while a deploy command runs that was allowed, and only for reading.")
 		default:
 			say("- The person opened a login for deploying, for reading. Only use it to deploy, and never show, copy or send what is in it.")
 		}
@@ -222,10 +236,16 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	switch {
 	case !internet(job):
 		say("- Use the internet: no")
+	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed && job.By != "":
+		say("- Use the internet: only websites on a list on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: only who runs this computer can add it, in Outpost.")
 	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed:
 		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the menu of Outpost, or with \"outpost websites --add\", and it counts at once.")
 	}
-	say("\nThe person chose this, and it can only be changed in Outpost on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
+	chose := "The person"
+	if job.By != "" {
+		chose = "Who runs this computer"
+	}
+	say("\n" + chose + " chose this, and it can only be changed in Outpost on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
 	if text := ofProject(job.Folder, at); text != "" {
 		say("\n%s", text)
 	}

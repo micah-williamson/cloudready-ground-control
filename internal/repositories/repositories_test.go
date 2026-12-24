@@ -190,3 +190,28 @@ func TestLimits(t *testing.T) {
 		t.Error("a folder that isn't there")
 	}
 }
+
+func TestOnlyWhatIsInTheFolder(t *testing.T) {
+	_, dev := folder(t)
+	shop, inside := repository(t, filepath.Join(dev, "shop")), filepath.Join(dev, "products")
+	kept := repository(t, filepath.Join(inside, "blog"))
+	git(t, shop, "worktree", "add", "-q", "-b", "one", filepath.Join(inside, "shop-one"))
+	git(t, kept, "worktree", "add", "-q", "-b", "two", filepath.Join(inside, "blog-two"))
+	all, err := Find(t.Context(), inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	only := all.Only()
+	for i, p := range only.Places {
+		out := filepath.Base(p.Path) == "shop-one"
+		if (p.Broken != nil) != out || (p.Common == "" && p.Git == "") != out {
+			t.Errorf("%+v", p)
+		}
+		if all.Places[i].Broken != nil {
+			t.Error("it changed what was found")
+		}
+	}
+	if len(only.Places) != 3 {
+		t.Errorf("%+v", only.Places)
+	}
+}

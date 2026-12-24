@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,13 +17,10 @@ import (
 const Server = "https://cloudready.dev"
 
 const (
-	version      = 2
+	version      = 3
 	usualAgents  = 6
 	mostWebsites = 1000
 )
-
-// MostAgents is the highest number of agents that someone can set.
-const MostAgents = 50
 
 // Settings are all of it.
 type Settings struct {
@@ -32,18 +28,29 @@ type Settings struct {
 	// Server is the address of CloudReady. It never comes from a message.
 	Server string `json:"server"`
 	// Account that this computer is connected to, as the person saw it when they agreed.
-	Account     string               `json:"account"`
+	Account string `json:"account"`
+	// Runner is the id of the person who runs this computer, as the first connection after a login said it. Empty until then, and no agent of someone
+	// else starts without it.
+	Runner string `json:"runner"`
+	// Products are those that the person agreed to at this computer.
+	Products []Product `json:"products"`
+	// CommonFolder has all products in it that have no folder of their own. It is from before there was a folder for each: nothing new comes into it.
+	CommonFolder string `json:"commonFolder"`
+	// What the agents of everyone who uses this computer may do.
 	Permissions protocol.Permissions `json:"permissions"`
 	// What the window reaches that an agent can open to show its page. CloudReady isn't told.
 	BrowserLocalhost protocol.Permission `json:"browserLocalhost"`
 	BrowserInternet  protocol.Permission `json:"browserInternet"`
 	Sandbox          protocol.Sandbox    `json:"sandbox"`
+	// OthersPushMain and OthersDeploy say who is asked when an agent of someone else wants to. That agent never may more than one of the runner.
+	OthersPushMain protocol.May `json:"othersPushMain"`
+	OthersDeploy   protocol.May `json:"othersDeploy"`
+	// ChatLogins is Ask when an answer in a chat can open a login for deploying, and Never when only an answer at this computer can.
+	ChatLogins protocol.Permission `json:"chatLogins"`
 	// Websites are what agents reach with "Only these websites", as filter.Entry gives them. CloudReady isn't told.
 	Websites []string `json:"websites"`
-	// MostAgents is how many can be there at the same time.
-	MostAgents int `json:"mostAgents"`
-	// Folder is the one that all agents work in, as Store.Usable gives it. Empty while none is chosen.
-	Folder string `json:"folder"`
+	// AgentLimit is how many agents can be there at the same time, those of others with them.
+	AgentLimit int `json:"agentLimit"`
 	// Logins are files or folders that agents may read for deploying, as Store.Login gives them. CloudReady isn't told.
 	Logins []string `json:"logins"`
 }
@@ -147,7 +154,8 @@ func (s *Settings) SetSandbox(value string) error {
 
 // Defaults are the settings when nobody chose anything.
 func Defaults() Settings {
-	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, MostAgents: usualAgents, Logins: []string{},
+	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, AgentLimit: usualAgents, Logins: []string{},
+		Products: []Product{}, OthersPushMain: protocol.AskRunner, OthersDeploy: protocol.AskRunner, ChatLogins: protocol.Ask,
 		Websites: slices.Clone(filter.Start)}
 	for _, c := range Choices {
 		*c.of(&s) = c.Default
@@ -207,11 +215,17 @@ func (s Settings) check() error {
 			return fmt.Errorf("the website %q has to be written as %q", w, entry)
 		}
 	}
-	if s.MostAgents < 1 || s.MostAgents > MostAgents {
-		return fmt.Errorf("mostAgents has to be from 1 to %d", MostAgents)
+	if s.AgentLimit < 1 || s.AgentLimit > protocol.MaxAgentLimit {
+		return fmt.Errorf("agentLimit has to be from 1 to %d", protocol.MaxAgentLimit)
 	}
-	if s.Folder != "" && !filepath.IsAbs(s.Folder) {
-		return fmt.Errorf("the folder %q has to be a full path", s.Folder)
+	if err := errors.Join(s.OthersPushMain.Check("othersPushMain"), s.OthersDeploy.Check("othersDeploy")); err != nil {
+		return err
+	}
+	if s.ChatLogins != protocol.Ask && s.ChatLogins != protocol.Never {
+		return errors.New("chatLogins has to be ask or never")
+	}
+	if err := s.checkProducts(); err != nil {
+		return err
 	}
 	return checkLogins(s.Logins)
 }

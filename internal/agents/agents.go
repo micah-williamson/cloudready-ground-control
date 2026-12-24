@@ -24,9 +24,9 @@ type Runner interface {
 // Job is one agent for one chat. Nothing in it can change while the agent runs.
 type Job struct {
 	Start string
-	Chat  string
-	// What CloudReady calls them. Only for showing: never put them in a command or a path.
-	Name string
+	// By is the name of the person whose agent this is, and empty for one of the person who runs this computer. All that says who may what is in Settings
+	// already.
+	By string
 	// Product that the chat is about. Its id is what the project is remembered under.
 	Product protocol.Product
 	// Address is that of the MCP server for this chat. It has the key in it, which connects one agent, once. It never goes in a log, nor in the
@@ -34,6 +34,8 @@ type Job struct {
 	Address string
 	// Folder is all that the agent can open, as a full path. It is there.
 	Folder string
+	// Only says that the folder was chosen for this one product, so that nothing outside of it is opened: no Git folder that a worktree in it belongs to.
+	Only bool
 	// Project is where it starts: a folder in Folder, or Folder itself when none is known.
 	Project string
 	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
@@ -44,6 +46,14 @@ type Job struct {
 	Sandbox protocol.Sandbox
 }
 
+// AsksRunner says whether a question about this goes to the person who runs the computer, and not to the one of the chat: it is about their login for Git,
+// or theirs for deploying.
+func (j Job) AsksRunner(of protocol.Asked) bool { return AsksRunner(j.By, j.Settings, of) }
+
+func AsksRunner(by string, s settings.Settings, of protocol.Asked) bool {
+	return by != "" && (of == protocol.AskedPushMain && s.OthersPushMain == protocol.AskRunner || of == protocol.AskedDeploy && s.OthersDeploy == protocol.AskRunner)
+}
+
 // Host is what an agent needs from Outpost while it runs.
 type Host interface {
 	// Running says that the agent is there now.
@@ -51,7 +61,7 @@ type Host interface {
 	// Working says whether the agent does something now, or listens in its chat. The menu shows it, and CloudReady isn't told. Until it is called,
 	// the agent listens.
 	Working(working bool)
-	// Ask has the person decide in the chat, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
+	// Ask has the person decide in the chat, or who runs this computer when that is what Job.AsksRunner says, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
 	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
 	// never what the agent says about it. ErrTooLong means that nobody was asked.
 	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error)

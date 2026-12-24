@@ -100,6 +100,12 @@ func (r *trial) install(more ...string) (string, error) {
 	return r.do(append([]string{"install", "--key", fake.Key, "--server", r.server.URL}, more...)...)
 }
 
+// works is where agents work, as people see it.
+func (r *trial) works() string {
+	s, _ := r.Store.Load()
+	return settings.Show(strings.Join(s.Folders(), " "))
+}
+
 func has(t *testing.T, text string, all ...string) {
 	t.Helper()
 	for _, one := range all {
@@ -145,7 +151,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	os.Mkdir(filepath.Join(filepath.Dir(r.Folder), "blog"), 0o700)
 	r.person.Answers <- ask.Yes
 	has(t, r.must("folder", "~/blog"), "Agents work in "+filepath.Join("~", "blog"), "from now on")
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "blog") {
+	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "blog") {
 		t.Errorf("%q", hello.Folder)
 	}
 
@@ -161,7 +167,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "outpost approve", "Folder: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "outpost approve", "Shop: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
@@ -340,7 +346,7 @@ func TestLoggedInAgain(t *testing.T) {
 	r.server.Know("")
 	r.server.Drop()
 	fake.Eventually(t, "logged out", func() bool { found, _ := r.Store.Credential(); return found == "" })
-	has(t, r.must("status"), "Not logged in", "Folder: "+filepath.Join("~", "shop"))
+	has(t, r.must("status"), "Not logged in", "Shop: "+filepath.Join("~", "shop"))
 	// Set up again, from another folder. The one that runs takes the new login.
 	r.Folder = filepath.Join(filepath.Dir(r.Folder), "second")
 	os.Mkdir(r.Folder, 0o700)
@@ -348,7 +354,7 @@ func TestLoggedInAgain(t *testing.T) {
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "second") || hello.Permissions.Deploy != protocol.Ask {
+	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "second") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	// Logins are of the computer, so another account finds them too, and is told about them.
@@ -386,11 +392,11 @@ func TestInstallWithAFolder(t *testing.T) {
 	}
 	has(t, said, "Agents work in "+filepath.Join("~", "dev")+". There is 1 Git repository in it.")
 	has(t, r.person.Asked()[0].Text, "everything in "+filepath.Join("~", "dev")+".")
-	if hello := r.server.Connected(1); hello.Folder != filepath.Join("~", "dev") {
+	if hello := r.server.Connected(1); r.works() != filepath.Join("~", "dev") {
 		t.Errorf("%q", hello.Folder)
 	}
-	if now, _ := r.Store.Load(); len(asked) == 0 || now.Folder != asked[0] {
-		t.Errorf("%q, %v", now.Folder, asked)
+	if now, _ := r.Store.Load(); len(asked) == 0 || now.CommonFolder != asked[0] {
+		t.Errorf("%q, %v", now.CommonFolder, asked)
 	}
 
 	// A folder that can't be used is refused before the key is used up.
@@ -419,7 +425,7 @@ func TestFolder(t *testing.T) {
 	shop := filepath.Join("~", "shop")
 	kept := func(want string) {
 		t.Helper()
-		has(t, r.must("folder"), "Folder: "+want)
+		has(t, r.must("folder"), "Shop: "+want)
 	}
 	kept(shop)
 
@@ -467,7 +473,7 @@ func TestFolder(t *testing.T) {
 		t.Errorf("asked %+v", q)
 	}
 	kept(filepath.Join("~", "dev"))
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "dev") {
+	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "dev") {
 		t.Errorf("%q", hello.Folder)
 	}
 
@@ -476,9 +482,9 @@ func TestFolder(t *testing.T) {
 	has(t, r.must("folder"), "isn't there any more")
 
 	// Without a folder, such as after an update from a version with several of them, no agent starts.
-	r.Store.Change(func(s *settings.Settings) error { s.Folder = ""; return nil })
-	has(t, r.must("folder"), "No folder yet. Choose one: outpost folder <path>")
-	has(t, r.must("status"), "No folder yet. Choose one: outpost folder <path>")
+	r.Store.Change(func(s *settings.Settings) error { s.CommonFolder = ""; return nil })
+	has(t, r.must("folder"), "Shop: no folder yet")
+	has(t, r.must("status"), "Shop: no folder yet")
 	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "no folder", func() bool { return r.server.States("start_9") == "failed:no-folder" })
 }

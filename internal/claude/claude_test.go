@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -256,7 +257,7 @@ func computer(t *testing.T, boxed bool) *try {
 	r.write("bin/"+name, string(program))
 	os.Chmod(home+"/bin/"+name, 0o755)
 	t.Setenv("PATH", filepath.Join(home, "bin")+string(filepath.ListSeparator)+os.Getenv("PATH"))
-	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: protocol.Product{ID: "prod_shop", Name: "Shop"}, Address: cloudready + "/mcp/FIRSTKEY", Folder: r.folder, Project: r.folder, Settings: settings.Defaults(),
+	r.job = agents.Job{Start: "start_1", Product: protocol.Product{ID: "prod_shop", Name: "Shop"}, Address: cloudready + "/mcp/FIRSTKEY", Folder: r.folder, Project: r.folder, Settings: settings.Defaults(),
 		Sandbox: protocol.SandboxOff}
 	if boxed {
 		r.job.Sandbox = protocol.SandboxOn
@@ -1319,5 +1320,38 @@ func TestTheToolsAreListed(t *testing.T) {
 	}
 	if other := r.read(r.do(map[string]any{"request": map[string]any{"subtype": "hook_callback"}})); other.Response.Subtype != "error" {
 		t.Errorf("%+v", other)
+	}
+}
+
+func TestInstructionsForAnAgentOfSomeoneElse(t *testing.T) {
+	job := agents.Job{By: "Nora Lindqvist", Folder: t.TempDir(), Settings: settings.Defaults().ForOthers(), Logins: []string{"/home/sam/.aws"}, Sandbox: protocol.SandboxOn}
+	got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false)
+	for _, want := range []string{"belongs to someone else", "show screenshots of it in the chat", "Push to main, master or the default branch, and merge pull requests: who runs this computer is asked",
+		"Deploy or publish: who runs this computer is asked", "Who runs this computer chose this"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q isn't in it: %s", want, got)
+		}
+	}
+	for _, no := range []string{"OUTPOST_PORTS", "They open it as", "on the person's computer", "Nora", "outpost logins", ".aws"} {
+		if strings.Contains(got, no) {
+			t.Errorf("%q is in it: %s", no, got)
+		}
+	}
+	job.Settings.OthersPushMain, job.Settings.OthersDeploy = protocol.AskThem, protocol.NeverMay
+	job.Settings = job.Settings.ForOthers()
+	got = instructions(job, repositories.Found{}, job.Folder, noPorts{}, false)
+	if !strings.Contains(got, "merge pull requests: the person is asked each time, in the chat") || !strings.Contains(got, "Deploy or publish: no") {
+		t.Error(got)
+	}
+}
+
+func TestNoWindowForAnAgentOfSomeoneElse(t *testing.T) {
+	r := &Runner{Screen: func() []string { return nil }}
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn} // not even with these settings
+	if browser.Supported && r.newPage(job, &host{}, t.TempDir(), &project{}) == nil {
+		t.Error("the runner has none")
+	}
+	if job.By = "Nora Lindqvist"; r.newPage(job, &host{}, t.TempDir(), &project{}) != nil {
+		t.Error("it has one")
 	}
 }

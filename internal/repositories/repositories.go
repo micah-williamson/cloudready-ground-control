@@ -95,6 +95,18 @@ func Find(ctx context.Context, folder string) (Found, error) {
 	return f, nil
 }
 
+// Only gives the same without the repositories whose Git folder isn't in the folder, because only a worktree is. Those can't be used then, so nothing outside
+// has to be opened for them.
+func (f Found) Only() Found {
+	f.Places = slices.Clone(f.Places)
+	for i, p := range f.Places {
+		if rel, err := filepath.Rel(f.Folder, p.Common); p.Common != "" && (err != nil || !filepath.IsLocal(rel)) {
+			f.Places[i] = Place{Path: p.Path, Broken: errors.New("its Git folder is outside of the folder of the product")}
+		}
+	}
+	return f
+}
+
 // List gives what is in a folder, and nothing for one that is gone or that is someone else's and closed, such as the data of a container.
 //
 // A closed folder of the person is an error. An agent can close one and open it again, so the next agent could change what is in it.

@@ -12,6 +12,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 func installed(t *testing.T) *trial {
@@ -44,7 +45,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 	if r.server.Known() != "" {
 		t.Error("the login still counts in CloudReady")
 	}
-	has(t, r.must("status"), "Not logged in", "outpost login", "Folder: "+filepath.Join("~", "shop"))
+	has(t, r.must("status"), "Not logged in", "outpost login", "Shop: "+filepath.Join("~", "shop"))
 	has(t, r.must("logout"), "isn't logged in")
 
 	go r.server.Answer("sam@example.com")
@@ -53,7 +54,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 		t.Errorf("opened %v", r.opened)
 	}
 	hello := r.server.Connected(2)
-	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
+	if r.works() != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	if now := r.server.Known(); now == first || now == "" {
@@ -67,17 +68,21 @@ func TestLogOutAndInAgain(t *testing.T) {
 func TestAnotherAccountKeepsTheFolder(t *testing.T) {
 	r := installed(t)
 	r.must("logout")
+	if _, err := r.Store.Change(func(s *settings.Settings) error { s.Products[0].Others = protocol.Yes; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	r.server.RunBy("person_kim")
 	go r.server.Answer("kim@example.com")
 	has(t, r.must("login"), "as kim@example.com", "that it had")
 	hello := r.server.Connected(2)
-	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
+	if r.works() != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	now, err := r.Store.Load()
-	if err != nil || now.Account != "kim@example.com" || filepath.Base(now.Folder) != "shop" {
+	if err != nil || now.Account != "kim@example.com" || filepath.Base(now.CommonFolder) != "shop" || now.Products[0].Others != protocol.No {
 		t.Errorf("%+v, %v", now, err)
 	}
-	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
+	r.server.Send(protocol.Start{By: protocol.Person{ID: "person_kim", Name: "Kim"}, Own: true, Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it runs", func() bool {
 		return r.server.States("start_9") == "starting running"
 	})

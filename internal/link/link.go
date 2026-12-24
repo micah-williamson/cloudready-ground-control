@@ -28,8 +28,8 @@ type Side interface {
 	// that nothing gets lost or comes twice. `version` is the protocol of this connection: nothing goes in the Outbox that it doesn't have.
 	// When CloudReady doesn't speak it, there is another Hello right away.
 	Hello(version int) protocol.Hello
-	// Opened says that CloudReady has that Hello.
-	Opened(protocol.Hello)
+	// Opened says that CloudReady has that Hello, and what it answered.
+	Opened(protocol.Hello, protocol.Connected)
 	// Received is something that CloudReady asks for.
 	Received(protocol.FromServer)
 	// Arrived says that CloudReady has this message.
@@ -199,7 +199,7 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 	if err != nil {
 		return 0, cause(ctx, err)
 	}
-	m, err := protocol.ReadFromServer(first)
+	m, err := protocol.ReadFromServer(first, hello.Protocol)
 	if err != nil {
 		return 0, fmt.Errorf("the first message doesn't fit: %w", err)
 	}
@@ -208,11 +208,11 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 		return 0, errors.New("the first message isn't \"connected\"")
 	}
 	start := time.Now()
-	l.side.Opened(hello)
+	l.side.Opened(hello, connected)
 	l.side.Changed(Status{State: Connected})
 
 	var both sync.WaitGroup
-	both.Go(func() { end(l.say(ctx, connected.Connection)) })
+	both.Go(func() { end(l.say(ctx, connected.Connection, hello.Protocol)) })
 	both.Go(func() {
 		select {
 		case <-l.renew:
@@ -234,7 +234,7 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 			both.Wait() // so that nothing of this connection is sent on the next one
 			return time.Since(start), err
 		}
-		m, err := protocol.ReadFromServer(data)
+		m, err := protocol.ReadFromServer(data, hello.Protocol)
 		if _, again := m.(protocol.Connected); again {
 			err = errors.New("\"connected\" in the middle of a connection")
 		}
@@ -265,7 +265,7 @@ func (o olderError) Error() string { return fmt.Sprintf("CloudReady speaks versi
 // greet says hello in one version. Without an error, the connection is there, and what comes over it is in the answer.
 func (l *Link) greet(ctx context.Context, version int) (protocol.Hello, *http.Response, error) {
 	hello := l.side.Hello(version)
-	data, err := protocol.Write(hello)
+	data, err := protocol.Write(hello, version)
 	if err != nil {
 		return hello, nil, fmt.Errorf("this computer can't say hello: %w", err)
 	}
@@ -327,7 +327,7 @@ func (l *Link) pause(answer *http.Response) time.Duration {
 
 // say sends what is in the outbox, one after another, and a sign of life when there is nothing. It ends with the connection, and says why when it was
 // the one that noticed.
-func (l *Link) say(ctx context.Context, connection string) error {
+func (l *Link) say(ctx context.Context, connection string, version int) error {
 	alive := time.NewTimer(l.times.Alive)
 	defer alive.Stop()
 	for {
@@ -340,11 +340,11 @@ func (l *Link) say(ctx context.Context, connection string) error {
 				return nil
 			case <-alive.C:
 			}
-			if err := l.send(ctx, connection, protocol.Alive{}); err != nil {
+			if err := l.send(ctx, connection, version, protocol.Alive{}); err != nil {
 				return err
 			}
 		} else {
-			if err := l.send(ctx, connection, m); err != nil {
+			if err := l.send(ctx, connection, version, m); err != nil {
 				return err
 			}
 			l.out.done()
@@ -354,8 +354,8 @@ func (l *Link) say(ctx context.Context, connection string) error {
 }
 
 // send sends one message until it arrived or was refused. An error means that the connection is over.
-func (l *Link) send(ctx context.Context, connection string, m protocol.FromComputer) error {
-	data, err := protocol.Write(m)
+func (l *Link) send(ctx context.Context, connection string, version int, m protocol.FromComputer) error {
+	data, err := protocol.Write(m, version)
 	if err != nil {
 		l.side.Log("A message of this computer doesn't fit, so it wasn't sent: %v", err)
 		return nil

@@ -22,7 +22,7 @@ func known() settings.Settings {
 	s := settings.Defaults()
 	s.Account = "sam@example.com"
 	home, _ := os.UserHomeDir()
-	s.Folder = filepath.Join(home, "dev")
+	s.CommonFolder = filepath.Join(home, "dev")
 	s.Logins = []string{filepath.Join(home, ".aws")}
 	return s
 }
@@ -314,13 +314,13 @@ func TestLongNames(t *testing.T) {
 
 func TestFolderEntry(t *testing.T) {
 	s := state()
-	s.Settings.Folder = ""
+	s.Settings.CommonFolder = ""
 	if got := find(t, Of(s), "Folder: none yet"); got.Gray || got.Press != (Press{Do: ChooseFolder}) {
 		t.Errorf("%+v", got)
 	}
 	// The end of a long one says the most.
 	home, _ := os.UserHomeDir()
-	s.Settings.Folder = filepath.Join(home, strings.Repeat("a", 90), "projects")
+	s.Settings.CommonFolder = filepath.Join(home, strings.Repeat("a", 90), "projects")
 	at := slices.IndexFunc(Of(s), func(item Item) bool { return item.Press.Do == ChooseFolder })
 	got := []rune(strings.TrimPrefix(Of(s)[at].Text, "Folder: "))
 	if len(got) != longestFolder || got[0] != '…' || !strings.HasSuffix(string(got), filepath.Join("a", "projects")) {
@@ -356,5 +356,29 @@ func TestPageAndRefusedWebsites(t *testing.T) {
 	}
 	if strings.Contains(text(Of(state(one))), "Refused") {
 		t.Error("there is nothing refused")
+	}
+}
+
+func TestAgentsOfOthersOnlySayHowTheyAre(t *testing.T) {
+	agent := func(state protocol.State, change func(*control.Agent)) control.Agent {
+		a := control.Agent{Start: "start_1", By: "Nora Lindqvist", Product: "Shop", State: state}
+		if change != nil {
+			change(&a)
+		}
+		return a
+	}
+	for want, a := range map[string]control.Agent{
+		"Nora Lindqvist’s agent (listening)":           agent(protocol.Running, nil),
+		"Nora Lindqvist’s agent (starting)":            agent(protocol.Starting, nil),
+		"Nora Lindqvist’s agent (working)":             agent(protocol.Running, func(a *control.Agent) { a.Working = true }),
+		"Nora Lindqvist’s agent (waits for an answer)": agent(protocol.Running, func(a *control.Agent) { a.Asks = 1 }),
+		"Nora Lindqvist’s agent (at the usage limit)":  agent(protocol.Running, func(a *control.Agent) { a.Needs = protocol.UsageLimit }),
+	} {
+		if got := find(t, Of(state(a)), want); got.Press != (Press{}) || !got.Gray {
+			t.Errorf("%s does %+v", want, got.Press)
+		}
+	}
+	if got := find(t, Of(state(agent(protocol.Waiting, nil))), "Nora Lindqvist’s agent (waits for you)"); got.Gray || got.Press != (Press{Do: AskAgain, Start: "start_1"}) {
+		t.Errorf("%+v", got)
 	}
 }

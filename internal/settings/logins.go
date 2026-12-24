@@ -48,17 +48,17 @@ func (s Settings) NeedsLogins() bool {
 }
 
 // Login gives the full path of a login that agents may read for deploying, without links in it. It only looks at where it is, and never opens it. It
-// refuses what has more in it than a login: the home folder, the settings of Outpost, the login of the agent itself, and the folder of the
+// refuses what has more in it than a login: the home folder, the settings of Outpost, the login of the agent itself, and the folders of the
 // agents.
 func (s Store) Login(path string) (string, error) {
 	now, err := s.Load()
 	if err != nil && !errors.Is(err, ErrNone) {
 		return "", err
 	}
-	return s.login(path, now.Folder)
+	return s.login(path, now.Folders())
 }
 
-func (s Store) login(path, agents string) (string, error) {
+func (s Store) login(path string, folders []string) (string, error) {
 	full, err := filepath.Abs(path)
 	if err == nil {
 		full, err = filepath.EvalSymlinks(full)
@@ -89,7 +89,7 @@ func (s Store) login(path, agents string) (string, error) {
 			return "", fmt.Errorf("%s can't be opened, because the login of the agent itself is there", Show(full))
 		}
 	}
-	if agents != "" {
+	for _, agents := range folders {
 		if inside(agents, full) {
 			return "", fmt.Errorf("%s is in %s, where agents can read and change it anyway. Keep the login outside of it", Show(full), Show(agents))
 		}
@@ -114,7 +114,7 @@ func (s Settings) LoginsIn(folder string) (in []string) {
 // and `closed` hears why. One that programs look for at a link is there twice.
 func (s Store) OpenLogins(now Settings, closed func(path string, why error)) (open []string) {
 	for _, path := range now.Logins {
-		found, err := s.login(path, now.Folder)
+		found, err := s.login(path, now.Folders())
 		if err == nil && found != path {
 			err = errors.New("it leads somewhere else now")
 		}
@@ -161,12 +161,32 @@ func (s Store) Found(now Settings) (found []LoginPlace) {
 	}
 	for _, place := range loginPlaces {
 		place.Path = filepath.Join(home, filepath.FromSlash(place.Path))
-		full, err := s.login(place.Path, now.Folder)
+		full, err := s.login(place.Path, now.Folders())
 		if err == nil && !slices.ContainsFunc(now.Logins, func(has string) bool { return inside(has, full) }) {
 			found = append(found, place)
 		}
 	}
 	return found
+}
+
+// Kinds are what logins are of, such as "AWS", and never where they are. It is for a question that leaves this computer.
+func Kinds(logins []string) []string {
+	home, _ := os.UserHomeDir()
+	kinds := []string{}
+	for _, path := range logins {
+		kind := "another login"
+		for _, place := range loginPlaces {
+			usual := resolved(filepath.Join(home, filepath.FromSlash(place.Path)))
+			if at := resolved(path); inside(usual, at) || inside(at, usual) {
+				kind = place.Of
+				break
+			}
+		}
+		if !slices.Contains(kinds, kind) && len(kinds) < protocol.MaxLogins {
+			kinds = append(kinds, kind)
+		}
+	}
+	return kinds
 }
 
 // ForGit says whether a login is also one for Git or GitHub.

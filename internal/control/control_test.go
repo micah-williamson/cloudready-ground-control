@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -69,7 +70,8 @@ func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	r.server.Know(credential)
 	r.change(func(s *settings.Settings) {
 		s.Server = r.server.URL
-		s.Folder = r.folder
+		s.CommonFolder = r.folder
+		s.Runner, s.Products = fake.Runs.ID, []settings.Product{{ID: fake.Product.ID, Name: fake.Product.Name, Others: protocol.No}}
 		if change != nil {
 			change(s)
 		}
@@ -119,7 +121,7 @@ func waiting(s *settings.Settings) { s.Permissions.NewChat = protocol.Ask }
 func TestAChatGetsAnAgent(t *testing.T) {
 	r := set(t, func(s *settings.Settings) { s.Permissions.Deploy = protocol.Ask })
 	hello := r.server.Connected(1)
-	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
+	if folderIn(hello) != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(start(1))
@@ -220,18 +222,18 @@ func TestAStartTwiceStartsOne(t *testing.T) {
 
 func TestWhatDoesNotStart(t *testing.T) {
 	r := set(t, func(s *settings.Settings) {
-		s.MostAgents = 2
-		s.Folder = ""
+		s.AgentLimit = 2
+		s.CommonFolder = ""
 	})
-	if hello := r.server.Connected(1); hello.Folder != "" {
+	if hello := r.server.Connected(1); folderIn(hello) != "" {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(start(1))
 	r.states("start_1", "failed:no-folder")
-	r.change(func(s *settings.Settings) { s.Folder = filepath.Join(os.TempDir(), "this-is-nowhere") })
+	r.change(func(s *settings.Settings) { s.CommonFolder = filepath.Join(os.TempDir(), "this-is-nowhere") })
 	r.server.Send(start(2))
 	r.states("start_2", "starting failed:folder-gone")
-	r.change(func(s *settings.Settings) { s.Folder = r.folder })
+	r.change(func(s *settings.Settings) { s.CommonFolder = r.folder })
 	r.server.Send(start(3))
 	r.states("start_3", "starting running")
 	same := start(4)
@@ -381,7 +383,7 @@ func TestApprovedAfterItsKeyWasOver(t *testing.T) {
 func count(r *trial, m protocol.FromComputer) int {
 	n := 0
 	for _, one := range r.server.Got() {
-		if one == m {
+		if reflect.DeepEqual(one, m) {
 			n++
 		}
 	}
@@ -556,7 +558,7 @@ func TestDisconnected(t *testing.T) {
 		t.Error("the agent goes on")
 	}
 	fake.Eventually(t, "no credential", func() bool { found, _ := r.store.Credential(); return found == "" })
-	if s, err := r.store.Load(); err != nil || s.Folder != r.folder {
+	if s, err := r.store.Load(); err != nil || s.CommonFolder != r.folder {
 		t.Error("the folder is gone")
 	}
 	fake.Never(t, "another try", func() bool { return len(r.server.Hellos()) > 1 })
@@ -781,4 +783,12 @@ func TestSomethingInTheBackgroundIsOver(t *testing.T) { // the fake CloudReady c
 	}
 	a.Host.Wake()
 	fake.Eventually(t, "CloudReady hears it", func() bool { return count(r, protocol.Wake{Start: "start_1"}) == 1 })
+}
+
+// folderIn is what a hello says about the folder of the product.
+func folderIn(hello protocol.Hello) string {
+	if len(hello.Products) == 0 {
+		return hello.Folder
+	}
+	return hello.Products[0].Folder
 }

@@ -15,15 +15,16 @@ import (
 // Version is the number of the protocol. Every change of a message is a new number. With a CloudReady that doesn't know this one, Outpost still speaks
 // those before it, down to Oldest.
 const (
-	Version = 4 // Interrupt, Notify and Wake are new
-	Waking  = 4
+	Version = 5 // a folder for each product, and agents of others: older.go has what is different before that
+	Sharing = 5
+	Waking  = 4 // Interrupt, Notify and Wake are new
 	Needing = 3 // Needs, Blocked and Choose are new
 	Oldest  = 2
 )
 
 // The most bytes that one message can have.
 const (
-	MaxFromServer   = 16 << 10
+	MaxFromServer   = 64 << 10
 	MaxFromComputer = 128 << 10
 )
 
@@ -40,6 +41,14 @@ const (
 	maxFolder  = 400
 	maxVersion = 40
 	maxAgents  = 100
+	// MaxProducts is how many products one computer can have.
+	MaxProducts = 50
+	// MaxAgentLimit is the highest number of agents that someone can allow at a time.
+	MaxAgentLimit = 50
+	maxPeople     = 100_000
+	// MaxLogins and MaxLogin are for AskPerson.Logins.
+	MaxLogins = 10
+	MaxLogin  = 40
 	// MaxTerminals is how many agents in terminals CloudReady is told of.
 	MaxTerminals = 100
 	maxLasts     = 60 * 60 * 1000
@@ -68,13 +77,58 @@ type Message interface {
 // Connected is the first message on a connection. Connection goes in the address that Outpost sends its own messages to.
 type Connected struct {
 	Connection string `json:"connection"`
+	// What the computer is called in CloudReady. This and Runner are empty before Sharing.
+	Name string `json:"name"`
+	// Runner is the id of the person who runs this computer.
+	Runner string `json:"runner"`
 }
+
+// Products are all that this computer is connected to, after each Connected and each time that it changes. That one is in here opens nothing: the person
+// at this computer has to agree to a new one, and to agents of others.
+type Products struct {
+	Products []ForProduct `json:"products"`
+}
+
+type ForProduct struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Others says who else should be able to use it, as far as the runner chose that in CloudReady.
+	Others Wanted `json:"others"`
+	// People is how many that are now, without the runner. It is only for the question.
+	People int `json:"people"`
+}
+
+type Wanted string
+
+const (
+	Nobody Wanted = "none"
+	// Some are single people.
+	Some Wanted = "people"
+	// Everyone who can edit the product, also who joins later.
+	Everyone Wanted = "everyone"
+)
+
+// Called says that the computer has another name in CloudReady now.
+type Called struct {
+	Name string `json:"name"`
+}
+
+// Show opens a setting in Outpost, for the person to change it there. It changes nothing.
+type Show struct {
+	What Shown `json:"what"`
+}
+
+type Shown string
+
+// AgentLimit is the only one that there is.
+const AgentLimit Shown = "agent-limit"
 
 // Start asks for an agent for a chat. The same Start can arrive twice and starts one agent.
 type Start struct {
 	Start string `json:"start"`
-	Chat  string `json:"chat"`
-	// What the person sees in the menu. Empty while nothing was said in the chat.
+	// For an agent of someone else it is an id that was made for this start alone.
+	Chat string `json:"chat"`
+	// What the person sees in the menu. Empty while nothing was said in the chat, and always for an agent of someone else.
 	Name    string  `json:"name"`
 	Product Product `json:"product"`
 	// Connects one agent to the chat, once.
@@ -83,6 +137,15 @@ type Start struct {
 	Lasts int `json:"lasts"`
 	// Takes is the agent in a terminal that this one takes over from: one of those that this computer named in Terminals. Empty for none.
 	Takes string `json:"takes"`
+	// By is the person of the chat, and Own says that they run this computer. Don't believe Own: compare By with the runner that is known here. Before
+	// Sharing, By is empty and Own is true, because there are only agents of the runner.
+	By  Person `json:"by"`
+	Own bool   `json:"own"`
+}
+
+type Person struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Product says which one, and what to call it. Where on this computer its project is, only the computer knows.
@@ -155,14 +218,64 @@ type Hello struct {
 	Version string `json:"version"`
 	Name    string `json:"name"`
 	System  System `json:"system"`
-	// The folder that all agents work in, as the person sees it, such as "~/dev". Empty while none is chosen.
-	Folder      string      `json:"folder"`
-	Permissions Permissions `json:"permissions"`
-	Sandbox     Sandbox     `json:"sandbox"`
+	// Products are those that the person at this computer agreed to.
+	Products    []ToldProduct `json:"products"`
+	Permissions Permissions   `json:"permissions"`
+	OthersMay   OthersMay     `json:"othersMay"`
+	Sandbox     Sandbox       `json:"sandbox"`
+	// How many agents can be there at a time.
+	AgentLimit int `json:"agentLimit"`
 	// The agents that are here, and those that ended without CloudReady having heard it.
 	Agents []AgentState `json:"agents"`
 	// See Terminals.
 	Terminals []string `json:"terminals"`
+	// Folder is the one that all agents work in, as the person sees it. Only a CloudReady before Sharing gets it, in place of Products, OthersMay and
+	// AgentLimit.
+	Folder string `json:"-"`
+}
+
+// ToldProduct is what CloudReady hears about a product here.
+type ToldProduct struct {
+	Product string `json:"product"`
+	// Where its agents work, as the person sees it, such as "~/products/shop". Empty while none is chosen.
+	Folder string `json:"folder"`
+	// Alone says that this folder is only for this product: no other one is in it, in a folder in it, or in one around it.
+	Alone  bool   `json:"alone"`
+	Others Agreed `json:"others"`
+}
+
+// Agreed is whether the person at this computer said yes to agents of others.
+type Agreed string
+
+const (
+	Yes Agreed = "yes"
+	No  Agreed = "no"
+	// StillAsked is while the question is open.
+	StillAsked Agreed = "asked"
+)
+
+// OthersMay is what happens when an agent of someone else wants to do that.
+type OthersMay struct {
+	PushMain May `json:"pushMain"`
+	Deploy   May `json:"deploy"`
+}
+
+type May string
+
+const (
+	AskRunner May = "runner"
+	AskThem   May = "person"
+	NeverMay  May = "never"
+)
+
+// ProductsHere are the products in the Hello, each time that something about them changed.
+type ProductsHere struct {
+	Products []ToldProduct `json:"products"`
+}
+
+// Leave says that the person at this computer doesn't want it connected to a product, or not any more.
+type Leave struct {
+	Product string `json:"product"`
 }
 
 // Permissions are what the person chose, only to show it. They change on this computer and nowhere else.
@@ -243,11 +356,12 @@ const (
 	NotLoggedIn  Reason = "not-logged-in" // Claude Code isn't logged in
 	NoSandbox    Reason = "no-sandbox"    // the sandbox is on and doesn't work
 	TooMany      Reason = "too-many"      // as many agents run as the person allows
+	NotShared    Reason = "not-shared"    // the person at this computer didn't agree to agents of others here
 	Crashed      Reason = "crashed"       // it ended by itself, also after it was started again
 	Other        Reason = "other"         // the log on this computer says more
 )
 
-// AskPerson is a request that the person answers in the chat, for a permission that is set to Ask.
+// AskPerson is a request that somebody has to answer, for a permission that is set to Ask.
 type AskPerson struct {
 	Request string `json:"request"`
 	Start   string `json:"start"`
@@ -257,6 +371,25 @@ type AskPerson struct {
 	Exact string `json:"exact"`
 	// Where it runs, as the person sees it.
 	Folder string `json:"folder"`
+	// To says who answers it. This and Logins aren't there before Sharing.
+	To To `json:"to"`
+	// Logins are of what the command could read the login here, such as "AWS". Never where they are.
+	Logins []string `json:"logins"`
+}
+
+type To string
+
+const (
+	// ToPerson is the person of the chat.
+	ToPerson To = "person"
+	// ToRunner is the person who runs this computer.
+	ToRunner To = "runner"
+)
+
+// Answered says that the runner answered an AskPerson in Outpost itself.
+type Answered struct {
+	Request string `json:"request"`
+	Allow   bool   `json:"allow"`
 }
 
 // Asked is a permission that comes up in the chat. New chats are approved on the desktop, and nobody is asked about the internet of the agent.
@@ -370,6 +503,8 @@ type Look struct {
 // Looked is what the person has to see before this computer connects.
 type Looked struct {
 	Account string `json:"account"`
+	// The one that this computer gets connected to, when the key is for one. Not before Sharing.
+	Product *ForProduct `json:"product,omitzero"`
 }
 
 // Connect uses the setup key up. This computer makes its credential by itself, see NewCredential.
@@ -411,6 +546,9 @@ type Speaks struct {
 // ---- What they are called
 
 func (Connected) kind() string { return "connected" }
+func (Products) kind() string  { return "products" }
+func (Called) kind() string    { return "called" }
+func (Show) kind() string      { return "show" }
 func (Start) kind() string     { return "start" }
 func (Key) kind() string       { return "key" }
 func (Name) kind() string      { return "name" }
@@ -422,6 +560,9 @@ func (Answer) kind() string    { return "answer" }
 func (Choose) kind() string    { return "choose" }
 
 func (Connected) fromServer() {}
+func (Products) fromServer()  {}
+func (Called) fromServer()    {}
+func (Show) fromServer()      {}
 func (Start) fromServer()     {}
 func (Key) fromServer()       {}
 func (Name) fromServer()      {}
@@ -432,29 +573,35 @@ func (End) fromServer()       {}
 func (Answer) fromServer()    {}
 func (Choose) fromServer()    {}
 
-func (Hello) kind() string     { return "hello" }
-func (Agent) kind() string     { return "agent" }
-func (AskPerson) kind() string { return "ask" }
-func (Needs) kind() string     { return "needs" }
-func (Withdraw) kind() string  { return "withdraw" }
-func (NewKey) kind() string    { return "new-key" }
-func (Wake) kind() string      { return "wake" }
-func (Terminals) kind() string { return "terminals" }
-func (Blocked) kind() string   { return "blocked" }
-func (Ended) kind() string     { return "ended" }
-func (Alive) kind() string     { return "alive" }
+func (Hello) kind() string        { return "hello" }
+func (Agent) kind() string        { return "agent" }
+func (AskPerson) kind() string    { return "ask" }
+func (Answered) kind() string     { return "answered" }
+func (ProductsHere) kind() string { return "products" }
+func (Leave) kind() string        { return "leave" }
+func (Needs) kind() string        { return "needs" }
+func (Withdraw) kind() string     { return "withdraw" }
+func (NewKey) kind() string       { return "new-key" }
+func (Wake) kind() string         { return "wake" }
+func (Terminals) kind() string    { return "terminals" }
+func (Blocked) kind() string      { return "blocked" }
+func (Ended) kind() string        { return "ended" }
+func (Alive) kind() string        { return "alive" }
 
-func (Hello) fromComputer()     {}
-func (Agent) fromComputer()     {}
-func (AskPerson) fromComputer() {}
-func (Needs) fromComputer()     {}
-func (Withdraw) fromComputer()  {}
-func (NewKey) fromComputer()    {}
-func (Wake) fromComputer()      {}
-func (Terminals) fromComputer() {}
-func (Blocked) fromComputer()   {}
-func (Ended) fromComputer()     {}
-func (Alive) fromComputer()     {}
+func (Hello) fromComputer()        {}
+func (Agent) fromComputer()        {}
+func (AskPerson) fromComputer()    {}
+func (Answered) fromComputer()     {}
+func (ProductsHere) fromComputer() {}
+func (Leave) fromComputer()        {}
+func (Needs) fromComputer()        {}
+func (Withdraw) fromComputer()     {}
+func (NewKey) fromComputer()       {}
+func (Wake) fromComputer()         {}
+func (Terminals) fromComputer()    {}
+func (Blocked) fromComputer()      {}
+func (Ended) fromComputer()        {}
+func (Alive) fromComputer()        {}
 
 // ---- What fits
 
@@ -542,8 +689,26 @@ func each[T any](name string, all []T, least, most int, check func(T) error) err
 	return nil
 }
 
-func (m Connected) check() error { return id("connection", m.Connection) }
+func (m Connected) check() error {
+	return first(id("connection", m.Connection), line("name", m.Name, 1, maxName), id("runner", m.Runner))
+}
+func (m Products) check() error {
+	return each("products", m.Products, 0, MaxProducts, ForProduct.check)
+}
+func (p ForProduct) check() error {
+	return first(id("id", p.ID), line("name", p.Name, 1, maxName), oneOf("others", p.Others, Nobody, Some, Everyone), between("people", p.People, 0, maxPeople))
+}
+func (m Called) check() error { return line("name", m.Name, 1, maxName) }
+func (m Show) check() error   { return oneOf("what", m.What, AgentLimit) }
 func (m Start) check() error {
+	if !m.Own && (m.Name != "" || m.Takes != "") {
+		return fmt.Errorf("an agent of someone else has a name or takes over") // without either of them
+	}
+	return first(m.checkOwn(), id("by", m.By.ID), line("the name of the person", m.By.Name, 1, maxName))
+}
+
+// checkOwn is all of it but whose it is, which nothing says before Sharing.
+func (m Start) checkOwn() error {
 	return first(id("start", m.Start), id("chat", m.Chat), line("name", m.Name, 0, maxName), m.Product.check(), key(m.Key, m.Lasts), m.takes())
 }
 func (m Start) takes() error {
@@ -568,17 +733,39 @@ func (m Choose) check() error {
 
 func (m Hello) check() error {
 	return first(
-		between("protocol", m.Protocol, Oldest, Version),
+		between("protocol", m.Protocol, Sharing, Version),
+		m.checkBoth(),
+		ProductsHere{m.Products}.check(),
+		m.OthersMay.check(),
+		between("agentLimit", m.AgentLimit, 1, MaxAgentLimit),
+	)
+}
+
+// checkBoth is what a hello has in every version.
+func (m Hello) checkBoth() error {
+	return first(
 		line("version", m.Version, 1, maxVersion),
 		line("name", m.Name, 1, maxName),
 		m.System.check(),
-		line("folder", m.Folder, 0, maxFolder),
 		m.Permissions.Check(),
 		oneOf("sandbox", m.Sandbox, SandboxOn, SandboxOff, SandboxNone),
 		each("agents", m.Agents, 0, maxAgents, AgentState.check),
 		Terminals{m.Terminals}.check(),
 	)
 }
+
+func (m ProductsHere) check() error {
+	return each("products", m.Products, 0, MaxProducts, func(p ToldProduct) error {
+		return first(id("product", p.Product), line("folder", p.Folder, 0, maxFolder), oneOf("others", p.Others, Yes, No, StillAsked))
+	})
+}
+func (m Leave) check() error { return id("product", m.Product) }
+func (m OthersMay) check() error {
+	return first(m.PushMain.Check("pushMain"), m.Deploy.Check("deploy"))
+}
+
+// Check says whether it is one of them.
+func (m May) Check(name string) error { return oneOf(name, m, AskRunner, AskThem, NeverMay) }
 
 func (s System) check() error { return oneOf("system", s, Linux, MacOS, Windows) }
 
@@ -607,16 +794,25 @@ func (a AgentState) check() error {
 		}
 		return nil
 	}
-	return oneOf("reason", a.Reason, NoFolder, FolderGone, NotInstalled, Outdated, NotLoggedIn, NoSandbox, TooMany, Crashed, Other)
+	return oneOf("reason", a.Reason, NoFolder, FolderGone, NotInstalled, Outdated, NotLoggedIn, NoSandbox, TooMany, NotShared, Crashed, Other)
 }
 
 func (m AskPerson) check() error {
+	return first(
+		m.checkAsked(), oneOf("to", m.To, ToPerson, ToRunner),
+		each("logins", m.Logins, 0, MaxLogins, func(one string) error { return line("one", one, 1, MaxLogin) }),
+	)
+}
+
+// checkAsked is all of it but who answers.
+func (m AskPerson) checkAsked() error {
 	return first(
 		id("request", m.Request), id("start", m.Start),
 		oneOf("permission", m.Permission, AskedEdit, AskedCommands, AskedCommit, AskedPullRequest, AskedPushMain, AskedDeploy, AskedBrowserInternet),
 		text("exact", m.Exact, 1, MaxExact), line("folder", m.Folder, 1, maxFolder),
 	)
 }
+func (m Answered) check() error { return id("request", m.Request) }
 func (m Needs) check() error {
 	return first(id("request", m.Request), id("start", m.Start), oneOf("kind", m.Kind, Safeguard, UsageLimit, TurnFailed, Unknown), m.resets())
 }
@@ -651,7 +847,14 @@ func (Alive) check() error  { return nil }
 func (m Look) check() error {
 	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Oldest, Version))
 }
-func (m Looked) check() error { return line("account", m.Account, 1, maxAccount) }
+func (m Looked) check() error {
+	if m.Product != nil {
+		if err := m.Product.check(); err != nil {
+			return err
+		}
+	}
+	return line("account", m.Account, 1, maxAccount)
+}
 func (m Connect) check() error {
 	return first(matches("key", keyForm, m.Key), matches("credential", credentialForm, m.Credential), line("name", m.Name, 1, maxName), m.System.check())
 }

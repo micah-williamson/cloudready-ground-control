@@ -93,6 +93,9 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err != nil {
 		return err
 	}
+	if job.Only {
+		found = found.Only()
+	}
 	remotes, err := remote.Look(ctx, filepath.Join(work, "git"), found)
 	if err != nil {
 		return err

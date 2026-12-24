@@ -105,8 +105,8 @@ func setTerminals(t *testing.T, change func(*settings.Settings)) (*trial, *finde
 	r := &trial{terminals: func(server string) control.Terminals { f.server = server; return f }}
 	project := ""
 	r.set(t, func(s *settings.Settings) {
-		project = within(t, s.Folder, "queue")
-		f.are(terminals.Terminal{Hash: hashA, Folder: project}, terminals.Terminal{Hash: hashB, Folder: within(t, filepath.Dir(s.Folder), "elsewhere")})
+		project = within(t, s.CommonFolder, "queue")
+		f.are(terminals.Terminal{Hash: hashA, Folder: project}, terminals.Terminal{Hash: hashB, Folder: within(t, filepath.Dir(s.CommonFolder), "elsewhere")})
 		if change != nil {
 			change(s)
 		}
@@ -279,7 +279,7 @@ func TestAnotherFolderWhileItWaits(t *testing.T) {
 		n := start(i + 1).Start
 		r.server.Send(taking(i+1, one.takes))
 		r.states(n, "waiting")
-		r.change(func(s *settings.Settings) { s.Folder = one.folder })
+		r.change(func(s *settings.Settings) { s.CommonFolder = one.folder })
 		r.Decide(n, true)
 		if job := r.runner.Agent(t, i+1).Job; job.Folder != one.folder || job.Project != one.startsIn {
 			t.Errorf("%d: it starts in %s, with %s", i+1, job.Project, job.Folder)
@@ -351,7 +351,7 @@ func TestWhereItStartsForAFolderThatLeadsOut(t *testing.T) {
 }
 
 func TestNoFolderOffersNone(t *testing.T) {
-	r, _, _ := setTerminals(t, func(s *settings.Settings) { s.Folder = "" })
+	r, _, _ := setTerminals(t, func(s *settings.Settings) { s.CommonFolder = "" })
 	if hello := r.server.Connected(1); len(hello.Terminals) != 0 {
 		t.Errorf("%q", hello.Terminals)
 	}
@@ -375,7 +375,7 @@ func TestSaysWhoIsInTerminals(t *testing.T) {
 	f.are(terminals.Terminal{Hash: hashA, Folder: project})
 	r.says(r.named, "[bb] [] [aa]")
 	// With another folder, the hello names them all the same.
-	r.change(func(s *settings.Settings) { s.Folder = within(t, filepath.Dir(shop), "other") })
+	r.change(func(s *settings.Settings) { s.CommonFolder = within(t, filepath.Dir(shop), "other") })
 	r.Reload()
 	if hello := r.server.Connected(2); !slices.Equal(hello.Terminals, []string{hashA}) {
 		t.Errorf("%q", hello.Terminals)

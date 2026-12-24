@@ -71,13 +71,24 @@ type Server struct {
 	alive      int
 	login      *protocol.LogIn // a computer that asked to be logged in
 	account    string          // who said yes to that
+	products   []protocol.ForProduct
+	runner     string
 }
 
 // Product is one of the account.
 var Product = protocol.Product{ID: "prod_shop", Name: "Shop"}
 
+// Runs is the person of the account, and Nora is someone else.
+var (
+	Runs = protocol.Person{ID: "person_sam", Name: "Sam Rivera"}
+	Nora = protocol.Person{ID: "person_nora", Name: "Nora Lindqvist"}
+)
+
+// Shared is that product with a computer that everyone can use, as the page says it.
+var Shared = protocol.ForProduct{ID: Product.ID, Name: Product.Name, Others: protocol.Everyone, People: 4}
+
 func NewServer(t *testing.T) *Server {
-	s := &Server{t: t, newest: protocol.Version}
+	s := &Server{t: t, newest: protocol.Version, runner: Runs.ID, products: []protocol.ForProduct{{ID: Product.ID, Name: Product.Name, Others: protocol.Nobody}}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(func() {
 		s.Drop()
@@ -112,6 +123,38 @@ func (s *Server) Speaks(newest int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.newest = newest
+}
+
+// Has changes the products of the computer, and tells it when it is connected.
+func (s *Server) Has(products ...protocol.ForProduct) {
+	s.t.Helper()
+	if products == nil {
+		products = []protocol.ForProduct{}
+	}
+	s.mu.Lock()
+	s.products = products
+	there := s.line != nil
+	s.mu.Unlock()
+	if there {
+		s.Send(protocol.Products{Products: products})
+	}
+}
+
+// RunBy makes it say that someone else runs the computer, from the next connection on.
+func (s *Server) RunBy(person string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runner = person
+}
+
+// version is the protocol of the connection that is there.
+func (s *Server) version() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.hellos) == 0 {
+		return s.newest
+	}
+	return s.hellos[len(s.hellos)-1].Protocol
 }
 
 // Code is the one of each login.
@@ -195,7 +238,12 @@ func (s *Server) Drop() {
 // Send sends a message.
 func (s *Server) Send(m protocol.FromServer) {
 	s.t.Helper()
-	data, err := protocol.Write(m)
+	if m, ok := m.(protocol.Start); ok && m.By.ID == "" { // a test that says nothing about it means the runner
+		m.By, m.Own = Runs, true
+		s.Send(m)
+		return
+	}
+	data, err := protocol.Write(m, s.version())
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -332,7 +380,7 @@ func reply[T protocol.Plain](w http.ResponseWriter, m T, err error, found bool) 
 }
 
 func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
-	m, err := protocol.ReadFromComputer(body)
+	m, err := protocol.ReadFromComputer(body, protocol.Version)
 	hello, ok := m.(protocol.Hello)
 	if err != nil || !ok {
 		s.t.Errorf("a hello that doesn't fit: %v", err)
@@ -360,10 +408,16 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 	s.number++
 	id := fmt.Sprintf("connection_%d", s.number)
 	s.hellos, s.line, s.drop = append(s.hellos, hello), line, drop
+	begin := []protocol.FromServer{protocol.Connected{Connection: id, Name: "office-desktop", Runner: s.runner}}
+	if hello.Protocol >= protocol.Sharing {
+		begin = append(begin, protocol.Products{Products: s.products})
+	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "text/event-stream")
-	first, _ := protocol.Write(protocol.Connected{Connection: id})
-	fmt.Fprintf(w, "data: %s\n\n", first)
+	for _, m := range begin {
+		data, _ := protocol.Write(m, hello.Protocol)
+		fmt.Fprintf(w, "data: %s\n\n", data)
+	}
 	w.(http.Flusher).Flush()
 	keep := time.NewTicker(50 * time.Millisecond)
 	defer keep.Stop()
@@ -387,7 +441,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 }
 
 func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
-	m, err := protocol.ReadFromComputer(body)
+	m, err := protocol.ReadFromComputer(body, s.version())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {

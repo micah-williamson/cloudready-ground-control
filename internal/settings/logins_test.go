@@ -28,7 +28,7 @@ func logins(t *testing.T) (s Store, home, dev string) {
 		}
 	}
 	dev = filepath.Join(home, "dev")
-	if _, err := s.Change(func(now *Settings) error { now.Folder = dev; return nil }); err != nil {
+	if _, err := s.Change(func(now *Settings) error { now.CommonFolder = dev; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return s, home, dev
@@ -91,7 +91,7 @@ func TestOpenedLogins(t *testing.T) {
 	if found := s.Found(now); len(found) != 0 {
 		t.Errorf("offered what is open: %v", found)
 	}
-	if found := s.Found(Settings{Folder: dev}); len(found) != 2 || resolved(found[0].Path) != aws || found[1].Of != "npm" {
+	if found := s.Found(Settings{CommonFolder: dev}); len(found) != 2 || resolved(found[0].Path) != aws || found[1].Of != "npm" {
 		t.Errorf("%v", found)
 	}
 
@@ -105,7 +105,7 @@ func TestOpenedLogins(t *testing.T) {
 		t.Error(got, why)
 	}
 	// One that is in the folder of the agents now stays closed: they can read it anyway, and it is said so
-	if got := s.OpenLogins(Settings{Folder: home, Logins: []string{npm}}, func(path string, err error) { why = err.Error() }); len(got) != 0 ||
+	if got := s.OpenLogins(Settings{CommonFolder: home, Logins: []string{npm}}, func(path string, err error) { why = err.Error() }); len(got) != 0 ||
 		!strings.Contains(why, "read and change it anyway") {
 		t.Error(got, why)
 	}
@@ -148,7 +148,7 @@ func TestLinkedLogins(t *testing.T) {
 		if at != "" {
 			want = append(want, filepath.Join(plain, at))
 		}
-		if got := s.OpenLogins(Settings{Folder: dev, Logins: []string{path}}, func(path string, why error) { t.Error(path, why) }); !slices.Equal(got, want) {
+		if got := s.OpenLogins(Settings{CommonFolder: dev, Logins: []string{path}}, func(path string, why error) { t.Error(path, why) }); !slices.Equal(got, want) {
 			t.Error(got, want)
 		}
 	}

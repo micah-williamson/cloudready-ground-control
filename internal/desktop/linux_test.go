@@ -287,7 +287,7 @@ func TestTray(t *testing.T) {
 	os.Mkdir(filepath.Join(home, "shop"), 0o700)
 	if _, err := store.Change(func(s *settings.Settings) error {
 		s.Server, s.Account = server.URL, "sam@example.com"
-		s.Folder = filepath.Join(home, "shop")
+		s.CommonFolder = filepath.Join(home, "shop")
 		return nil
 	}); err != nil {
 		t.Fatal(err)

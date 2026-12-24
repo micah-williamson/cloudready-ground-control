@@ -27,7 +27,8 @@ var ErrUntold = errors.New("CloudReady couldn't be told")
 
 // In waits until the person said yes in the browser. show gets the code, which the page shows too, and the address of the page.
 //
-// The folder, the logins and the permissions belong to the computer, so they stay, also with another account.
+// The folders, the logins and the permissions belong to the computer, so they stay, also with another account. Only what was agreed to about agents of
+// others is of the account.
 func (l Login) In(ctx context.Context, show func(code, address string)) (now settings.Settings, err error) {
 	before, err := l.Store.Load()
 	if err != nil {
@@ -60,7 +61,12 @@ func (l Login) In(ctx context.Context, show func(code, address string)) (now set
 		if err := l.nobody(*s); err != nil {
 			return err
 		}
-		s.Account = as.Account
+		if s.Account != as.Account {
+			for i := range s.Products {
+				s.Products[i].Others = protocol.No
+			}
+		}
+		s.Account, s.Runner = as.Account, "" // the next connection says who that is
 		return nil
 	})
 	if err == nil {

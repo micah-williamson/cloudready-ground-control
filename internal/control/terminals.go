@@ -117,7 +117,7 @@ func (c *Control) tellsBlocked() bool {
 // movable are the agents in terminals that CloudReady is offered, and that an agent can take over from: all that were found, wherever they work. Where
 // the new one works then is up to takesOverIn. While no folder is chosen, there are none.
 func (c *Control) movable() []terminals.Terminal {
-	if c.settings.Folder == "" {
+	if len(c.settings.Folders()) == 0 {
 		return nil
 	}
 	return c.found[:min(len(c.found), protocol.MaxTerminals)]

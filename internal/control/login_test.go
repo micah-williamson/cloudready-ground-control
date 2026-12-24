@@ -56,7 +56,7 @@ func TestLogOutAndInFromTheMenu(t *testing.T) {
 		}
 	}
 	r.server.Answer("sam@example.com")
-	if hello := r.server.Connected(2); hello.Folder == "" {
+	if hello := r.server.Connected(2); folderIn(hello) == "" {
 		t.Errorf("%+v", hello)
 	}
 	fake.Eventually(t, "nothing is on the screen", func() bool { return r.person.Open() == 0 && r.Look().Notice == "" })

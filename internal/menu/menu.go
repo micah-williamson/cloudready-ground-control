@@ -52,7 +52,7 @@ type Press struct {
 }
 
 // Chats is how many fit in the menu. It is the most agents that the settings allow.
-const Chats = settings.MostAgents
+const Chats = protocol.MaxAgentLimit
 
 // longest is how many characters of a name are in the menu.
 const longest = 40
@@ -138,6 +138,9 @@ func trouble(s control.State) Item {
 }
 
 func chat(a control.Agent) Item {
+	if a.By != "" {
+		return theirs(a)
+	}
 	name := a.Name
 	if name == "" {
 		name = "New chat in " + a.Product
@@ -160,6 +163,25 @@ func chat(a control.Agent) Item {
 	return Item{Text: fmt.Sprintf("%s (%s)", short(name), state), Press: press}
 }
 
+// theirs is an agent of someone else. It only says how that is doing, and there is no chat to open.
+func theirs(a control.Agent) Item {
+	item, state := Item{Gray: true}, "listening"
+	switch {
+	case a.State == protocol.Waiting:
+		item, state = Item{Press: Press{Do: AskAgain, Start: a.Start}}, "waits for you"
+	case a.State == protocol.Starting:
+		state = "starting"
+	case a.Needs == protocol.UsageLimit:
+		state = "at the usage limit"
+	case a.Asks > 0 || a.Needs != "":
+		state = "waits for an answer"
+	case a.Working:
+		state = "working"
+	}
+	item.Text = fmt.Sprintf("%s’s agent (%s)", short(a.By), state)
+	return item
+}
+
 // page is under the chat that it belongs to.
 func page(a control.Agent, ending bool) Item {
 	return Item{Text: "   Open page", Gray: ending, Hidden: !a.Page, Press: Press{Do: OpenPage, Start: a.Start}}
@@ -168,11 +190,15 @@ func page(a control.Agent, ending bool) Item {
 // longestFolder is how many characters of the folder are in the menu.
 const longestFolder = 60
 
-// folder is the one that all agents work in. What is too long loses its start, because the end of a path says more.
+// folder is the one that agents work in, or how many there are. What is too long loses its start, because the end of a path says more.
 func folder(s control.State, off bool) Item {
 	path := "none yet"
-	if s.Settings.Folder != "" {
-		path = settings.Show(s.Settings.Folder)
+	switch all := s.Settings.Folders(); len(all) {
+	case 0:
+	case 1:
+		path = settings.Show(all[0])
+	default:
+		path = count(len(all), "folder")
 	}
 	if all := []rune(path); len(all) > longestFolder {
 		path = "…" + string(all[len(all)-longestFolder+1:])
