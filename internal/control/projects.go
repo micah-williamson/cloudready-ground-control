@@ -24,7 +24,12 @@ const mostProjects = 1000
 type project struct {
 	Product string `json:"product"`
 	Path    string `json:"path"`
+	// Before are others where they worked, the last one at the end. They only help to see whose a project is.
+	Before []string `json:"before"`
 }
+
+// mostBefore is how many of them are kept.
+const mostBefore = 50
 
 // projects is what is remembered about that, the one that changed last at the end. Agents have a say in it, so it only says where to start: it opens
 // nothing, and a path that isn't in the folder of the agents counts for nothing.
@@ -65,9 +70,35 @@ func (p *projects) set(product, path string) error {
 	if p.of(product) == path {
 		return nil
 	}
+	before := slices.DeleteFunc(p.workedIn(product), func(one string) bool { return one == path })
 	p.all = slices.DeleteFunc(p.all, func(one project) bool { return one.Product == product })
-	p.all = append(p.all, project{product, path})
+	p.all = append(p.all, project{product, path, before[max(0, len(before)-mostBefore):]})
 	p.all = p.all[max(0, len(p.all)-mostProjects):]
+	return p.save()
+}
+
+// workedIn gives all places where the agents of a product worked, the last one at the end.
+func (p *projects) workedIn(product string) []string {
+	for _, one := range p.all {
+		if one.Product == product {
+			return append(slices.Clone(one.Before), one.Path)
+		}
+	}
+	return nil
+}
+
+// moved writes down where the projects are after some have moved.
+func (p *projects) moved(where func(string) string) error {
+	for i, one := range p.all {
+		p.all[i].Path = where(one.Path)
+		for n, path := range one.Before {
+			one.Before[n] = where(path)
+		}
+	}
+	return p.save()
+}
+
+func (p *projects) save() error {
 	data, err := json.Marshal(p.all)
 	if err != nil {
 		return err
@@ -101,10 +132,12 @@ func within(folder, path string) (string, error) {
 // product, else in the folder itself.
 func (c *Control) startsIn(ctx context.Context, folder string, product protocol.Product) string {
 	c.mu.Lock()
-	remembered := c.projects.of(product.ID)
+	remembered := c.projects.workedIn(product.ID)
 	c.mu.Unlock()
-	if found, err := within(folder, remembered); err == nil {
-		return found
+	for _, path := range slices.Backward(remembered) { // the last one can have stayed where it was when others moved
+		if found, err := within(folder, path); err == nil {
+			return found
+		}
 	}
 	want := plain(product.Name)
 	if c.config.Repositories == nil || want == "" {
