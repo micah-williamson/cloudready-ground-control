@@ -148,6 +148,7 @@ func TestAListenBehindACommand(t *testing.T) {
 			r := needing(t)
 			r.callsIn("m1", "b1", "Bash")
 			r.callsIn("m1", "l1", listen)
+			r.may("Read", map[string]any{"file_path": r.folder + "/README.md"}) // the answer comes after all of that was read
 			begin(r)
 			r.front("b1")
 			r.wantMoved("b1")
