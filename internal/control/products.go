@@ -30,7 +30,7 @@ func (c *Control) has(all []protocol.ForProduct) {
 	now := c.settings
 	now.Products = slices.Clone(now.Products)
 	// After the update to a folder for each product, those that were here before go on in the one folder of all
-	before := now.Runner == "" && len(now.Products) == 0 && now.CommonFolder != ""
+	before := untold(now)
 	if now.Runner == "" {
 		now.Runner = c.runner
 	}
@@ -54,6 +54,11 @@ func (c *Control) has(all []protocol.ForProduct) {
 	}
 	c.tellProducts()
 	c.tell()
+}
+
+// untold says that these settings are from before there were folders for products, and that no CloudReady has named the products since.
+func untold(s settings.Settings) bool {
+	return s.Runner == "" && len(s.Products) == 0 && s.CommonFolder != ""
 }
 
 // products are what CloudReady hears about those that are here.
@@ -88,7 +93,7 @@ func onlyProducts(a, b settings.Settings) bool {
 
 // folderOf is where the agents of a product work, and whether that is only for this product.
 func (c *Control) folderOf(product string) (string, bool) {
-	if c.speaks < protocol.Sharing && c.settings.Product(product) == nil { // that CloudReady doesn't say which products there are
+	if c.settings.Product(product) == nil && (c.speaks < protocol.Sharing || untold(c.settings)) { // nobody could say yet which products there are
 		return c.settings.CommonFolder, false
 	}
 	return c.settings.FolderOf(product)

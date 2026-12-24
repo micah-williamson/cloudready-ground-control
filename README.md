@@ -168,7 +168,7 @@ Run `outpost help` for all commands and options.
 | macOS | `~/Library/Application Support/cloudready-outpost` |
 | Windows | `%LocalAppData%\cloudready-outpost` |
 
-The folder contains the settings, the credential for CloudReady and a local log. Only your user account can read the credential. On Windows it is also encrypted.
+The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Only your user account can read the credential. On Windows it is also encrypted.
 
 ## Building from source
 

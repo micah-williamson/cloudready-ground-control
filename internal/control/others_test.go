@@ -239,3 +239,24 @@ func sharingAlso(s *settings.Settings) {
 	s.Products = []settings.Product{{ID: fake.Product.ID, Name: fake.Product.Name, Folder: s.CommonFolder, Others: protocol.Yes}}
 	s.CommonFolder = ""
 }
+
+func TestAfterTheUpdateWhenNothingCanBeWritten(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.quit()
+	r.change(func(s *settings.Settings) { s.Runner, s.Products = "", []settings.Product{} })
+	lock := filepath.Join(r.store.Folder, "settings.lock")
+	os.Remove(lock)
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	r.server.Connected(2)
+	r.server.Send(start(1))
+	r.states("start_1", "starting running")
+	if folder := r.runner.Agent(t, 1).Job.Folder; folder != r.folder {
+		t.Errorf("it works in %s", folder)
+	}
+	r.server.Send(ofNora(2))
+	r.states("start_2", "failed:not-shared")
+}
