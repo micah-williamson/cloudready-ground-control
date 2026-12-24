@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 	"github.com/oknormal/cloudready-outpost/internal/systray"
+	"github.com/oknormal/cloudready-outpost/internal/view"
 	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
@@ -40,6 +42,31 @@ func bus() (*dbus.Conn, error) {
 		return nil, errNoBus
 	}
 	return dbus.ConnectSessionBus()
+}
+
+var notifies struct {
+	sync.Mutex
+	at string // the address of the bus
+	c  *dbus.Conn
+}
+
+// notifier is the one connection for all notifications. GNOME takes all of a program away once the connection of the first one is closed, so this one stays.
+func notifier() (*dbus.Conn, error) {
+	notifies.Lock()
+	defer notifies.Unlock()
+	at := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+	if notifies.c != nil {
+		if notifies.at == at && notifies.c.Connected() {
+			return notifies.c, nil
+		}
+		notifies.c.Close()
+		notifies.c = nil
+	}
+	c, err := bus()
+	if err == nil {
+		notifies.at, notifies.c = at, c
+	}
+	return c, err
 }
 
 // ready waits for a session bus. When a tray comes later than that, the icon goes there by itself.
@@ -118,10 +145,47 @@ func owned(c *dbus.Conn, name string) (there bool) {
 
 func light() bool { return false } // Linux doesn't say what colour the panel has. Most are dark
 
+// What a press on a notification can be. With openIt, the window opens, and that is no answer.
+const (
+	openIt      = "open"
+	besides     = "default" // beside the buttons. Desktops have no button for it
+	openOutpost = "Open Outpost"
+)
+
+// errCut says that a notification doesn't show all of a command here.
+var errCut = errors.New("notifications on GNOME cut what is long")
+
 func question(ctx context.Context, q ask.Question, opens func(token string)) (ask.Answer, error) {
-	answer, err := notification(ctx, q, opens)
+	buttons := []string{view.Yes, q.Yes}
+	if q.Exact && opens != nil {
+		buttons = []string{openIt, openOutpost} // a desktop can cut a command in a notification, and the window never does
+	}
+	if q.Other != "" {
+		buttons = append(buttons, theOther, q.Other)
+	}
+	buttons = append(buttons, view.No, q.No)
+	if opens != nil {
+		buttons = append(buttons, besides, openOutpost)
+	}
+	var pressed, token string
+	err := errCut
+	if !q.Exact || opens != nil || !gnome() {
+		pressed, token, err = notification(ctx, q.Title, q.Text, buttons)
+	}
 	if err == nil || ctx.Err() != nil {
-		return answer, err
+		switch pressed {
+		case view.Yes:
+			return ask.Yes, nil
+		case view.No:
+			return ask.No, nil
+		case theOther:
+			return ask.Other, nil
+		case openIt, besides:
+			if opens != nil {
+				opens(token)
+			}
+		}
+		return ask.None, nil
 	}
 	answer, second := zenity(ctx, q)
 	if second != nil {
@@ -130,72 +194,92 @@ func question(ctx context.Context, q ask.Question, opens func(token string)) (as
 	return answer, nil
 }
 
-// notification asks with buttons on a notification. It doesn't take the keyboard, so nobody who is typing answers it by accident. With opens, a press beside
-// the buttons does that, and it is no answer.
-func notification(ctx context.Context, q ask.Question, opens func(token string)) (ask.Answer, error) {
-	c, err := bus()
-	if err != nil {
-		return ask.None, err
+// quietly gives how to tell the person of a question while the window is closed, where a window that opens by itself would get what they type elsewhere: on
+// Wayland, no program can say that it doesn't want the keyboard. A press on the notification opens the window then. It is nil where the window opens by itself.
+func quietly() func(ctx context.Context, q ask.Question) (token string, pressed bool, err error) {
+	here := screen()
+	if value(here, "WAYLAND_DISPLAY") == "" || value(here, "GDK_BACKEND") == "x11" {
+		return nil
 	}
-	defer c.Close()
+	return func(ctx context.Context, q ask.Question) (string, bool, error) {
+		text, _, _ := strings.Cut(q.Text, "\n\n")
+		how, token, err := notification(ctx, q.Title, text, []string{openIt, openOutpost, besides, openOutpost})
+		return token, how != "", err
+	}
+}
+
+func value(environment []string, name string) string {
+	for _, one := range slices.Backward(environment) {
+		if is, value, _ := strings.Cut(one, "="); is == name {
+			return value
+		}
+	}
+	return ""
+}
+
+// notification shows one with buttons, which are pairs of a key and what it says. It doesn't take the keyboard, so nobody who is typing answers it by accident.
+// It gives the key that was pressed, or nothing when it was closed, and the token with which a window can come to the front then.
+func notification(ctx context.Context, title, about string, buttons []string) (pressed, token string, err error) {
+	c, err := notifier()
+	if err != nil {
+		return "", "", err
+	}
 	const service, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
 	server := c.Object(service, path)
 	first, done := context.WithTimeout(ctx, 10*time.Second)
 	defer done()
-	var can []string
-	if err := server.CallWithContext(first, service+".GetCapabilities", 0).Store(&can); err != nil {
-		return ask.None, err
+	var has []string
+	if err := server.CallWithContext(first, service+".GetCapabilities", 0).Store(&has); err != nil {
+		return "", "", err
 	}
-	buttons, text := false, q.Text
-	for _, one := range can {
-		buttons = buttons || one == "actions"
+	can, text := false, about
+	for _, one := range has {
+		can = can || one == "actions"
 		if one == "body-markup" {
-			text = html.EscapeString(q.Text)
+			text = html.EscapeString(about)
 		}
 	}
-	if !buttons {
-		return ask.None, errors.New("notifications have no buttons on this desktop")
+	if !can {
+		return "", "", errors.New("notifications have no buttons on this desktop")
 	}
 	var owner string // any program can send a signal, and only this one's count
 	if err := c.BusObject().CallWithContext(first, "org.freedesktop.DBus.GetNameOwner", 0, service).Store(&owner); err != nil {
-		return ask.None, err
+		return "", "", err
 	}
-	if err := c.AddMatchSignal(dbus.WithMatchSender(owner), dbus.WithMatchInterface(service), dbus.WithMatchObjectPath(path)); err != nil {
-		return ask.None, err
+	its := []dbus.MatchOption{dbus.WithMatchSender(owner), dbus.WithMatchInterface(service), dbus.WithMatchObjectPath(path)}
+	if err := c.AddMatchSignal(its...); err != nil {
+		return "", "", err
 	}
 	signals := make(chan *dbus.Signal, 16)
 	c.Signal(signals)
+	defer func() {
+		c.RemoveSignal(signals)
+		c.RemoveMatchSignal(its...)
+	}()
 	const critical = byte(2) // stays until it is answered
 	if ctx.Err() != nil {
-		return ask.None, nil
-	}
-	buttonsOf := []string{"yes", q.Yes, "no", q.No}
-	if q.Other != "" {
-		buttonsOf = []string{"yes", q.Yes, "other", q.Other, "no", q.No}
-	}
-	if opens != nil {
-		buttonsOf = append(buttonsOf, "default", "Open") // desktops have no button for this one
+		return "", "", nil
 	}
 	// Only with its id can it be taken away again, so this waits for that also when the question is over meanwhile
 	shows, shown := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer shown()
 	var id uint32
-	err = server.CallWithContext(shows, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
-		buttonsOf, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical), "desktop-entry": dbus.MakeVariant(apps.ID)}, int32(0)).Store(&id)
+	err = server.CallWithContext(shows, service+".Notify", 0, name, uint32(0), "dialog-question", title, text, buttons, map[string]dbus.Variant{
+		"urgency": dbus.MakeVariant(critical), "desktop-entry": dbus.MakeVariant(apps.ID),
+	}, int32(0)).Store(&id)
 	if err != nil {
-		return ask.None, err
+		return "", "", err
 	}
-	token := ""
 	for {
 		select {
 		case <-ctx.Done():
 			last, done := context.WithTimeout(context.Background(), 2*time.Second)
 			defer done()
 			server.CallWithContext(last, service+".CloseNotification", 0, id)
-			return ask.None, nil
+			return "", "", nil
 		case s, more := <-signals:
 			if !more {
-				return ask.None, nil // the desktop went away, and the question with it
+				return "", "", nil // the desktop went away, and the question with it
 			}
 			if s.Sender != owner || len(s.Body) < 2 || s.Body[0] != id {
 				continue
@@ -204,21 +288,11 @@ func notification(ctx context.Context, q ask.Question, opens func(token string))
 			case service + ".ActivationToken": // comes before the press that it is for
 				token, _ = s.Body[1].(string)
 			case service + ".ActionInvoked":
-				switch s.Body[1] {
-				case "default":
-					if opens != nil {
-						opens(token)
-					}
-					return ask.None, nil
-				case "yes":
-					return ask.Yes, nil
-				case "no":
-					return ask.No, nil
-				case "other":
-					return ask.Other, nil
+				if key, _ := s.Body[1].(string); slices.Contains(buttons, key) {
+					return key, token, nil
 				}
 			case service + ".NotificationClosed":
-				return ask.None, nil
+				return "", "", nil
 			}
 		}
 	}
@@ -375,11 +449,10 @@ func (d *Desktop) WindowProblems() []sandbox.Problem {
 
 // tell shows a notification without buttons.
 func tell(ctx context.Context, title, text string) error {
-	c, err := bus()
+	c, err := notifier()
 	if err != nil {
 		return err
 	}
-	defer c.Close()
 	ctx, done := context.WithTimeout(ctx, 10*time.Second)
 	defer done()
 	const service, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"

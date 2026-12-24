@@ -608,3 +608,106 @@ func TestDesktopOf(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// gnomes takes all notifications of a program away when the connection of its first one is gone, as GNOME does.
+type gnomes struct {
+	notifications
+	from []string
+}
+
+func (g *gnomes) Notify(sender dbus.Sender, _ string, _ uint32, _, title, text string, actions []string, _ map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
+	g.mu.Lock()
+	g.from = append(g.from, string(sender))
+	g.mu.Unlock()
+	return g.notifications.Notify("", 0, "", title, text, actions, nil, 0)
+}
+
+func TestTheWindowOpensFromANotification(t *testing.T) {
+	c := ownBus(t)
+	g := &gnomes{notifications: notifications{can: []string{"body", "actions"}}}
+	own(t, c, notes, notesPath, g)
+	push := ask.Question{Title: "Allow Nora’s agent to push?", Text: "> git push", Yes: "Allow", No: "Don’t allow", Exact: true}
+	type came struct {
+		answer ask.Answer
+		tokens []string
+	}
+	asks := func(q ask.Question, window bool) chan came {
+		shown, _ := g.count()
+		got := make(chan came, 1)
+		go func() {
+			var one came
+			opens := func(token string) { one.tokens = append(one.tokens, token) }
+			if !window {
+				opens = nil
+			}
+			var err error
+			if one.answer, err = question(t.Context(), q, opens); err != nil {
+				t.Error(err)
+			}
+			got <- one
+		}()
+		fake.Eventually(t, "it is shown", func() bool { now, _ := g.count(); return now == shown+1 })
+		return got
+	}
+	first, second := asks(push, true), asks(push, true)
+	// "Allow" isn't there beside a command that can be cut, and doesn't count when it comes all the same
+	if want := "Allow Nora’s agent to push?|> git push|open,Open Outpost,no,Don’t allow,default,Open Outpost"; g.shown[0] != want {
+		t.Error(g.shown[0])
+	}
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(1), "yes")
+	select {
+	case got := <-first:
+		t.Fatalf("answered with a button that isn't there: %v", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(1), "no")
+	if got := <-first; got.answer != ask.No || got.tokens != nil {
+		t.Errorf("%+v", got)
+	}
+	// The other one is still there, from the same connection
+	if g.from[0] != g.from[1] || !slices.Contains(c.Names(), notes) {
+		t.Errorf("GNOME would have taken the second one away: %v", g.from)
+	}
+	var there bool
+	if err := c.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, g.from[0]).Store(&there); err != nil || !there {
+		t.Errorf("the connection is gone after the first answer: %v", err)
+	}
+	c.Emit(notesPath, notes+".ActivationToken", uint32(1), "of another one")
+	c.Emit(notesPath, notes+".ActivationToken", uint32(2), "token-2")
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(2), "default")
+	if got := <-second; got.answer != ask.None || !slices.Equal(got.tokens, []string{"token-2"}) {
+		t.Errorf("opening the window is no answer: %+v", got)
+	}
+
+	// Without a window, all is as it was, but on GNOME. There zenity shows the command
+	third := asks(push, false)
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(3), "yes")
+	if got := <-third; got.answer != ask.Yes || !strings.HasSuffix(g.shown[2], "|yes,Allow,no,Don’t allow") {
+		t.Errorf("%+v: %s", got, g.shown[2])
+	}
+	if _, err := c.RequestName("org.gnome.Shell", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := question(t.Context(), push, nil); got != ask.None || err == nil {
+		t.Errorf("a command in a notification of GNOME: %v, %v", got, err)
+	}
+	if shown, _ := g.count(); shown != 3 {
+		t.Error(g.shown)
+	}
+}
+
+func TestWhatTheWindowLacks(t *testing.T) {
+	for release, want := range map[string]string{
+		"ID=ubuntu\nID_LIKE=debian\n": "libwebkit2gtk-4.1-0", "ID=fedora\n": "webkit2gtk4.1", "ID=arch\n": "webkit2gtk-4.1", "ID=homemade\n": "",
+	} {
+		if got := getWebKit(release); !strings.HasSuffix(got, want) || (want == "") != (got == "") {
+			t.Errorf("%q: %q", release, got)
+		}
+	}
+	if p := lacks("libwebkit2gtk-4.1.so.0: cannot open shared object file"); !strings.Contains(p.What, "WebKitGTK 4.1") {
+		t.Error(p)
+	}
+	if p := lacks("exit status 2"); p.What != "" {
+		t.Error(p)
+	}
+}

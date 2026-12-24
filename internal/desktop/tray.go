@@ -64,7 +64,7 @@ func (t *tray) window(over <-chan struct{}) {
 
 // has is while there is a window: until over is closed, or until the window can't open any more, which it says. tried hears whether it could.
 func (t *tray) has(over <-chan struct{}, tried chan<- error) (lost bool) {
-	p := &panel{hands: t.hands, lost: make(chan struct{})}
+	p := &panel{hands: t.hands, lost: make(chan struct{}), tells: quietly()}
 	p.hands.Where = "in the window"
 	w := window.New(window.Config{
 		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,

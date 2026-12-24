@@ -282,3 +282,6 @@ func lacks(why string) (p sandbox.Problem) {
 
 // WindowProblems says what the window lacks on this computer.
 func (*Desktop) WindowProblems() []sandbox.Problem { return nil }
+
+// quietly is only for Linux: here the window opens by itself for a question, and leaves the keyboard alone.
+func quietly() func(context.Context, ask.Question) (string, bool, error) { return nil }

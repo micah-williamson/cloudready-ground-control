@@ -144,7 +144,7 @@ func (c *Control) askRunner(ctx context.Context, a *agent, r *request) {
 	y := a.asYours(r)
 	c.mu.Unlock()
 	q, whole := y.Question()
-	q.ID = y.Request
+	q.ID, q.Exact = y.Request, whole
 	if !whole {
 		q.Yes = "Open CloudReady"
 		q.Text += "\nThe command is too long to show it here. See all of it in CloudReady, or run: outpost approve"

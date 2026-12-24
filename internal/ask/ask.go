@@ -18,6 +18,8 @@ type Question struct {
 	Listed bool
 	// ID is that of the question in the list, so that the window can open at it.
 	ID string
+	// Exact says that a command is in Text. Nobody can say Yes to it where a part of that could be missing.
+	Exact bool
 	// Folder is there for a question about one: the same that is in Text, by its parts, for the window. Other is the way to another folder then.
 	Folder *Folder
 	// Items is a list to choose from, such as the projects that move. Yes counts for what is chosen in it then.

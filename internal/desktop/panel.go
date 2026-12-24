@@ -30,6 +30,8 @@ type panel struct {
 	hands  view.Hands
 	// lost closes when the window can't open any more. Its questions go to the system then.
 	lost chan struct{}
+	// tells is there where the window must not open by itself for a question. It tells the person of it, and says whether they pressed that.
+	tells func(ctx context.Context, q ask.Question) (token string, pressed bool, err error)
 
 	mu    sync.Mutex
 	state view.State
@@ -70,12 +72,15 @@ func (p *panel) draw() {
 }
 
 // comes opens the window because of a press: the person wants to see it, and not only a question.
-func (p *panel) comes(o window.Open) error {
+func (p *panel) comes(o window.Open) error { return p.opens(o, false) }
+
+// opens does it. With alone, it is only for the question that is there.
+func (p *panel) opens(o window.Open, alone bool) error {
 	p.mu.Lock()
 	if p.alone {
 		o.Toggle = false // it goes to the icon, with its question
 	}
-	p.alone, p.home, o.Front = false, !o.Limit && o.Ask == "", true
+	p.alone, p.home, o.Front = alone, !alone && !o.Limit && o.Ask == "", true
 	p.draw()
 	p.mu.Unlock()
 	err := p.window.Open(o)
@@ -100,21 +105,35 @@ func (p *panel) ask(ctx context.Context, q ask.Question) (answer ask.Answer, sho
 	p.count++
 	one := &asked{asks(fmt.Sprint("question ", p.count), q), q.Items, make(chan ask.Answer, 1)}
 	p.asked = append(p.asked, one)
-	opens := !p.open
-	if opens {
+	closed := !p.open
+	if closed && p.tells == nil {
 		p.alone = true
 	}
 	p.draw()
 	p.mu.Unlock()
-	if opens {
-		if p.window.Open(window.Open{}) != nil {
-			p.take(one)
-			return ask.None, false
-		}
+	told := make(chan error, 1) // it was told, and the window didn't open for that
+	if closed && p.tells != nil {
+		here, over := context.WithCancel(ctx)
+		defer over()
+		go func() {
+			token, pressed, err := p.tells(here, q)
+			if pressed {
+				err = p.opens(window.Open{Token: token}, true)
+			}
+			if err != nil || !pressed {
+				told <- err
+			}
+		}()
+	} else if closed && p.window.Open(window.Open{}) != nil {
+		p.take(one)
+		return ask.None, false
 	}
 	select {
 	case answer = <-one.answer:
 		return answer, true
+	case err := <-told: // it was closed, or the desktop has no notifications with buttons
+		p.take(one)
+		return ask.None, err == nil
 	case <-ctx.Done():
 		p.take(one)
 		return ask.None, true
