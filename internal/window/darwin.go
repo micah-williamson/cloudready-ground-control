@@ -91,7 +91,7 @@ func (panel) place(o Open, size Size, first bool) {
 	}
 	C.windowPlace(C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H))
 	if first {
-		C.windowShow(C.bool(o.At != nil))
+		C.windowShow(C.bool(o.At != nil), C.bool(o.Front))
 	}
 }
 

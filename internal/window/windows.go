@@ -445,6 +445,10 @@ func (s *shell) place(o Open, size Size, first bool) {
 		s.controller.call(controllerPutVisible, 1)
 		s.set(placeAlwaysTop, r, placeShow|placeSameFocus)
 		s.set(placeNotAlways, r, placeSameFocus)
+		if o.Front { // the person opened it. Where Windows doesn't allow that, it is in front without the keyboard
+			foreground.Call(uintptr(s.window))
+			s.focus()
+		}
 	}
 }
 

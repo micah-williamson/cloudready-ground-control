@@ -16,6 +16,6 @@ void windowFree(bool given, int x, int y, int *free);
 void windowFrame(int *w, int *h);
 void windowPlace(int x, int y, int w, int h);
 void windowStyle(bool framed);
-void windowShow(bool atIcon);
+void windowShow(bool atIcon, bool front);
 void windowHide(void);
 void windowEnd(void);

@@ -174,14 +174,15 @@ void windowPlace(int x, int y, int w, int h) {
   [window->panel setFrame:NSMakeRect(x, height() - y - h, w, h) display:YES];
 }
 
-void windowShow(bool atIcon) {
+void windowShow(bool atIcon, bool front) {
   OutpostPanel *panel = window->panel;
   panel.level = atIcon ? NSPopUpMenuWindowLevel : NSNormalWindowLevel;
-  if (atIcon) {
+  if (!atIcon) {
+    [panel orderFrontRegardless];
+  }
+  if (atIcon || front) { // a question that comes by itself must not get what someone types elsewhere
     [panel makeKeyAndOrderFront:nil];
     [panel makeFirstResponder:window->page];
-  } else {
-    [panel orderFrontRegardless]; // a question that comes by itself must not get what someone types elsewhere
   }
   [window hear:atIcon];
 }

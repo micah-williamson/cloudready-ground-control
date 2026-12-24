@@ -191,6 +191,7 @@ func Agree(path string, agreed control.Agreed) (Said, error) {
 
 // ToFront is Front.
 func ToFront(path, token string) error {
+	letForward()
 	said, err := send(path, asks{Do: Front, Token: token})
 	if err == nil && said.Failed != "" {
 		err = errors.New(said.Failed)
