@@ -69,6 +69,13 @@ func MoveTrouble(reasons []string) ask.Question {
 	return ask.Question{Title: "Nothing was moved", Text: strings.Join(reasons, " "), Yes: "Try again", No: "Close"}
 }
 
+// halfTrouble is the same for projects that are still only partly moved.
+func halfTrouble(reasons []string) ask.Question {
+	q := MoveTrouble(reasons)
+	q.Title = "Projects are only partly moved"
+	return q
+}
+
 // Question asks whether to undo it.
 func (m Moved) Question() ask.Question {
 	return ask.Question{Title: fmt.Sprintf("Move the projects of %s back?", m.Name), Yes: "Move back", No: "Cancel",
@@ -479,7 +486,11 @@ func (c *Control) tries(ctx context.Context, do func() error) bool {
 		if reasons == nil {
 			reasons = []string{Sentence(err)}
 		}
-		if ctx.Err() != nil || c.asksToMove(ctx, MoveTrouble(reasons)) != ask.Yes {
+		trouble := MoveTrouble
+		if c.Look().HalfMoved != "" {
+			trouble = halfTrouble
+		}
+		if ctx.Err() != nil || c.asksToMove(ctx, trouble(reasons)) != ask.Yes {
 			return false
 		}
 	}
