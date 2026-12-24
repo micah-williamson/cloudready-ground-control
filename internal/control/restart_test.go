@@ -353,6 +353,7 @@ func TestRestartOfOneThatTakesOver(t *testing.T) {
 	if s := r.Look(); s.Agents[0].State != protocol.Running || f.ended() != "" {
 		t.Errorf("%+v", s)
 	}
+	r.server.Connected(2) // after the change. What is sent before that gets lost
 	r.server.Send(protocol.End{Start: "start_1"})
 	r.says(r.ended, "start_1:ended")
 }
