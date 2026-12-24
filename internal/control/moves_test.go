@@ -240,10 +240,14 @@ func TestAMoveThatWasStopped(t *testing.T) {
 	if r.FinishMove(t.Context()) == nil {
 		t.Error("finished")
 	}
-	os.Remove(r.at("web"))
-	if err := r.FinishMove(t.Context()); err != nil {
-		t.Fatal(err)
+	r.AskUndoMove("")
+	fake.Eventually(t, "it says why", func() bool { return r.person.Open() == 1 })
+	if all := r.person.Asked(); all[len(all)-1].Title != "Projects are only partly moved" || all[len(all)-1].Yes != "Try again" {
+		t.Errorf("%+v", all[len(all)-1])
 	}
+	os.Remove(r.at("web"))
+	r.person.Answers <- ask.Yes
+	fake.Eventually(t, "it is settled", func() bool { now := r.Look(); return now.HalfMoved == "" && !now.Moving })
 	r.isIn(r.folder, "")
 	r.server.Send(start(2))
 	if a := r.runner.Agent(t, 3); a.Job.Folder != r.folder {
