@@ -24,11 +24,12 @@ Outpost starts [Claude Code](https://claude.com/claude-code). Support for other 
 - On Linux: `bubblewrap`, `passt` and the kernel module `fuse`, which most distributions load by themselves. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
 - On Ubuntu 24.04 and later: an AppArmor profile for Outpost. `outpost status` shows the command that installs it, which needs `sudo` once
 - On Windows, for the sandbox: Windows 11 24H2 or later with current updates, and PowerShell 7 or Git for Windows 2.98 or later. See [The sandbox on Windows](docs/building.md#the-sandbox-on-windows)
-- On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
+- On Linux, for the window: WebKitGTK 4.1, which many desktops have already. See [The window](docs/building.md#the-window) for the package
+- On GNOME, for the icon in the taskbar: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/), which Ubuntu has already. Without it, Outpost is among your apps
 - For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
 
-`outpost status` shows what is missing for the sandbox and the guarded browser.
+`outpost status` shows what is missing for the sandbox, the guarded browser and the window.
 
 ## Install
 
@@ -83,7 +84,7 @@ You choose on the Outposts page of a product whether others in it can use your c
 
 ## The window
 
-The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on it opens the window. It has the same names for this computer and for the chats as CloudReady, also after you rename one.
+The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on it opens the window. "CloudReady Outpost" among your apps opens it too, also on a desktop without such an icon, and starts Outpost when it isn't running. So does `outpost open`. It has the same names for this computer and for the chats as CloudReady, also after you rename one.
 
 - **What waits for you** is at the top, such as a push to main, a new product or an agent that asks you something. A question of an agent in your own chat is answered in the chat. One of an agent of someone else can be answered here.
 - **Your agents** come next, by product. A click on one opens its chat, and "Stop" stops it.
@@ -98,7 +99,11 @@ It closes with Escape or a click beside it, and all of it works with the keyboar
 
 Where the window can't open, the icon has a menu with the same in it. The window needs WebKitGTK 4.1 on Linux and WebView2 on Windows, which many computers have already. See [The window](docs/building.md#the-window) for the package.
 
-Some desktops on Linux always open a menu on a click. "Open Outpost" at its top opens the window. With Wayland, the desktop decides where the window is.
+### On GNOME, and with Wayland
+
+- **GNOME** always opens a menu when you click the icon. "Open Outpost" at its top opens the window, and so does a double click on the icon.
+- **With Wayland**, the window is a normal one with a title bar, because the desktop decides where it is. It stays open until you close it.
+- **Questions come as a notification with Wayland**, so that no window takes the keyboard while you type. A press on it opens the window at that question. The notification has no "Allow" for a command, because a desktop can cut a long one there. The window shows all of it.
 
 While the menu is open, its entries stay where they are. On Cinnamon this ends after 15 seconds, because it doesn't tell Outpost when a menu closes.
 

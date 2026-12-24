@@ -431,8 +431,11 @@ func getWebKit(release string) string {
 	return ""
 }
 
-// WindowProblems says what the window lacks on this computer. That needs no screen.
+// WindowProblems says what the window lacks on this computer. One without a desktop needs none.
 func (d *Desktop) WindowProblems() []sandbox.Problem {
+	if screen() == nil {
+		return nil
+	}
 	ctx, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
 	said, err := exec.CommandContext(ctx, window.Beside(d.Program), "check").CombinedOutput()

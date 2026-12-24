@@ -372,17 +372,19 @@ func shown(paths []string) string {
 // lacking says what has to be done before agents can start, because they never do without the sandbox that the settings ask for, and before they can
 // show a page. It only says it, and installs nothing.
 func (a App) lacking(ctx context.Context, s settings.Settings) {
-	if a.Problems == nil || s.Sandbox == protocol.SandboxOff {
-		return
+	var problems, pages, window []sandbox.Problem
+	if a.Problems != nil && s.Sandbox != protocol.SandboxOff {
+		ctx, done := context.WithTimeout(ctx, time.Minute) // one try of the sandbox alone can take 40 s
+		defer done()
+		problems = a.Problems(ctx)
+		if a.PageProblems != nil && (s.BrowserLocalhost == settings.OwnPorts || s.BrowserLocalhost == settings.AllPorts) {
+			pages = a.PageProblems()
+		}
 	}
-	ctx, done := context.WithTimeout(ctx, time.Minute) // one try of the sandbox alone can take 40 s
-	defer done()
-	problems := a.Problems(ctx)
-	var pages []sandbox.Problem
-	if a.PageProblems != nil && (s.BrowserLocalhost == settings.OwnPorts || s.BrowserLocalhost == settings.AllPorts) {
-		pages = a.PageProblems()
+	if a.WindowProblems != nil {
+		window = a.WindowProblems()
 	}
-	if len(problems)+len(pages) == 0 {
+	if len(problems)+len(pages)+len(window) == 0 {
 		return
 	}
 	if noSandbox() {
@@ -406,6 +408,7 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 	}
 	say("No agent can start yet, because the sandbox doesn't work on this computer:", problems)
 	say("Agents can't show you pages in a window yet:", pages)
+	say("The window of Outpost can't open yet. Agents run all the same:", window)
 	fmt.Fprintln(a.Out, "\nOutpost doesn't change the system by itself. To check again: outpost status")
 }
 

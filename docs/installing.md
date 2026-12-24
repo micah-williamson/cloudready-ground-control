@@ -29,6 +29,9 @@ for need in curl:curl bwrap:bubblewrap pasta:passt ip:iproute2 nsenter:util-linu
   PATH=$PATH:/usr/sbin:/sbin command -v ${need%:*} >/dev/null || echo "missing package: ${need#*:}"
 done
 [ -e /dev/fuse ] || echo "missing: /dev/fuse"
+if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && [ ! -e /etc/alpine-release ]; then
+  PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q libwebkit2gtk-4.1.so.0 || echo "missing package: libwebkit2gtk-4.1-0"
+fi
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then echo "AppArmor: one more command in step 5"; fi
 for old in ~/.local/bin/outpost ~/.local/bin/ground-control; do [ ! -e $old ] || echo "found: $old"; done
 ```
@@ -67,9 +70,11 @@ On Linux, put all missing packages into one command:
 | Distribution | Command |
 | --- | --- |
 | Ubuntu, Debian, Linux Mint | `sudo apt update && sudo apt install <packages>` |
-| Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` |
-| Arch Linux | `sudo pacman -S <packages>` |
+| Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` and `webkit2gtk4.1` for `libwebkit2gtk-4.1-0` |
+| Arch Linux | `sudo pacman -S <packages>`, with `webkit2gtk-4.1` for `libwebkit2gtk-4.1-0` |
 | Alpine Linux | `sudo apk add <packages> iproute2 util-linux-misc`. The check doesn't notice when these two are missing |
+
+`libwebkit2gtk-4.1-0` is for the window of Outpost. Agents run without it.
 
 If `/dev/fuse` is missing, add this to the same command:
 
@@ -137,7 +142,7 @@ sh <<'EOF'
 EOF
 ```
 
-`outpost-window` is the window that the icon opens. It has to be in the same folder as `outpost` and of the same version. It uses WebKitGTK 4.1, which many desktops have: see [The window](building.md#the-window) for the package. Where it can't open, the icon has a menu instead, and nothing else is missing.
+`outpost-window` is the window of Outpost, which the icon and "CloudReady Outpost" among your apps open. It has to be in the same folder as `outpost` and of the same version. It uses WebKitGTK 4.1, which many desktops have: see [The window](building.md#the-window) for the package. Where it can't open, the icon has a menu instead, and nothing else is missing.
 
 ### macOS
 
@@ -283,6 +288,8 @@ outpost status
 It shows the connection and the settings, and names what is missing, with a command to fix it where one is known. Run those commands, and `outpost status` again. What needs a password goes into one command again, which the person runs.
 
 - **AppArmor** blocks sandboxes of programs that it doesn't know on Ubuntu 24.04 and later, and on some systems based on it. The command that allows Outpost is only known once it is installed and connected, so it comes now. It has several lines: pass it on as shown, with all of them. Until it has run, no agent starts.
+- **The window of Outpost can't open** means that a package for it is missing. The next click opens it once that is installed, without starting Outpost again. Agents run without it.
+- **No icon in the taskbar** needs nothing. "CloudReady Outpost" among the apps opens the window there. GNOME can take a few seconds until it shows a new app.
 - **Agents can't show you pages** means that the guarded browser is missing something. Outpost works without it. An agent doesn't install a browser without asking.
 
 At the end, an agent says in a few words what works and what doesn't.
@@ -295,8 +302,8 @@ Without `gh`, only the checksum can be checked, which doesn't show who made the 
 
 Outpost doesn't update by itself. `outpost status` says when there is a newer version. For that, it asks github.com for the number of the latest release, without any data about you or your computer.
 
-To update, run `outpost stop`, then step 3 of your system above, then `outpost start`. Stopping ends the agents that run.
+To update, run `outpost stop`, then step 3 of your system above, then `outpost start`, which also makes the entry among your apps right. Stopping ends the agents that run.
 
 ## Uninstall
 
-`outpost uninstall` disconnects the computer and removes the settings and the autostart. Then delete the program, and on Linux also `outpost-window` beside it.
+`outpost uninstall` disconnects the computer and removes the settings, the autostart and the entry among your apps. Then delete the program, and on Linux also `outpost-window` beside it.

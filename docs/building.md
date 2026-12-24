@@ -31,9 +31,11 @@ This creates the file `outpost`. It is statically linked, so the same file runs 
 CGO_ENABLED=0 go build -trimpath ./cmd/outpost-window
 ```
 
-This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon has a menu.
+This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon has a menu. `outpost-window check` says whether it finds its libraries, and needs no screen.
 
-It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when the icon is pressed, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
+It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when it has something to show, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
+
+`outpost open` opens the window of the Outpost that runs. It is what the entry among the apps does, which `outpost start` adds and `outpost uninstall` removes. It uses the socket of `outpost status`, in the folder of the settings. Only you can open that, and the sandbox closes it for agents. All that such a message can do is to open the window: it answers no question.
 
 The page in it is [one file](../internal/window/page/page.html). It loads nothing, and opens no other page.
 

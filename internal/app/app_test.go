@@ -286,6 +286,15 @@ func TestWhatTheSandboxLacks(t *testing.T) {
 	if has(t, said, "Agents can't show you pages", "\nsudo apt install xauth\n"); strings.Contains(said, why) {
 		t.Errorf("only the window lacks something, and it says:\n%s", said)
 	}
+	r.PageProblems = nil
+	r.WindowProblems = func() []sandbox.Problem {
+		return []sandbox.Problem{{What: "WebKitGTK 4.1 is missing", Fix: "sudo apt install libwebkit2gtk-4.1-0"}}
+	}
+	said = r.must("status")
+	if has(t, said, "The window of Outpost can't open yet", "\nsudo apt install libwebkit2gtk-4.1-0\n"); strings.Contains(said, why) {
+		t.Errorf("only the window of Outpost lacks something, and it says:\n%s", said)
+	}
+	has(t, r.must("permissions", "--sandbox", "off"), "The window of Outpost can't open yet") // that has nothing to do with the sandbox
 }
 
 // Such as a Windows that is too old for the sandbox
