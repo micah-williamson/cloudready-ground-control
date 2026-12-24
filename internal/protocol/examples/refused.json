@@ -990,7 +990,8 @@
         "exact": "",
         "folder": "~/dev/cloudready",
         "to": "person",
-        "logins": []
+        "logins": [],
+        "why": []
       }
     },
     {
@@ -1003,7 +1004,8 @@
         "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
         "folder": "~/dev/cloudready",
         "to": "person",
-        "logins": []
+        "logins": [],
+        "why": []
       }
     },
     {
@@ -1016,7 +1018,8 @@
         "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
         "folder": "~/dev/cloudready",
         "to": "person",
-        "logins": []
+        "logins": [],
+        "why": []
       }
     },
     {
@@ -1636,7 +1639,8 @@
         "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
         "folder": "~/dev/cloudready",
         "to": "admin",
-        "logins": ["AWS"]
+        "logins": ["AWS"],
+        "why": []
       }
     },
     {
@@ -1650,6 +1654,7 @@
         "folder": "~/dev/cloudready",
         "to": "person",
         "logins": ["AWS"],
+        "why": [],
         "login": "~/.aws"
       }
     },
@@ -1673,6 +1678,273 @@
       "message": {
         "type": "migrate",
         "terminal": "0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "why": "A request that doesn't say why",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": []
+      }
+    },
+    {
+      "why": "A reason with something that isn't in the command",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": ["npm publish"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with something that is in the command only when the case is ignored",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": ["NPM run deploy"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with something that the command writes over two lines",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": ["build && npm run"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with a part of nothing",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": [""]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with too long a part",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "./deploy-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.sh",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": ["./deploy-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.sh"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with too many parts",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": ["npm", "run", "build", "deploy"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "Too many reasons",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": []
+          },
+          {
+            "permission": "commands",
+            "found": []
+          },
+          {
+            "permission": "commit",
+            "found": []
+          },
+          {
+            "permission": "edit",
+            "found": []
+          },
+          {
+            "permission": "pushMain",
+            "found": []
+          },
+          {
+            "permission": "pullRequest",
+            "found": []
+          },
+          {
+            "permission": "browser-internet",
+            "found": []
+          }
+        ]
+      }
+    },
+    {
+      "why": "The same permission twice",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": []
+          },
+          {
+            "permission": "deploy",
+            "found": ["npm run deploy"]
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason for a permission that there isn't",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "newChat",
+            "found": []
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason without what was found",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy"
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason with a word of the agent about it",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": [
+          {
+            "permission": "deploy",
+            "found": [],
+            "about": "Only a test"
+          }
+        ]
+      }
+    },
+    {
+      "why": "A reason that isn't a list",
+      "message": {
+        "type": "ask",
+        "request": "request_t6mw3zq8xb5kv9hn2rdf",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "permission": "deploy",
+        "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
+        "folder": "~/dev/cloudready",
+        "to": "person",
+        "logins": [],
+        "why": {
+          "permission": "deploy",
+          "found": []
+        }
       }
     }
   ]

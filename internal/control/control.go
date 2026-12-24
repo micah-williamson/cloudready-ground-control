@@ -1300,11 +1300,14 @@ func (h host) Refused(website string) {
 	h.c.tell()
 }
 
-func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (agents.Answer, error) {
-	return h.ask(ctx, permission, nil, exact, folder)
+func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
+	if len(why) == 0 { // it is only asked when that is set to Ask
+		why = []protocol.Why{{Permission: permission}}
+	}
+	return h.ask(ctx, permission, nil, exact, folder, why)
 }
 
-func (h host) AskLogins(ctx context.Context, names []string, exact, folder string) (agents.Answer, error) {
+func (h host) AskLogins(ctx context.Context, names []string, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
 	h.c.mu.Lock()
 	closed, speaks := h.c.loginsClosed(h.a), h.c.speaks
 	h.c.mu.Unlock()
@@ -1314,7 +1317,7 @@ func (h host) AskLogins(ctx context.Context, names []string, exact, folder strin
 	if speaks != 0 && speaks < protocol.Sharing {
 		return agents.Answer{}, agents.ErrCantAsk
 	}
-	return h.ask(ctx, protocol.AskedDeploy, names, exact, folder)
+	return h.ask(ctx, protocol.AskedDeploy, names, exact, folder, why)
 }
 
 // loginsClosed says that an answer of CloudReady opens no logins. What the agent started with counts, unless it is stricter now.
@@ -1323,7 +1326,7 @@ func (c *Control) loginsClosed(a *agent) bool {
 }
 
 // ask has names when the question is about these logins, and not about those that are open for deploying.
-func (h host) ask(ctx context.Context, permission protocol.Asked, names []string, exact, folder string) (agents.Answer, error) {
+func (h host) ask(ctx context.Context, permission protocol.Asked, names []string, exact, folder string, why []protocol.Why) (agents.Answer, error) {
 	var none agents.Answer
 	if len([]rune(exact)) > protocol.MaxExact {
 		return none, agents.ErrTooLong
@@ -1331,7 +1334,7 @@ func (h host) ask(ctx context.Context, permission protocol.Asked, names []string
 	q := &request{
 		message: protocol.AskPerson{
 			Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Permission: permission, Exact: exact, Folder: settings.Show(folder),
-			To: protocol.ToPerson, Logins: []string{},
+			To: protocol.ToPerson, Logins: []string{}, Why: fitting(why, exact),
 		},
 		answer: make(chan agents.Answer, 1), since: time.Now(), again: make(chan struct{}, 1), logins: names,
 	}

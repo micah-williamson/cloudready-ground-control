@@ -11,13 +11,13 @@ import (
 )
 
 // LookPowerShell says what is in a command of PowerShell.
-func LookPowerShell(command string) Found { return powershell(command, 0) }
+func LookPowerShell(command string) Found { return shown(powershell(command, 0), command) }
 
 // LookEither is for a command that can be of bash or of PowerShell. It finds what either of them would.
 func LookEither(command string) Found {
 	f := Look(command)
 	f.and(LookPowerShell(command))
-	return f
+	return shown(f, command)
 }
 
 // word is one of a command, without its quotes.
@@ -315,7 +315,9 @@ func powershell(text string, depth int) (f Found) {
 				args[i] = unknown
 			}
 		}
-		f.and(call(args, depth))
+		called := call(args, depth)
+		called.written(text)
+		f.and(called)
 	}
 	return f
 }
@@ -372,7 +374,7 @@ func toPowerShell(args []string, depth int) (f Found) {
 			f.and(powershell(string(utf16.Decode(text)), depth))
 			return f
 		case option(a, "file"):
-			f.Deploy = f.Deploy || goesLive(first(args[i+1:]))
+			f.goes(first(args[i+1:]))
 			return f
 		case option(a, "executionpolicy") || strings.EqualFold(a, "-ep") || option(a, "windowstyle") || option(a, "workingdirectory") || strings.EqualFold(a, "-wd") ||
 			option(a, "inputformat") || option(a, "outputformat") || option(a, "version") || option(a, "configurationname") || option(a, "settingsfile"):
@@ -380,7 +382,7 @@ func toPowerShell(args []string, depth int) (f Found) {
 		case strings.HasPrefix(a, "-"):
 		default:
 			// Without an option, pwsh takes it as a script, and Windows PowerShell as a command
-			f.Deploy = f.Deploy || goesLive(a)
+			f.goes(a)
 			f.and(powershell(strings.Join(args[i:], " "), depth))
 			return f
 		}

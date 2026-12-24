@@ -491,7 +491,10 @@ An agent wants to do something that is set to Ask.
   "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
   "folder": "~/dev/cloudready",
   "to": "person",
-  "logins": ["AWS"]
+  "logins": ["AWS"],
+  "why": [
+    { "permission": "deploy", "found": ["npm run deploy"] }
+  ]
 }
 ```
 
@@ -504,6 +507,16 @@ An agent wants to do something that is set to Ask.
 | `folder` | Where it runs. Line, 1 to 400 characters |
 | `to` | Who answers it: `person`, the one of the chat, or `runner`, who runs the computer |
 | `logins` | Of what the command could read the login on this computer. At most 10 names, such as "AWS", never a path. Mostly empty. When it isn't empty, the question has to say so, and that all code of the project which the command runs can read them until it ends |
+| `why` | Why it is asked: at most 6 entries, one for each permission that is set to Ask and that this needs, the one that matters most first. Can be empty. See below |
+
+**`why` says which rule asks, and what in the command set it off**, so that whoever answers knows what it is about:
+
+| Field | |
+| --- | --- |
+| `permission` | As the field `permission`. No permission is there twice |
+| `found` | At most 3 parts of the command that set it off, such as "npm publish" or "./deploy-prod.sh", each 1 to 100 characters. Empty when it is the whole command or a file, or when it can't be said |
+
+Each part is a piece of `exact`, literally. A message with another one is refused, so nothing can be shown that isn't in the shown command. It changes nothing about what is asked or allowed. With a login, the list can be empty, because it is asked whatever the permissions say.
 
 **A command that asks for a login by its name is always a `deploy` with `logins`**, whatever it does and however the permission `deploy` is set, and each time that it runs. For an agent of someone else, `to` is always `runner` then. With the setting "Never" for logins by an answer in a chat, `logins` is empty, and an [`answer`](#answer) opens none. A CloudReady before version 5 can't show this, so it isn't asked.
 
@@ -518,7 +531,10 @@ An agent wants to do something that is set to Ask.
   "exact": "git push origin main",
   "folder": "~/products/cloudready",
   "to": "runner",
-  "logins": []
+  "logins": [],
+  "why": [
+    { "permission": "pushMain", "found": [] }
+  ]
 }
 ```
 
@@ -722,7 +738,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 | `protocol` | |
 | --- | --- |
-| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to` and `logins` in `ask`; the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
+| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to`, `logins` and `why` in `ask`; the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
 | 4 | New: `interrupt`, `notify` and `wake` |
 | 3 | New: `needs`, `blocked` and `choose` |
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |

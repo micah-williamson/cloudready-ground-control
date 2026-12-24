@@ -123,12 +123,19 @@ func TestQuestions(t *testing.T) {
 		y := control.Yours{Request: "request_1", By: "Nora Lindqvist", Product: "Shop", Folder: "~/shop", Permission: protocol.AskedPushMain, Exact: "git push origin main"}
 		d := y
 		d.Request, d.Permission, d.Exact, d.Logins = "request_2", protocol.AskedDeploy, "make deploy\u202e", []string{"AWS"}
-		a.Yours = []control.Yours{y, d}
+		// What set it off is said when the title doesn't say all of it
+		n := d
+		n.Request, n.Logins, n.Exact = "request_3", []string{}, "npm publish --tag next"
+		n.Why = []protocol.Why{{Permission: protocol.AskedDeploy, Found: []string{"npm publish"}}}
+		y.Why = []protocol.Why{{Permission: protocol.AskedPushMain, Found: []string{}}}
+		a.Yours = []control.Yours{y, d, n}
 	})
 	one, _ = agent(pushes)
 	for i, want := range []Question{
 		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "git push origin main", "Allow once", "Don’t allow"},
 		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command, and all code of the project that it runs, can read your logins: AWS.", "make deploy\u202e", "Allow once", "Don’t allow"},
+		{"request_3", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command gets none of your logins for deploying.\nIt asks because of npm publish (“Deploy or publish”).",
+			"npm publish --tag next", "Allow once", "Don’t allow"},
 	} {
 		if one.Questions[i] != want {
 			t.Errorf("%+v", one.Questions[i])
@@ -193,7 +200,7 @@ func TestSettings(t *testing.T) {
 	s.Settings.AgentLimit = 12
 	s.Settings.Products = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}
 	v = Of(s).Settings
-	if !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30, 50}) || words(v.Others) != "Push to main, and merge: You are asked\nDeploy: You are asked" {
+	if !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30, 50}) || words(v.Others) != "Push to main, and merge: You are asked\nDeploy or publish: You are asked" {
 		t.Errorf("%+v", v)
 	}
 	if strings.Contains(words(v.Permissions), "main, and merge: You") {

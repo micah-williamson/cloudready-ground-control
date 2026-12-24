@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/ask"
@@ -25,6 +26,8 @@ type Yours struct {
 	Folder string    `json:"folder"`
 	Logins []string  `json:"logins"` // of what the command can read the login then, such as "AWS"
 	Since  time.Time `json:"since"`
+	// Why are the permissions that it is asked for, as the message has them.
+	Why []protocol.Why `json:"why"`
 }
 
 func (a *agent) yours() []Yours {
@@ -39,7 +42,7 @@ func (a *agent) yours() []Yours {
 
 func (a *agent) asYours(q *request) Yours {
 	y := Yours{Request: q.message.Request, By: a.by, Product: a.product.Name, ProductID: a.product.ID, Permission: q.message.Permission, Exact: q.message.Exact, Folder: q.message.Folder,
-		Logins: []string{}, Since: q.since}
+		Logins: []string{}, Since: q.since, Why: q.message.Why}
 	if y.Permission == protocol.AskedDeploy {
 		y.Logins = settings.Kinds(a.logins)
 	}
@@ -54,11 +57,51 @@ func (y Yours) About() string {
 	text := fmt.Sprintf("%s, in %s. ", y.Product, y.Folder)
 	switch {
 	case y.Permission != protocol.AskedDeploy:
-		return text + "It uses your login for Git."
+		return text + "It uses your login for Git." + y.because()
 	case len(y.Logins) > 0:
-		return text + fmt.Sprintf("The command, and all code of the project that it runs, can read your logins: %s.", strings.Join(y.Logins, ", "))
+		return text + fmt.Sprintf("The command, and all code of the project that it runs, can read your logins: %s.", strings.Join(y.Logins, ", ")) + y.because()
 	}
-	return text + "The command gets none of your logins for deploying."
+	return text + "The command gets none of your logins for deploying." + y.because()
+}
+
+// because is a line of its own about why it is asked, when the title doesn't say all of it: a part of the command set it off, or more than one permission.
+func (y Yours) because() string {
+	if len(y.Why) == 0 || len(y.Why) == 1 && len(y.Why[0].Found) == 0 {
+		return ""
+	}
+	all := make([]string, len(y.Why))
+	for i, w := range y.Why {
+		all[i] = "“" + settings.Name(w.Permission) + "”"
+		if len(w.Found) > 0 {
+			// ask.Visible marks its lines, and this is in one
+			found := strings.ReplaceAll(strings.Join(w.Found, " and "), "\n", " ")
+			all[i] = strings.TrimPrefix(ask.Visible(found), "> ") + " (" + all[i] + ")"
+		}
+	}
+	last := len(all) - 1
+	list := all[last]
+	if last > 0 {
+		list = strings.Join(all[:last], ", ") + " and " + list
+	}
+	return "\nIt asks because of " + list + "."
+}
+
+// fitting is what of the reasons can go in the message. A question is never held up by what is wrong with one.
+func fitting(why []protocol.Why, exact string) []protocol.Why {
+	list := []protocol.Why{}
+	for _, w := range why {
+		if len(list) == protocol.MaxWhy || slices.ContainsFunc(list, func(one protocol.Why) bool { return one.Permission == w.Permission }) {
+			continue
+		}
+		found := []string{}
+		for _, part := range w.Found {
+			if len(found) < protocol.MaxFound && part != "" && utf8.ValidString(part) && utf8.RuneCountInString(part) <= protocol.MaxPart && strings.Contains(exact, part) {
+				found = append(found, part)
+			}
+		}
+		list = append(list, protocol.Why{Permission: w.Permission, Found: found})
+	}
+	return list
 }
 
 // Question is what the person at this computer reads. `whole` says that the command is in it. Without that, nobody can allow it with this question.

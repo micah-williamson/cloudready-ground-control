@@ -49,6 +49,10 @@ const (
 	// MaxLogins and MaxLogin are for AskPerson.Logins.
 	MaxLogins = 10
 	MaxLogin  = 40
+	// MaxWhy, MaxFound and MaxPart are for AskPerson.Why.
+	MaxWhy   = 6
+	MaxFound = 3
+	MaxPart  = 100
 	// MaxTerminals is how many agents in terminals CloudReady is told of.
 	MaxTerminals = 100
 	maxLasts     = 60 * 60 * 1000
@@ -375,6 +379,15 @@ type AskPerson struct {
 	To To `json:"to"`
 	// Logins are of what the command could read the login here, such as "AWS". Never where they are.
 	Logins []string `json:"logins"`
+	// Why are the permissions that are set to Ask and that this needs, the one that matters most first. This isn't there before Sharing either.
+	Why []Why `json:"why"`
+}
+
+// Why is one of the permissions that an AskPerson is asked for, and what set it off.
+type Why struct {
+	Permission Asked `json:"permission"`
+	// Found are pieces of Exact, so that nothing is shown that isn't in there. Empty when it is all of it or a file, or when it can't be said.
+	Found []string `json:"found"`
 }
 
 type To string
@@ -810,14 +823,36 @@ func (m AskPerson) check() error {
 	return first(
 		m.checkAsked(), oneOf("to", m.To, ToPerson, ToRunner),
 		each("logins", m.Logins, 0, MaxLogins, func(one string) error { return line("one", one, 1, MaxLogin) }),
+		m.checkWhy(),
 	)
 }
+
+func (m AskPerson) checkWhy() error {
+	seen := map[Asked]bool{}
+	return each("why", m.Why, 0, MaxWhy, func(w Why) error {
+		if seen[w.Permission] {
+			return fmt.Errorf("%s is there twice", w.Permission)
+		}
+		seen[w.Permission] = true
+		return first(
+			oneOf("permission", w.Permission, asked...),
+			each("found", w.Found, 0, MaxFound, func(part string) error {
+				if !strings.Contains(m.Exact, part) {
+					return fmt.Errorf("a part isn't in the command")
+				}
+				return text("a part", part, 1, MaxPart)
+			}),
+		)
+	})
+}
+
+var asked = []Asked{AskedEdit, AskedCommands, AskedCommit, AskedPullRequest, AskedPushMain, AskedDeploy, AskedBrowserInternet}
 
 // checkAsked is all of it but who answers.
 func (m AskPerson) checkAsked() error {
 	return first(
 		id("request", m.Request), id("start", m.Start),
-		oneOf("permission", m.Permission, AskedEdit, AskedCommands, AskedCommit, AskedPullRequest, AskedPushMain, AskedDeploy, AskedBrowserInternet),
+		oneOf("permission", m.Permission, asked...),
 		text("exact", m.Exact, 1, MaxExact), line("folder", m.Folder, 1, maxFolder),
 	)
 }

@@ -153,7 +153,7 @@ Permissions
     Allow
     * Ask
     Never
-  Deploy: Ask
+  Deploy or publish: Ask
     Allow
     * Ask
     Never
@@ -184,7 +184,7 @@ Agents of others
     * You are asked
     They are asked
     Never
-  Deploy: You are asked
+  Deploy or publish: You are asked
     * You are asked
     They are asked
     Never
@@ -507,7 +507,7 @@ func TestSettingsForAgentsOfOthers(t *testing.T) {
 		t.Error("they are there without any")
 	}
 	s.Settings.Products, s.Settings.OthersDeploy = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}, protocol.AskThem
-	got := find(t, find(t, of(s), "Agents of others").Items, "Deploy: They are asked")
+	got := find(t, find(t, of(s), "Agents of others").Items, "Deploy or publish: They are asked")
 	if len(got.Items) != 3 || got.Items[0].Text != "You are asked" || !got.Items[1].Chosen || got.Items[2].Press != (view.Action{Do: view.Set, ID: "others-deploy", Value: "never"}) {
 		t.Errorf("%+v", got.Items)
 	}

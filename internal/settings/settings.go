@@ -2,6 +2,7 @@
 package settings
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
@@ -96,11 +97,11 @@ var Choices = []Choice{
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Commands }},
 	{"push-main", "Push to main or master, and merge", "Push to main or master, and merge", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PushMain }},
-	{"deploy", "Deploy", "Deploy", all, protocol.Ask,
+	{"deploy", "Deploy or publish", "Deploy or publish", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Deploy }},
 	{"others-push-main", "Agents of others: push to main, and merge", "Push to main, and merge", others, protocol.Permission(protocol.AskRunner),
 		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersPushMain) }},
-	{"others-deploy", "Agents of others: deploy", "Deploy", others, protocol.Permission(protocol.AskRunner),
+	{"others-deploy", "Agents of others: deploy or publish", "Deploy or publish", others, protocol.Permission(protocol.AskRunner),
 		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersDeploy) }},
 	{"chat-logins", "Open a login for deploying by an answer in a chat", "Open a login by an answer in a chat", []protocol.Permission{protocol.Ask, protocol.Never}, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.ChatLogins }},
@@ -140,6 +141,17 @@ func (c Choice) Word(value protocol.Permission) string {
 		return "Allow all"
 	}
 	return "Never"
+}
+
+// Name is what the permission that is behind a question is called in the menu, and in CloudReady.
+func Name(of protocol.Asked) string {
+	flag := map[protocol.Asked]string{protocol.AskedPullRequest: "pull-request", protocol.AskedPushMain: "push-main"}[of]
+	for _, c := range Choices {
+		if c.Flag == cmp.Or(flag, string(of)) {
+			return c.Menu
+		}
+	}
+	return ""
 }
 
 // Get says what it is set to.
