@@ -615,7 +615,7 @@ Asks for a [`key`](#key), because a key connects an agent only once.
 { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" }
 ```
 
-It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, and one that was approved after its key was over. An agent that lost its chat continues in the same session. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
+It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, one that is started again because the person changed the settings of Outpost, and one that was approved after its key was over. All but the last continue in the same session, and the agent stays `running` to CloudReady. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
 
 ### `wake`
 

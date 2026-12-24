@@ -98,7 +98,7 @@ type host struct {
 	base     string // where CloudReady is, for the addresses with a new key
 }
 
-func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
+func (h *host) Running(string)         { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
 func (h *host) Working(is bool)        { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
 func (h *host) Page(open func() error) { h.mu.Lock(); defer h.mu.Unlock(); h.page = open }
 func (h *host) Project(folder string) error {
@@ -357,6 +357,7 @@ func (r *try) start() *try {
 		}
 		select {
 		case <-r.over:
+			r.over = nil // it can have been started more than once
 		case <-time.After(time.Minute):
 			all := make([]byte, 1<<20)
 			r.Errorf("it doesn't end. %s\n%s", r.logged(), all[:runtime.Stack(all, true)])
@@ -1199,7 +1200,7 @@ func TestCrash(t *testing.T) {
 		if len(r.starts()) != 2 {
 			t.Error("it was started again and again")
 		}
-		if r.running != 1 {
+		if r.running != 2 { // once for each time that it began
 			t.Error(r.running)
 		}
 	})

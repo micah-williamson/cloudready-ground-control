@@ -79,6 +79,16 @@ jobs:
             grep -vE '^(ok|[?]|=== RUN|=== PAUSE|=== CONT|PASS)' failed.log | annotate "error title=go test on ${{ matrix.os }}"
             exit 1
           fi
+      - name: The Docker of agents
+        if: matrix.os == 'ubuntu-latest' && !cancelled()
+        # With what the tests above don't have: about 330 MB of programs, and images from the internet
+        run: |
+          export OUTPOST_TEST_DOCKER="$HOME/docker"
+          result=0
+          { go test -v -run Docker ./internal/sandbox && go test -v -run Docker ./internal/claude; } > docker.log 2>&1 || result=$?
+          cat docker.log
+          text=$(grep -vE '^=== ' docker.log | tail -c 3500); text=${text//\%/%25}; text=${text//$'\r'/}; text=${text//$'\n'/%0A}
+          if [ $result = 0 ]; then echo "::notice title=The Docker of agents::$text"; else echo "::error title=The Docker of agents::$text"; exit 1; fi
       - run: go build ./cmd/outpost
 
   window:

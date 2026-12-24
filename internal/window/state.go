@@ -80,6 +80,8 @@ type Agent struct {
 	Chat bool `json:"chat,omitempty"`
 	// Page says that OpenPage has something to show.
 	Page bool `json:"page,omitempty"`
+	// Lost says that it didn't come back when it was started again. There is nothing to stop then, and Seen takes it away.
+	Lost bool `json:"lost,omitempty"`
 }
 
 // Joining is a product that the person has to answer something about.
@@ -160,6 +162,8 @@ type Settings struct {
 	MostAgents int `json:"mostAgents"`
 	// Groups are the permissions, those for agents of others and the sandbox, each below its heading.
 	Groups []Group `json:"groups,omitempty"`
+	// Restart is there while agents have earlier settings than these.
+	Restart *Restart `json:"restart,omitempty"`
 	// Folders are those of the products, and Shared says in short that some are in the same one, such as "2 products share one".
 	Folders []Folder `json:"folders,omitempty"`
 	Shared  string   `json:"shared,omitempty"`
@@ -173,6 +177,14 @@ type Settings struct {
 	Locked bool `json:"locked,omitempty"`
 	// Off says that nobody is logged in, so there is nothing to stop and to log out from.
 	Off bool `json:"off,omitempty"`
+}
+
+// Restart offers to start agents again that have earlier settings.
+type Restart struct {
+	Agents int    `json:"agents"`
+	Title  string `json:"title"`
+	Text   string `json:"text"`
+	Label  string `json:"label"` // of its button
 }
 
 // Moved is a move that can be undone.

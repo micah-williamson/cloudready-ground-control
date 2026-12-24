@@ -38,6 +38,9 @@ type Job struct {
 	Only bool
 	// Project is where it starts: a folder in Folder, or Folder itself when none is known.
 	Project string
+	// Resume is the session to go on with, and empty for a new agent. Another Job had it until now, with other settings: the agent has to know that all that
+	// ran there was stopped, and what it may do now. When it can't go on with it, it starts anew.
+	Resume string
 	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
 	Settings settings.Settings
 	// Logins that the person opened for deploying, as full paths. They only count with the sandbox: with Ask, only for a command that was allowed.
@@ -56,8 +59,8 @@ func AsksRunner(by string, s settings.Settings, of protocol.Asked) bool {
 
 // Host is what an agent needs from Outpost while it runs.
 type Host interface {
-	// Running says that the agent is there now.
-	Running()
+	// Running says that the agent is there now, and which session it is in, for the Resume of a later Job. It comes each time that the agent began.
+	Running(session string)
 	// Working says whether the agent does something now, or listens in its chat. The menu shows it, and CloudReady isn't told. Until it is called,
 	// the agent listens.
 	Working(working bool)

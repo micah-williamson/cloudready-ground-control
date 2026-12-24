@@ -32,6 +32,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/view"
 )
 
 // App is Outpost with everything around it, so that tests can put something else there.
@@ -476,27 +477,68 @@ func (a App) client() (settings.Settings, *link.Client, error) {
 
 // poke tells Outpost, when it runs, that something is different. When it doesn't, the next start reads it anyway.
 func (a App) poke() error {
-	_, err := local.Ask(a.Store.Socket(), local.Reload, "", false)
+	_, err := a.poked()
+	return err
+}
+
+// poked is poke, and gives how all is then, or nil when Outpost doesn't run.
+func (a App) poked() (*control.State, error) {
+	said, err := local.Ask(a.Store.Socket(), local.Reload, "", false)
 	if errors.Is(err, local.ErrNotRunning) {
 		fmt.Fprintln(a.Out, "Outpost isn't running. Start it with: outpost start")
-		return nil
+		return nil, nil
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return &said.State, nil
+}
+
+// changed is poke after something was changed that agents keep, and says which of them still have what was before.
+func (a App) changed() error {
+	now, err := a.poked()
+	if now == nil {
+		return err
+	}
+	if !a.sayEarlier(*now) {
+		fmt.Fprintln(a.Out, "\nThis counts for all agents.")
+	}
+	return nil
+}
+
+// sayEarlier says how to restart the agents that have earlier settings, when there are some.
+func (a App) sayEarlier(s control.State) bool {
+	r := view.Of(s).Settings.Restart
+	if r == nil {
+		return false
+	}
+	fmt.Fprintf(a.Out, "\n%s. %s\nRun: outpost permissions --restart\n", r.Title, r.Text)
+	return true
 }
 
 // ---- permissions
 
 func (a App) permissions(ctx context.Context, arguments []string) error {
 	var changes []func(*settings.Settings) error
-	if _, err := a.flags("permissions", arguments, func(set *flag.FlagSet) { choices(set, &changes) }); err != nil {
+	var restart *bool
+	if _, err := a.flags("permissions", arguments, func(set *flag.FlagSet) {
+		choices(set, &changes)
+		restart = set.Bool("restart", false, "Restart the agents that still have earlier settings. They pick up where they left off")
+	}); err != nil {
 		return err
 	}
 	now, err := a.Store.Load()
 	if err != nil {
 		return err
 	}
+	if len(changes) == 0 && *restart {
+		return a.restart()
+	}
 	if len(changes) == 0 {
 		a.show(now)
+		if said, err := local.Ask(a.Store.Socket(), local.Look, "", false); err == nil {
+			a.sayEarlier(said.State)
+		}
 		return nil
 	}
 	before := now
@@ -506,15 +548,46 @@ func (a App) permissions(ctx context.Context, arguments []string) error {
 	a.journal().Write("Changed the permissions: %s", strings.Join(arguments, " "))
 	a.show(now)
 	a.advise(now)
-	fmt.Fprintln(a.Out, "\nThis counts for agents that start from now on. Those that run keep what they had.")
 	a.lacking(ctx, now)
-	if err := a.poke(); err != nil {
+	if *restart {
+		err = a.restart()
+	} else {
+		err = a.changed()
+	}
+	if err != nil {
 		return err
 	}
 	if before.NeedsLogins() && before.Permissions.Deploy == now.Permissions.Deploy {
 		return nil
 	}
 	return a.offer(ctx, now)
+}
+
+// restart starts the agents again that have earlier settings, and doesn't wait for them.
+func (a App) restart() error {
+	before, err := a.poked()
+	if before == nil {
+		return err
+	}
+	said, err := local.Ask(a.Store.Socket(), local.Restart, "", false)
+	if err != nil {
+		return err
+	}
+	if said.Failed != "" {
+		return errors.New(said.Failed)
+	}
+	n := 0
+	for _, one := range said.State.Agents {
+		if one.Restarting {
+			n++
+		}
+	}
+	if n == 0 {
+		fmt.Fprintln(a.Out, "\nAll agents have these settings.")
+		return nil
+	}
+	fmt.Fprintf(a.Out, "\nRestarting %s, one after the other. To see how they are, run: outpost status\n", view.Number(n, "agent"))
+	return nil
 }
 
 // ---- limit
@@ -732,6 +805,8 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			state := string(one.State)
 			if one.State == protocol.Waiting {
 				state = "waits for you. Run: outpost approve"
+			} else if one.Restarting {
+				state = "restarting"
 			} else if len(one.Yours) > 0 {
 				state = "asks you something. Run: outpost approve"
 			} else if one.By != "" && (one.Asks > 0 || one.Needs != "" && one.Needs != protocol.UsageLimit) {
@@ -745,6 +820,12 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			}
 			fmt.Fprintf(a.Out, "  %s, %s in %s: %s\n", name, one.Product, one.Folder, state)
 		}
+		for _, one := range view.Of(said.State).Needs {
+			if one.Lost {
+				fmt.Fprintf(a.Out, "  %s, %s: %s\n", one.Name, one.Product, one.Doing.Text)
+			}
+		}
+		a.sayEarlier(said.State)
 	}
 	fmt.Fprintf(a.Out, "\n%s\n\n", folderLine(now))
 	a.show(now)

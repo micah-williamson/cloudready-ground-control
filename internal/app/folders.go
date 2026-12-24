@@ -217,9 +217,9 @@ func (a App) give(product *settings.Product, place control.Place, whom string) e
 		return err
 	}
 	a.journal().Write("%s work in %s from now on", whom, settings.Show(place.Path))
-	fmt.Fprintf(a.Out, "%s work in %s. %s\nThis counts for agents that start from now on. Yours that run keep what they had, and those of others stop.\n",
+	fmt.Fprintf(a.Out, "%s work in %s. %s\nAgents of others that run in the folder of before stop.\n",
 		whom, settings.Show(place.Path), place.Says)
-	return a.poke()
+	return a.changed()
 }
 
 // productOf gives the product with a name, the only one that there is, or nil for all that share a folder.

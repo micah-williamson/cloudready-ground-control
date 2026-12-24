@@ -20,6 +20,8 @@ const (
 	OpenPage     Do = "open-page"     // ID is the agent
 	Stop         Do = "stop"          // ID is the agent
 	StopAll      Do = "stop-all"      //
+	Restarts     Do = "restart"       // agents that have earlier settings start again with those of now
+	Seen         Do = "seen"          // ID is an agent that didn't come back. It isn't shown any more
 	Answer       Do = "answer"        // ID is the question, and Value is Yes or No
 	Migrate      Do = "migrate"       // ID is the terminal
 	TryAgain     Do = "try-again"     // connects now
@@ -98,10 +100,16 @@ func (h Hands) do(a Action) error {
 		}
 		return errGone
 	case OpenChat:
-		if agent < 0 || now.Agents[agent].Chat == "" {
+		chat := ""
+		if agent >= 0 {
+			chat = now.Agents[agent].Chat
+		} else if i := slices.IndexFunc(now.Lost, func(l control.Lost) bool { return l.Start == a.ID }); i >= 0 {
+			chat = now.Lost[i].Chat
+		}
+		if chat == "" {
 			return errGone
 		}
-		return h.Browse(Address(now.Settings.Server, now.Agents[agent].Chat))
+		return h.Browse(Address(now.Settings.Server, chat))
 	case OpenPage:
 		if agent < 0 {
 			return errGone
@@ -109,12 +117,20 @@ func (h Hands) do(a Action) error {
 		c.OpenPage(a.ID)
 	case Stop:
 		if agent < 0 {
-			return errGone
+			return there(c.Seen(a.ID)) // the menu has only this for one that is Lost
 		}
 		c.StopAgent(a.ID)
 	case StopAll:
 		c.Log("Stopping all agents, %s", h.Where)
 		c.StopAll()
+	case Restarts:
+		n, err := c.Restart(h.Where)
+		if err != nil {
+			return err
+		}
+		return there(n > 0)
+	case Seen:
+		return there(c.Seen(a.ID))
 	case Answer:
 		if a.Value != Yes && a.Value != No {
 			return fmt.Errorf("%q isn't an answer", a.Value)

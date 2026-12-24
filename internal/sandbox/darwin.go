@@ -230,8 +230,10 @@ func (b *box) Start(cmd *exec.Cmd) error {
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 // only is the start of a command that has this box for itself. What is left of it is ended by the program that hold puts around it.
-func (b *box) only(command string) (cmd *exec.Cmd, started func() error, end func(), err error) {
+func (b *box) only(command string, out []*os.File) (cmd *exec.Cmd, started func() error, end func(), err error) {
 	cmd = b.Agent(hold.Around(b.config.Helper, []string{b.Prefix(), command})...)
+	// Without an input: nobody saw what would come from there
+	cmd.Stdout, cmd.Stderr = out[0], out[1]
 	held, err := hold.Prepare(cmd)
 	if err != nil {
 		return nil, nil, nil, err

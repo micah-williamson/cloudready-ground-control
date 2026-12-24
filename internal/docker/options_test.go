@@ -105,7 +105,7 @@ func TestTheUserOfAMountedFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no user numbers")
 	}
-	folder := t.TempDir()
+	folder, _ := filepath.EvalSymlinks(t.TempDir())
 	me := strconv.Itoa(os.Getuid())
 	for args, want := range map[string]string{"-u " + me + ":5 -v " + folder + ":/a": "0:0", "--user=" + me + " -v " + folder + ":/a": "0:0", "-u " + me: me, "-u 77 -v " + folder + ":/a": "77"} {
 		all, _, err := split(strings.Fields(args))

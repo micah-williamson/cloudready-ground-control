@@ -56,8 +56,7 @@ func (a App) logins(ctx context.Context, arguments []string) error {
 		return err
 	}
 	a.showLogins(now)
-	fmt.Fprintln(a.Out, "\nThis counts for agents that start from now on. Those that run keep what they had.")
-	return a.poke()
+	return a.changed()
 }
 
 // opening is what the person agrees to.

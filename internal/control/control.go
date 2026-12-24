@@ -89,6 +89,8 @@ type Control struct {
 	askedOthers protocol.Wanted // and what that question says about others
 	unask       context.CancelFunc
 	live        []*agent // in the order in which they came
+	restarts    bool     // restartNext is at work
+	lost        []Lost
 	// The agents in terminals: what finds them, those that it found last, and the hashes that CloudReady was told.
 	finder    Terminals
 	found     []terminals.Terminal
@@ -247,6 +249,7 @@ func (c *Control) loggedOut(credential string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.saved(c.starts.told(c.starts.untold()...)) // the next account has nothing to do with them
+	c.lost = nil
 	c.nothingOpen()
 }
 
@@ -320,6 +323,8 @@ type State struct {
 	// Sandbox is SandboxNone on a system that has none.
 	Sandbox protocol.Sandbox `json:"sandbox"`
 	Agents  []Agent          `json:"agents"`
+	// Lost are agents that didn't come back when they were started again with other settings.
+	Lost []Lost `json:"lost"`
 	// Terminals are the agents of the person that run in terminals, and that CloudReady can migrate now.
 	Terminals []Terminal `json:"terminals"`
 	// Open are the products that the person has to decide about here.
@@ -364,8 +369,10 @@ type Agent struct {
 	Page bool `json:"page"`
 	// Permissions that it started with. They can be others than those of now.
 	Permissions protocol.Permissions `json:"permissions"`
-	// Earlier says that it started with other settings than those of now, and keeps them.
+	// Earlier says that it started with other settings than those of now, and keeps them until Restart.
 	Earlier bool `json:"earlier"`
+	// Restarting says that Restart was called for it, and that it isn't back yet.
+	Restarting bool `json:"restarting"`
 	// Takes says that it takes over from an agent in a terminal.
 	Takes bool `json:"takes"`
 }
@@ -374,7 +381,7 @@ func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: cmp.Or(c.called, c.config.Computer),
-		Terminals: c.terminals(), Open: c.open(), Worked: map[string]string{}, Moves: c.moved(), Moving: c.moving != nil}
+		Terminals: c.terminals(), Open: c.open(), Worked: map[string]string{}, Moves: c.moved(), Moving: c.moving != nil, Lost: append([]Lost{}, c.lost...)}
 	if c.halfWhy != nil {
 		s.HalfMoved = c.halfWhy.Error()
 	}
@@ -402,14 +409,18 @@ func (c *Control) Look() State {
 		s.Agents = append(s.Agents, Agent{
 			Start: a.start, By: a.by, Chat: a.chat, Name: a.name, Product: product, Folder: settings.Show(a.project), State: a.state, Since: a.since,
 			Asks: len(a.asks) - len(yours), Yours: yours, Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
-			Earlier: a.state != protocol.Waiting && c.earlier(a), Takes: a.takes != nil,
+			Earlier: !a.due && c.earlier(a), Restarting: a.due, Takes: a.takes != nil,
 		})
 	}
 	return s
 }
 
-// earlier says whether an agent may do something else than one that starts now for the same person and product.
+// earlier says whether an agent may do something else than one that starts now for the same person and product. Only what an agent keeps counts, and only
+// what is about this one: the list of websites counts at once, and whether a new chat gets an agent is over for one that has it.
 func (c *Control) earlier(one *agent) bool {
+	if one.state == protocol.Waiting { // it takes the settings of the moment when it is approved
+		return false
+	}
 	a, b := one.settings, c.settings
 	if one.by != "" {
 		b = b.ForOthers()
@@ -417,11 +428,18 @@ func (c *Control) earlier(one *agent) bool {
 	if a.NeedsLogins() && !slices.Equal(a.Logins, b.Logins) {
 		return true
 	}
-	folder, _ := c.folderOf(one.product.ID)
 	if one.by != "" && (a.OthersPushMain != b.OthersPushMain || a.OthersDeploy != b.OthersDeploy) {
 		return true
 	}
-	return one.folder != folder || a.Permissions != b.Permissions || a.Sandbox != b.Sandbox || a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet
+	if one.by == "" && (a.BrowserLocalhost != b.BrowserLocalhost || a.BrowserInternet != b.BrowserInternet) { // the others have no window
+		return true
+	}
+	if a.Permissions.Deploy != protocol.Never && a.ChatLogins != b.ChatLogins {
+		return true
+	}
+	a.Permissions.NewChat, b.Permissions.NewChat = "", ""
+	folder, only := c.folderOf(one.product.ID)
+	return one.folder != folder || one.only != only || a.Permissions != b.Permissions || a.Sandbox != b.Sandbox
 }
 
 // Watch gives a channel that closes when Look is different. Get it before you call Look.
@@ -471,7 +489,7 @@ func (c *Control) AskAgain(start string) {
 	}
 }
 
-// Change changes the settings on behalf of the person at this computer. It counts for agents that start afterwards.
+// Change changes the settings on behalf of the person at this computer. It counts for agents that start afterwards, and with Restart also for the others.
 func (c *Control) Change(what string, change func(*settings.Settings) error) error {
 	if _, err := c.config.Store.Change(change); err != nil {
 		c.log("The settings couldn't be changed: %v", err)
@@ -694,6 +712,11 @@ type agent struct {
 	page              func() error        // shows its page, when it has one
 	takes             *terminals.Terminal // the agent in a terminal that it takes over from
 	closing           bool                // that one is being ended
+	session           string              // the one that its program is in, to go on with it
+	end               context.CancelFunc  // ends its program, and not the agent
+	due               bool                // it is to be started again, or that is going on
+	anew              bool                // its program has to end for that, or did, and the next one hasn't begun
+	back              chan struct{}       // closes when it is there again
 	ctx               context.Context
 	stop              context.CancelFunc
 	cut               bool // it only stops because Outpost ends: nobody had stopped it before
@@ -863,6 +886,7 @@ func (c *Control) begin(m protocol.Start) {
 		refuse(protocol.TooMany, fmt.Sprintf("there are %d already", len(c.live)))
 		return
 	}
+	c.lost = slices.DeleteFunc(c.lost, func(l Lost) bool { return by == "" && l.Chat == m.Chat })
 	a := &agent{
 		start: m.Start, chat: m.Chat, name: m.Name, by: by, product: m.Product, folder: folder, only: only, project: project, takes: takes, settings: c.settingsFor(by),
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
@@ -922,11 +946,14 @@ func (c *Control) run(a *agent) {
 	if err == nil {
 		err = c.approved(a)
 	}
-	if err == nil {
-		err = c.still(a, true)
-	}
-	if err == nil {
-		err = c.work(a)
+	for err == nil {
+		if err = c.still(a, true); err != nil {
+			break
+		}
+		if err = c.work(a); c.restarted(a) {
+			err = nil
+			continue
+		}
 		if err == nil {
 			err = &agents.Failure{Reason: protocol.Crashed, Err: errors.New("it ended by itself")}
 		}
@@ -949,6 +976,9 @@ func (c *Control) run(a *agent) {
 			reason = failure.Reason
 		}
 		c.log("Failed: %s. %v", a.about(), err)
+		if a.due && a.back != nil {
+			c.lose(a, reason)
+		}
 	}
 	for _, q := range a.asks {
 		c.out.Put(protocol.Withdraw{Request: q.message.Request})
@@ -1075,15 +1105,26 @@ func there(folder string) error {
 	return nil
 }
 
-// work runs the agent.
+// work runs the program of an agent.
 func (c *Control) work(a *agent) error {
-	h := host{c, a}
 	c.mu.Lock()
+	again := a.anew
+	a.anew = false
+	if again { // everything is as for one that starts now
+		if err := c.placed(a); err != nil {
+			c.mu.Unlock()
+			return err
+		}
+	}
+	ctx, end := context.WithCancel(a.ctx)
+	defer end()
+	a.end = end
+	h := host{c, a, ctx}
 	address, left := c.address(a), time.Until(a.until)
 	c.mu.Unlock()
-	if left < soon { // it was approved late
+	if left < soon || again { // it was approved late, or its key is used up
 		var err error
-		if address, err = h.NewKey(a.ctx); err != nil {
+		if address, err = h.NewKey(ctx); err != nil {
 			return err
 		}
 	}
@@ -1100,7 +1141,7 @@ func (c *Control) work(a *agent) error {
 	}
 	var project string
 	if a.takes == nil {
-		project = c.startsIn(a.ctx, a.folder, a.product)
+		project = c.startsIn(ctx, a.folder, a.product)
 	} else {
 		project = takesOverIn(a.folder, a.takes.Folder) // again, because the folders can have changed by now
 	}
@@ -1108,7 +1149,7 @@ func (c *Control) work(a *agent) error {
 	a.project = project
 	job := agents.Job{
 		Start: a.start, By: a.by, Product: a.product, Address: address, Folder: a.folder, Only: a.only, Project: project, Settings: a.settings,
-		Sandbox: c.sandbox(a.settings),
+		Sandbox: c.sandbox(a.settings), Resume: a.session,
 	}
 	c.tell()
 	c.mu.Unlock()
@@ -1121,7 +1162,7 @@ func (c *Control) work(a *agent) error {
 	a.logins = job.Logins
 	c.mu.Unlock()
 	c.log("Starting %s", a.about())
-	return c.config.Runner.Run(a.ctx, job, h)
+	return c.config.Runner.Run(ctx, job, h)
 }
 
 func (c *Control) address(a *agent) string { return a.settings.Server + "/mcp/" + a.key }
@@ -1222,9 +1263,11 @@ func (c *Control) drop(a *agent, n *need) {
 
 // ---- What an agent needs
 
+// host is for one program of an agent.
 type host struct {
-	c *Control
-	a *agent
+	c   *Control
+	a   *agent
+	ctx context.Context // ends with the program, and with the agent
 }
 
 // Project is where the agent says that it works now.
@@ -1235,7 +1278,7 @@ func (h host) Project(folder string) error {
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
-	if err := h.a.ctx.Err(); err != nil {
+	if err := h.ctx.Err(); err != nil {
 		return err
 	}
 	if h.a.project != found {
@@ -1253,10 +1296,20 @@ func (h host) Log(format string, values ...any) {
 	h.c.log("%s: %s", h.a.called(), fmt.Sprintf(format, values...))
 }
 
-func (h host) Running() {
+func (h host) Running(session string) {
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
-	if h.a.state != protocol.Starting || h.a.ctx.Err() != nil {
+	if h.ctx.Err() != nil {
+		return
+	}
+	h.a.session = session
+	if h.a.back != nil {
+		close(h.a.back)
+		h.a.back, h.a.due = nil, false
+		h.c.log("Restarted %s", h.a.about())
+		h.c.tell()
+	}
+	if h.a.state != protocol.Starting {
 		return
 	}
 	h.a.state, h.a.since = protocol.Running, time.Now()
@@ -1301,7 +1354,7 @@ func (h host) Refused(website string) {
 			free = i
 		}
 	}
-	if free < 0 || h.a.ctx.Err() != nil {
+	if free < 0 || h.ctx.Err() != nil {
 		return
 	}
 	h.c.refused[free] = refusal{website, h.a}
@@ -1368,13 +1421,13 @@ func (h host) ask(ctx context.Context, permission protocol.Asked, names []string
 		defer func() { <-h.a.places }()
 	case <-ctx.Done():
 		return none, ctx.Err()
-	case <-h.a.ctx.Done():
-		return none, h.a.ctx.Err()
+	case <-h.ctx.Done():
+		return none, h.ctx.Err()
 	}
 	h.c.mu.Lock()
-	if h.a.ctx.Err() != nil {
+	if h.ctx.Err() != nil {
 		h.c.mu.Unlock()
-		return none, h.a.ctx.Err()
+		return none, h.ctx.Err()
 	}
 	h.a.asks = append(h.a.asks, q)
 	h.c.out.Put(q.message)
@@ -1388,7 +1441,7 @@ func (h host) ask(ctx context.Context, permission protocol.Asked, names []string
 	if q.message.To == protocol.ToRunner {
 		asking, over := context.WithCancel(ctx)
 		defer over() // takes the question away, wherever it was answered
-		defer context.AfterFunc(h.a.ctx, over)()
+		defer context.AfterFunc(h.ctx, over)()
 		go h.c.askRunner(asking, h.a, q)
 	}
 
@@ -1398,8 +1451,8 @@ func (h host) ask(ctx context.Context, permission protocol.Asked, names []string
 		return said, nil
 	case <-ctx.Done():
 		err = ctx.Err()
-	case <-h.a.ctx.Done():
-		err = h.a.ctx.Err()
+	case <-h.ctx.Done():
+		err = h.ctx.Err()
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
@@ -1417,13 +1470,13 @@ func (h host) Choose(ctx context.Context) (protocol.Choice, error) {
 		defer func() { <-h.a.places }()
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-h.a.ctx.Done():
-		return "", h.a.ctx.Err()
+	case <-h.ctx.Done():
+		return "", h.ctx.Err()
 	}
 	choice := make(chan protocol.Choice, 1)
 	n := h.need(protocol.Safeguard, choice)
 	h.c.mu.Lock()
-	if err := h.a.ctx.Err(); err != nil {
+	if err := h.ctx.Err(); err != nil {
 		h.c.mu.Unlock()
 		return "", err
 	}
@@ -1442,8 +1495,8 @@ func (h host) Choose(ctx context.Context) (protocol.Choice, error) {
 		}
 	case <-ctx.Done():
 		err = ctx.Err()
-	case <-h.a.ctx.Done():
-		err = h.a.ctx.Err()
+	case <-h.ctx.Done():
+		err = h.ctx.Err()
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
@@ -1458,7 +1511,7 @@ func (h host) Needs(kind protocol.Need, resets time.Time) (over func()) {
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
-	if h.a.ctx.Err() == nil {
+	if h.ctx.Err() == nil {
 		h.c.raise(h.a, n)
 	}
 	return func() {
@@ -1484,8 +1537,8 @@ func (h host) NewKey(ctx context.Context) (string, error) {
 	case <-came:
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-h.a.ctx.Done():
-		return "", h.a.ctx.Err()
+	case <-h.ctx.Done():
+		return "", h.ctx.Err()
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()

@@ -94,6 +94,8 @@ type Agent struct {
 	Questions []Question
 	// Waits says that it only starts when the person says so, which is its only question. Until then there is nothing to stop.
 	Waits bool
+	// Lost says that it didn't come back when it was started again. All that is left to do with it is Seen, and OpenChat.
+	Lost bool
 }
 
 // Question is one with two answers. The Action for them is Answer, with its ID and Yes or No.
@@ -141,6 +143,9 @@ func Of(s control.State) State {
 		}
 		v.Products[i].Agents = append(v.Products[i].Agents, one)
 	}
+	for _, l := range s.Lost {
+		v.Needs = append(v.Needs, lost(l))
+	}
 	for _, j := range s.Open {
 		if !j.Refused && !v.Off {
 			q, _ := j.Question(s.Settings, false)
@@ -161,7 +166,7 @@ func Of(s control.State) State {
 func count(s control.State) string {
 	working := 0
 	for _, a := range s.Agents {
-		if a.Working {
+		if a.Working && !a.Restarting {
 			working++
 		}
 	}
@@ -221,12 +226,7 @@ func needYou(n int) Status {
 
 // agent gives one as people see it, and says whether it waits for the person at this computer.
 func agent(a control.Agent) (Agent, bool) {
-	one := Agent{ID: a.Start, Name: a.Name, Product: a.Product, Chat: a.By == "", Page: a.Page, Waits: a.State == protocol.Waiting}
-	if a.By != "" {
-		one.Name = a.By + "’s agent"
-	} else if one.Name == "" { // an older CloudReady leaves it out while nothing was said in the chat
-		one.Name = "New chat in " + a.Product
-	}
+	one := Agent{ID: a.Start, Name: name(a.By, a.Name, a.Product), Product: a.Product, Chat: a.By == "", Page: a.Page, Waits: a.State == protocol.Waiting}
 	is := func(tone Tone, short, text string) { one.Short, one.Doing = short, Status{text, tone} }
 	needs := false
 	switch {
@@ -234,6 +234,8 @@ func agent(a control.Agent) (Agent, bool) {
 		q := control.StartQuestion(a.By, a.Product, a.Folder, a.Takes)
 		one.Questions, needs = []Question{{ID: a.Start, Title: q.Title, Text: q.Text, Yes: q.Yes, No: q.No}}, true
 		is(Bad, "waits for you", "Starts when you say so")
+	case a.Restarting: // what it asked goes away with that, and comes again
+		is(Quiet, "restarting", "Restarting")
 	case len(a.Yours) > 0:
 		for _, y := range a.Yours {
 			one.Questions = append(one.Questions, yours(y))
@@ -260,6 +262,35 @@ func agent(a control.Agent) (Agent, bool) {
 		is(Quiet, "waiting", "Waits for you to write")
 	}
 	return one, needs
+}
+
+func name(by, chat, product string) string {
+	switch {
+	case by != "":
+		return by + "’s agent"
+	case chat == "": // an older CloudReady leaves it out while nothing was said in the chat
+		return "New chat in " + product
+	}
+	return chat
+}
+
+// lost is an agent that didn't come back.
+func lost(l control.Lost) Agent {
+	why := map[protocol.Reason]string{
+		protocol.NoFolder:     "its product has no folder here",
+		protocol.FolderGone:   "its folder isn’t there any more",
+		protocol.NotInstalled: "Claude Code isn’t on this computer",
+		protocol.Outdated:     "Claude Code is too old",
+		protocol.NotLoggedIn:  "Claude Code isn’t logged in",
+		protocol.NoSandbox:    "the sandbox doesn’t work",
+		protocol.NotShared:    "others can’t use this computer now",
+		protocol.Crashed:      "Claude Code ended by itself",
+	}[l.Reason]
+	if why == "" {
+		why = "the log says why"
+	}
+	return Agent{ID: l.Start, Name: name(l.By, l.Name, l.Product), Product: l.Product, Chat: l.By == "", Lost: true, Short: "didn’t come back",
+		Doing: Status{"Didn’t come back after the restart: " + why, Bad}}
 }
 
 // yours is something that an agent of someone else wants to do with the logins of this computer.

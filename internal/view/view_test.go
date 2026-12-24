@@ -12,6 +12,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
 func state(agents ...control.Agent) control.State {
@@ -268,13 +269,49 @@ func TestNotes(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
+}
+
+func TestRestart(t *testing.T) {
 	early := func(a *control.Agent) { a.Earlier = true }
 	for want, s := range map[string]control.State{
-		"1 agent that runs keeps its earlier ones":  state(runs("a", "Shop", early), runs("b", "Shop", nil)),
-		"2 agents that run keep their earlier ones": state(runs("a", "Shop", early), runs("b", "Shop", early)),
+		"": state(runs("a", "Shop", nil), runs("b", "Shop", func(a *control.Agent) { a.Restarting = true })),
+		"1 agent still has the earlier permissions, Restart 1 agent":    state(runs("a", "Shop", early), runs("b", "Shop", nil)),
+		"2 agents still have the earlier permissions, Restart 2 agents": state(runs("a", "Shop", early), noras("Shop", early)),
 	} {
-		if notes := Of(s).Settings.Permissions.Notes; notes[len(notes)-1] != want {
-			t.Errorf("%q", notes)
+		v := Of(s).Settings
+		got := ""
+		if r := v.Restart; r != nil {
+			got = r.Title + ", " + r.Label
+		}
+		if notes := v.window().Groups[0].Notes; got != want || slices.Contains(notes, forAll) != (want == "") {
+			t.Errorf("%q, %q", got, notes)
+		}
+	}
+
+	s := state(runs("Prices", "Shop", func(a *control.Agent) { a.Restarting, a.Asks, a.Needs = true, 1, protocol.UsageLimit }))
+	s.Lost = []control.Lost{
+		{Start: "start_1", Chat: "chat_1", Name: "Blog", Product: "Shop", Reason: protocol.NotLoggedIn},
+		{Start: "start_2", By: "Nora Lindqvist", Product: "Shop", Reason: protocol.Other},
+	}
+	v := Of(s)
+	if got := text(v); got != `sam-desktop: 1 of 6 agents, none working
+2 need you
+  Blog: Didn’t come back after the restart: Claude Code isn’t logged in
+  Nora Lindqvist’s agent: Didn’t come back after the restart: the log says why
+Shop
+  Prices: Restarting` {
+		t.Error(got)
+	}
+	w := v.Window()
+	for _, one := range []struct {
+		act  window.Action
+		want bool
+	}{
+		{window.Action{Do: window.Seen, ID: "start_1"}, true}, {window.Action{Do: window.OpenChat, ID: "start_1"}, true}, {window.Action{Do: window.OpenChat, ID: "start_2"}, false},
+		{window.Action{Do: window.Stop, ID: "start_1"}, false}, {window.Action{Do: window.Seen, ID: "start_Prices"}, false}, {window.Action{Do: window.Stop, ID: "start_Prices"}, true}, {window.Action{Do: window.Restarts}, false},
+	} {
+		if got := w.Allows(one.act) == nil; got != one.want {
+			t.Errorf("%+v: %v", one.act, got)
 		}
 	}
 }

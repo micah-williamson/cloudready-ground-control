@@ -164,7 +164,7 @@ func arguments(job agents.Job, dir, text, resume string) ([]string, error) {
 	return args, nil
 }
 
-// instructions are what the agent has to know about where it is.
+// instructions are what the agent has to know about where it is and what it may do. Those of its project come after them.
 func instructions(job agents.Job, found repositories.Found, at string, box sandbox.Box, page bool) string {
 	var b strings.Builder
 	say := func(format string, values ...any) { fmt.Fprintf(&b, format+"\n", values...) }
@@ -252,10 +252,21 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	case box != nil && p.Deploy == protocol.Never: // Otherwise it is said above
 		say("\n# Docker\n\n- Docker doesn't run in the sandbox on this kind of computer yet.")
 	}
-	if text := ofProject(job.Folder, at); text != "" {
-		say("\n%s", text)
-	}
 	return b.String()
+}
+
+// restarted is what an agent hears that goes on with its session and other settings. Claude Code keeps the instructions that a session began with, whatever it
+// is started with later. So the new ones are in here, or the agent would go by the earlier ones.
+func restarted(job agents.Job, instructions string) string {
+	who := "the person"
+	if job.By != "" {
+		who = "who runs this computer"
+	}
+	return "Outpost started you again, because " + who + " changed what agents may do on this computer. You have a new connection to CloudReady.\n\n" +
+		"All of your commands that ran were stopped, also those in the background and in containers, and so were the agents that you had started. A question that was open is gone. " +
+		"If you were in the middle of something, look at how far it got, start again what you still need, and continue: what has to be asked is asked again then. " +
+		"If you only waited for the person, there is nothing to say about this. Then call listen again.\n\n" +
+		"This is where you are and what you may do now. It counts in place of what you were told about that at the start. The instructions of the project stay.\n\n" + instructions
 }
 
 // withDocker says what is different from the Docker that everybody knows.

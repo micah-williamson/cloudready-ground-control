@@ -68,7 +68,7 @@ func (s State) Window() window.State {
 func (s Status) window() window.Status { return window.Status{Text: s.Text, Tone: window.Tone(s.Tone)} }
 
 func (a Agent) window() window.Agent {
-	return window.Agent{ID: a.ID, Name: a.Name, Doing: a.Doing.window(), Chat: a.Chat, Page: a.Page}
+	return window.Agent{ID: a.ID, Name: a.Name, Doing: a.Doing.window(), Chat: a.Chat, Page: a.Page, Lost: a.Lost}
 }
 
 func (s Settings) window() window.Settings {
@@ -92,6 +92,9 @@ func (s Settings) window() window.Settings {
 			one.Settings = append(one.Settings, as)
 		}
 		w.Groups = append(w.Groups, one)
+	}
+	if r := s.Restart; r != nil {
+		w.Restart = &window.Restart{Agents: r.Agents, Title: r.Title, Text: r.Text, Label: r.Label}
 	}
 	for _, f := range s.Folders {
 		one := window.Folder{ID: f.ID, Name: f.Name, About: f.Path, Own: f.Path != "" && f.With == 0 && f.ID != ""}
