@@ -77,6 +77,7 @@ withParentMenuId: (int)theParentMenuId
   - (void) add_or_update_menu_item:(MenuItem*) item;
   - (IBAction)menuHandler:(id)sender;
   - (void)menuWillOpen:(NSMenu*)menu;
+  - (NSPoint)iconPlace;
   @property (assign) IBOutlet NSWindow *window;
 @end
 
@@ -313,6 +314,13 @@ NSMenuItem *find_menu_item(NSMenu *ourMenu, NSNumber *menuId) {
   [self->statusItem.button performClick:nil];
 }
 
+// The middle of the lower edge of the icon on the screen. AppKit counts from the bottom of the first screen.
+- (NSPoint)iconPlace {
+  NSStatusBarButton *button = self->statusItem.button;
+  NSRect icon = [button.window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+  return NSMakePoint(NSMidX(icon), NSMaxY([NSScreen screens].firstObject.frame) - NSMinY(icon));
+}
+
 - (void)menuDidClose:(NSMenu *)menu {
   systray_menu_did_close();
   // Defer the detach so we don't pull the menu out from under AppKit
@@ -482,6 +490,13 @@ void remove_menu_item(int menuId) {
 
 void show_menu() {
   runInMainThread(@selector(show_menu), nil);
+}
+
+// Only for the main thread, where clicks are
+void icon_place(int *x, int *y) {
+  NSPoint at = [owner iconPlace];
+  *x = (int)lround(at.x);
+  *y = (int)lround(at.y);
 }
 
 void show_menu_item(int menuId) {

@@ -1,18 +1,27 @@
-//go:build !linux
+//go:build darwin && !cgo
 
 package window
 
-import "errors"
+import (
+	"errors"
+	"sync"
 
-// This is what the rest of the program uses, for systems that have no window yet. See linux.go.
+	"github.com/oknormal/cloudready-outpost/internal/window/page"
+)
 
-type Window struct{}
+// Window is the window of Outpost, which needs cgo on macOS. Without it, there is neither an icon nor a window.
+type Window = inside
 
-var errNone = errors.New("Outpost has no window on this system")
-
-func New(Config) *Window        { return &Window{} }
-func (*Window) Show(State)      {}
-func (*Window) Try() error      { return errNone }
-func (*Window) Open(Open) error { return errNone }
-func (*Window) Close()          {}
-func (*Window) End()            {}
+// New gives one that never opens.
+func New(c Config) *Window {
+	var one sync.Mutex
+	later := func(do func()) {
+		go func() {
+			one.Lock()
+			defer one.Unlock()
+			do()
+		}()
+	}
+	return newInside(c, system{later: later, on: func() bool { return false },
+		make: func(Config, string, hears) (view, error) { return nil, errors.New("this build has no window") }}, page.HTML)
+}

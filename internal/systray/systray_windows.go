@@ -37,6 +37,8 @@ var (
 	s32              = windows.NewLazySystemDLL("Shell32.dll")
 	pShellNotifyIcon = s32.NewProc("Shell_NotifyIconW")
 
+	pShellNotifyIconGetRect = s32.NewProc("Shell_NotifyIconGetRect")
+
 	u32                    = windows.NewLazySystemDLL("User32.dll")
 	pCreateMenu            = u32.NewProc("CreateMenu")
 	pCreatePopupMenu       = u32.NewProc("CreatePopupMenu")
@@ -327,10 +329,15 @@ func (t *winTray) wndProc(hWnd windows.Handle, message uint32, wParam, lParam ui
 		t.muNID.Unlock()
 		runSystrayExit()
 	case t.wmSystrayMessage:
-		switch lParam {
-		case WM_LBUTTONUP:
+		f := pressed.Load()
+		switch {
+		case lParam != WM_LBUTTONUP && lParam != WM_RBUTTONUP:
+		case f != nil:
+			x, y := t.at()
+			go (*f)(x, y)
+		case lParam == WM_LBUTTONUP:
 			systrayLeftClick()
-		case WM_RBUTTONUP:
+		default:
 			systrayRightClick()
 		}
 	case t.wmTaskbarCreated: // on explorer.exe restarts
@@ -348,6 +355,36 @@ func (t *winTray) wndProc(hWnd windows.Handle, message uint32, wParam, lParam ui
 		)
 	}
 	return
+}
+
+var pressed atomic.Pointer[func(x, y int)]
+
+// SetOnPressed has f called when the icon is pressed, with the left or the right button, instead of opening the menu. It gets the middle of the icon,
+// in pixels of the screen. nil brings the menu back.
+func SetOnPressed(f func(x, y int)) {
+	if f == nil {
+		pressed.Store(nil)
+		return
+	}
+	pressed.Store(&f)
+}
+
+// at gives the middle of the icon, or where the mouse is when Windows doesn't say that.
+func (t *winTray) at() (x, y int) {
+	icon := struct {
+		Size uint32
+		Wnd  windows.Handle
+		ID   uint32
+		GUID windows.GUID
+	}{Wnd: t.window, ID: t.nid.ID}
+	icon.Size = uint32(unsafe.Sizeof(icon))
+	var r windows.Rect
+	if result, _, _ := pShellNotifyIconGetRect.Call(uintptr(unsafe.Pointer(&icon)), uintptr(unsafe.Pointer(&r))); result == 0 && r.Right > r.Left {
+		return int(r.Left+r.Right) / 2, int(r.Top+r.Bottom) / 2
+	}
+	var p point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	return int(p.X), int(p.Y)
 }
 
 func (t *winTray) initInstance() error {

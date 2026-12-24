@@ -33,7 +33,7 @@ func (d *Desktop) Show(over <-chan struct{}, c *control.Control, quit func()) {
 	ended := make(chan struct{})
 	systray.Run(func() {
 		t.update()
-		go t.stay(over)
+		go t.stay(over, ended)
 		go func() {
 			defer close(ended)
 			t.window(over)
@@ -113,10 +113,12 @@ type entry struct {
 	pressed bool
 }
 
-func (t *tray) stay(over <-chan struct{}) {
+// stay keeps the icon as Outpost is. It goes after the window, which needs the main thread of a Mac for its end.
+func (t *tray) stay(over, ended <-chan struct{}) {
 	for {
 		select {
 		case <-over:
+			<-ended
 			systray.Quit()
 			return
 		case <-t.changed:

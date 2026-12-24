@@ -345,6 +345,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
 
   /** Tells what holds the page how much room it needs. */
   function measure(always) {
+    if (!state) return; // it is empty, and the window can already get its size
     root.style.width = `${Math.min(wide, fits ?? wide)}px`;
     const size = { w: wide, h: Math.ceil(root.getBoundingClientRect().height) }, now = `${size.w} ${size.h}`;
     if (now === said && !always) return;

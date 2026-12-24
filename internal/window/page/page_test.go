@@ -1,6 +1,7 @@
-package page
+package page_test
 
 import (
+	_ "embed"
 	"reflect"
 	"regexp"
 	"slices"
@@ -8,7 +9,11 @@ import (
 	"testing"
 
 	"github.com/oknormal/cloudready-outpost/internal/window"
+	"github.com/oknormal/cloudready-outpost/internal/window/page"
 )
+
+//go:embed page.html
+var source string
 
 // The names in the page are of other people. Nothing in it could make more than text of them, and nothing in it loads or keeps anything.
 func TestPageOnlyShowsText(t *testing.T) {
@@ -25,7 +30,7 @@ func TestPageOnlyShowsText(t *testing.T) {
 			t.Errorf("the page has the address %s", address)
 		}
 	}
-	html := HTML()
+	html := page.HTML()
 	policy := regexp.MustCompile(`content="([^"]*)"`).FindStringSubmatch(html)[1]
 	if !regexp.MustCompile(`^default-src 'none'; script-src 'sha256-[\w+/]{43}='; style-src 'sha256-[\w+/]{43}='; font-src data:; base-uri 'none'; form-action 'none'$`).MatchString(policy) {
 		t.Error(policy)
