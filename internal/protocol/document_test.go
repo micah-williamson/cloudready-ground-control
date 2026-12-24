@@ -47,7 +47,7 @@ func TestTheDocumentHasTheExamples(t *testing.T) {
 			shown[kind] = true
 		}
 	}
-	for _, m := range []Message{Connected{}, Start{}, Key{}, Name{}, Stop{}, End{}, Answer{}, Choose{}, Hello{}, Agent{}, AskPerson{}, Needs{}, Withdraw{}, NewKey{}, Terminals{}, Blocked{}, Ended{}, Alive{}} {
+	for _, m := range []Message{Connected{}, Start{}, Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{}, Hello{}, Agent{}, AskPerson{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{}} {
 		if !shown[m.kind()] {
 			t.Errorf("the document has no example of %q", m.kind())
 		}

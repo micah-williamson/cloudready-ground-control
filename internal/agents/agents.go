@@ -67,6 +67,14 @@ type Host interface {
 	// Reconnected is closed the next time that the connection with CloudReady is back. An agent can have lost its chat then. Get it before you
 	// need it, and again after each time.
 	Reconnected() <-chan struct{}
+	// Interrupted gets something when the person sent the agent a message to read now, and the agent isn't listening. It is the same channel each time.
+	// The agent gets the message from its chat.
+	Interrupted() <-chan struct{}
+	// Notified is the same for any other message. It can come again for one that the agent was told of.
+	Notified() <-chan struct{}
+	// Wake has the agent's listen come back without a message, because something that it left in the background is over. With a CloudReady that doesn't
+	// know that yet, it does nothing.
+	Wake()
 	// Page says that there is a page of the agent that the person can open from the menu, and how. With nil there is none any more.
 	Page(open func() error)
 	// Refused tells of a website that isn't on the list of the person, so that they can add it. An agent chooses these names.

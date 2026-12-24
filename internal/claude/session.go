@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -59,6 +60,7 @@ type session struct {
 	// The agent uses PowerShell: it has no other shell, or it ran its last command with it
 	powershell bool
 	switches   int    // how often the person chose another model, before Claude Code said that it switched
+	choosing   bool   // they have to choose what happens with a flagged message
 	kept       bool   // they chose that a flagged message isn't done
 	after      string // what it hears after this turn
 
@@ -66,11 +68,13 @@ type session struct {
 	needs  map[protocol.Need]func() // what the person knows about, and how to take it back
 	limit  limit
 	resets time.Time // what they know about the usage limit
+	news   news
 }
 
 // use is a tool that runs now.
 type use struct {
 	name   string
+	main   bool // of the agent itself, and not of a subagent
 	begun  time.Time
 	before int // how many commands went into the box before this one. -1 when it doesn't matter
 }
@@ -85,7 +89,9 @@ type message struct {
 	Error   jsontext.Value `json:"error"`
 	IsError bool           `json:"is_error"`
 	Result  jsontext.Value `json:"result"`
-	Servers []struct {
+	// Why a turn ended, such as "completed", or "aborted_streaming" and "aborted_tools" when a message for now ended it
+	Terminal string `json:"terminal_reason"`
+	Servers  []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 	} `json:"mcp_servers"`
@@ -98,8 +104,19 @@ type message struct {
 	Request   request  `json:"request"`
 	Response  response `json:"response"`
 	Message   struct {
+		ID      string         `json:"id"`
 		Content jsontext.Value `json:"content"`
 	} `json:"message"`
+	// Of a message that it was sent while it worked
+	Command string `json:"command_uuid"`
+	// Of a command or a subagent, when it takes longer
+	Task       string `json:"task_id"`
+	Use        string `json:"tool_use_id"`
+	Owned      bool   `json:"owned_by_subagent"`
+	Background *bool  `json:"is_backgrounded"`
+	Patch      struct {
+		Background bool `json:"is_backgrounded"`
+	} `json:"patch"`
 }
 
 type request struct {
@@ -144,6 +161,8 @@ const (
 	listen = "mcp__cloudready__listen"
 	// It has begun when it says so, and that never took long.
 	begins = 2 * time.Minute
+	// How long it has to go on after a turn that this ended.
+	cut = 30 * time.Second
 	// A listen that lasted this long was a real one.
 	real = 20 * time.Second
 	// How long a command can take to show up in the box.
@@ -257,12 +276,29 @@ func (s *session) say(text string) {
 	s.send(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
 }
 
+// uuid makes a random one.
+func uuid() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
 func (s *session) answer(id string, with any, err error) {
 	r := map[string]any{"subtype": "success", "request_id": id, "response": with}
 	if err != nil {
 		r = map[string]any{"subtype": "error", "request_id": id, "error": err.Error()}
 	}
 	s.send(map[string]any{"type": "control_response", "response": r})
+}
+
+// order asks something of Claude Code itself, whatever comes of it.
+func (s *session) order(what map[string]any) {
+	s.mu.Lock()
+	s.number++
+	id := fmt.Sprintf("%s-%d", own, s.number)
+	s.mu.Unlock()
+	s.send(map[string]any{"type": "control_request", "request_id": id, "request": what})
 }
 
 // control asks something of Claude Code itself, and waits for the answer.
@@ -299,6 +335,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 	s.send(map[string]any{"type": "control_request", "request_id": own, "request": map[string]any{"subtype": "initialize", "sdkMcpServers": []string{own},
 		"supportedDialogKinds": []string{flagged}}})
 	defer s.fine()
+	s.news = news{front: map[string]string{}}
 	if s.resume == "" {
 		s.say(first)
 	} else {
@@ -327,6 +364,16 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 	failed := ""        // the error of the last thing that it said
 	var later time.Time // when it is tried again after a usage limit
 	helped := make(chan struct{})
+	notified := func() { // the person sent it a message
+		switch {
+		case s.chooses():
+			s.news.held = true
+		case !idle:
+			s.notify()
+		case tries == 0 && !helping && later.IsZero(): // it is about to be told to listen
+			next.Reset(0)
+		}
+	}
 	var last error // why it ended, while its last lines are read
 	exit := (<-chan error)(ended)
 	for {
@@ -356,6 +403,11 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				begun.Reset(10 * time.Second)
 				continue
 			}
+			if s.news.held && !s.chooses() {
+				s.news.held = false
+				notified()
+			}
+			s.follows(m, idle)
 			switch m.Type {
 			case "control_request":
 				if s.needs[protocol.Unknown] != nil && m.Request.waits() {
@@ -434,11 +486,16 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 					s.fine(protocol.TurnFailed)
 				}
 			case "result":
-				s.busy(false)
+				s.ends()
 				s.appeared()
 				// It should be in listen all the time. When it isn't, nobody hears the chat
 				idle = true
 				known()
+				if s.news.hurry && strings.HasPrefix(m.Terminal, "aborted") { // the message to read now ended this turn, and begins the next one
+					next.Reset(cut)
+					continue
+				}
+				s.busy(false)
 				kept := s.wasKept() // Claude Code can call that an error as well
 				if m.IsError && !kept {
 					s.host.Log("A turn ended with an error: %s", m.Result)
@@ -456,6 +513,10 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				}
 				later = time.Time{} // whatever ended this turn, it wasn't the limit
 				s.fine(protocol.UsageLimit)
+				if s.news.waits() && !m.IsError { // it gets that now, which begins the next turn
+					next.Reset(cut)
+					continue
+				}
 				if tries < len(wait) {
 					next.Reset(wait[tries])
 					continue
@@ -466,9 +527,21 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 		case <-back:
 			back = s.host.Reconnected()
 			tries = 0
+			s.news.woke = false // that can have got lost
+			s.wakes()
 			if idle && !helping && later.IsZero() { // it lost its chat while CloudReady was away
 				next.Reset(0)
 			}
+		case <-s.host.Interrupted():
+			switch {
+			case s.chooses(): // the person has to choose something first
+			case !idle:
+				s.interrupt()
+			case tries == 0 && !helping && later.IsZero(): // it is about to be told to listen
+				next.Reset(0)
+			}
+		case <-s.host.Notified():
+			notified()
 		case <-next.C:
 			if !idle || helping {
 				continue
@@ -560,12 +633,15 @@ func (s *session) asked(ctx context.Context, m message, broken chan<- error, wor
 	ctx, stop := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.open[m.RequestID] = stop
+	dialog := m.Request.Subtype == "request_user_dialog"
+	s.choosing = s.choosing || dialog
 	s.mu.Unlock()
 	working.Go(func() {
 		defer func() {
 			s.mu.Lock()
 			delete(s.open, m.RequestID)
 			s.replied = time.Now()
+			s.choosing = s.choosing && !dialog
 			s.mu.Unlock()
 			stop()
 		}()
@@ -627,9 +703,13 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 			if s.tools[b.ID] == nil {
 				s.tools[b.ID] = &use{name: b.Name, begun: time.Now(), before: -1}
 			}
+			s.tools[b.ID].main = m.Parent == ""
 			s.mu.Unlock()
 			if m.Parent == "" {
 				s.busy(b.Name != listen)
+				if b.Name == listen {
+					s.begins()
+				}
 			}
 		case "tool_result":
 			s.mu.Lock()
@@ -645,7 +725,8 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 					s.page.heard(b.Content)
 				}
 				message := !b.IsError && strings.Contains(string(b.Content), "<message")
-				heard, spoke = heard || message || !b.IsError && time.Since(u.begun) > real, spoke || message
+				heard, spoke = heard || message || !b.IsError && (s.news.woke || time.Since(u.begun) > real), spoke || message
+				s.returns(message)
 			}
 			if slices.Contains(speaks, u.name) && m.Parent == "" && !b.IsError {
 				spoke = true
@@ -658,6 +739,7 @@ func (s *session) used(ctx context.Context, m message, broken chan<- error, work
 			}
 		}
 	}
+	s.wakes()
 	return heard, spoke
 }
 

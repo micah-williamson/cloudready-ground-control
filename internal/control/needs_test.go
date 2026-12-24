@@ -162,9 +162,9 @@ func TestNeedsWithAnOlderCloudReady(t *testing.T) { // the fake one complains ab
 	a := running(t, r)
 	came := choosing(a, t.Context())
 	r.need(1)
-	r.server.Old(true) // such as after an update that was taken back
+	r.server.Speaks(protocol.Oldest) // such as after an update that was taken back
 	r.server.Drop()
-	if hello := r.server.Connected(2); hello.Protocol != protocol.Before {
+	if hello := r.server.Connected(2); hello.Protocol != protocol.Oldest {
 		t.Errorf("%+v", hello)
 	}
 	if one := <-came; !errors.Is(one.err, agents.ErrCantAsk) {
@@ -186,7 +186,7 @@ func TestNeedsWithAnOlderCloudReady(t *testing.T) { // the fake one complains ab
 		t.Errorf("%+v", one)
 	}
 	// Updated: it hears what is still open
-	r.server.Old(false)
+	r.server.Speaks(protocol.Version)
 	r.server.Drop()
 	r.server.Connected(3)
 	if again := r.need(2); again.Kind != protocol.TurnFailed {

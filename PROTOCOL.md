@@ -1,11 +1,13 @@
 # Protocol
 
-This document describes all messages between CloudReady and Outpost. CloudReady can send seven kinds of requests to a computer:
+This document describes all messages between CloudReady and Outpost. CloudReady can send nine kinds of requests to a computer:
 
 | Message | What it asks for |
 | --- | --- |
 | [`start`](#start) | Start an agent for a chat |
 | [`stop`](#stop) | Stop an agent that Outpost started |
+| [`interrupt`](#interrupt) | Tell an agent that the person sent it a message to read now |
+| [`notify`](#notify) | Tell an agent that the person sent it any other message |
 | [`end`](#end) | End the agent in a terminal that an agent of Outpost took over from |
 | [`answer`](#answer) | Pass on what the person said to a permission request |
 | [`choose`](#choose) | Pass on what the person chose after Claude's safeguards flagged a message |
@@ -148,6 +150,42 @@ Stop the agent of a start. Also when it still waits for approval: then nobody ha
 
 The computer says `stopped`, also when it doesn't know that start. When the agent had ended before, it says again how.
 
+### `interrupt`
+
+The person sent the agent of this start a message to read now, while it does something else than listen to its chat.
+
+```json
+{ "type": "interrupt", "start": "start_q4z8nw2kfy7cx5hb9mtj" }
+```
+
+**What the person said isn't in it.** Outpost tells the agent to listen to its chat, always in the same words, and the agent gets the message there. Claude Code gets that as a message with the priority `now`:
+
+- A command that runs is moved to the background, where it continues. The agent hears when it is done. A subagent or a tool of Outpost continues in the same way.
+- What Claude is writing ends there.
+- An open [`ask`](#ask) is taken back with a [`withdraw`](#withdraw), and what it was about isn't done. The agent can ask again.
+
+Several of them interrupt the agent once, until it listens again. One is ignored when there is no such agent here, when the agent listens already, and while the person has to choose something for a [`needs`](#needs) of the kind `safeguard`: Claude Code would take that question back. The agent gets the message the next time that it listens or uses its chat.
+
+There is no answer to it.
+
+### `notify`
+
+The person sent the agent of this start any other message, while it does something else than listen to its chat.
+
+```json
+{ "type": "notify", "start": "start_q4z8nw2kfy7cx5hb9mtj" }
+```
+
+**What the person said isn't in it either.** It stops nothing. Claude Code gets a message with the priority `next`, always in the same words, and Claude reads that before its next step:
+
+- A command or a subagent that the agent waits for is moved to the background, where it continues. So is one that it begins before it listens. What a subagent waits for stays as it is.
+- A tool of Outpost, such as a push, is done first. Claude Code can't move those.
+- An open [`ask`](#ask) stays open. The agent hears of the message once that is answered.
+
+Several of them tell the agent once, until it listens again. One is ignored when there is no such agent here and when the agent listens already. While the person has to choose something for a [`needs`](#needs) of the kind `safeguard`, it waits until they chose.
+
+There is no answer to it.
+
 ### `end`
 
 The agent of this start has taken over, so the one in the terminal can end.
@@ -220,7 +258,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
 ```json
 {
   "type": "hello",
-  "protocol": 3,
+  "protocol": 4,
   "version": "0.3.0",
   "name": "office-desktop",
   "system": "linux",
@@ -393,6 +431,16 @@ Asks for a [`key`](#key), because a key connects an agent only once.
 
 It is for an agent that lost its chat while CloudReady was away, one that is started again after a crash, and one that was approved after its key was over. An agent that lost its chat continues in the same session. CloudReady only answers it for a start of this computer that hasn't ended. If it has, CloudReady sends `stop`.
 
+### `wake`
+
+Something that the agent of this start left in the background is over, and the agent waits in its chat. Claude Code only says how that ended when the `listen` of the agent returns, so CloudReady has it return.
+
+```json
+{ "type": "wake", "start": "start_q4z8nw2kfy7cx5hb9mtj" }
+```
+
+What it was, and how it ended, isn't in it.
+
 ### `terminals`
 
 The agents that run in terminals on this computer, without Outpost. It is always the whole list, each time that it changes. CloudReady offers the person to move the chats of those to Outpost.
@@ -477,6 +525,9 @@ Outpost tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a m
 | `terminals` | It is in the `hello` |
 | `blocked` | The computer sends it again after each `connected` |
 | `answer`, `choose`, `key` | They come again after the `ask`, the `needs` or the `new-key` |
+| `interrupt` | It doesn't. The agent hears of the message the next time that it uses its chat |
+| `notify` | CloudReady sends it again after a `hello`, and when the agent uses its chat, for as long as a message waits |
+| `wake` | The computer sends it again when the agent still waits |
 | `withdraw` | A request that isn't sent again after a `hello` is over |
 | `name` | CloudReady sends the names of the agents in the `hello` |
 
@@ -484,18 +535,19 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Versions
 
-`protocol` is one number for all of this, now 3. It isn't the version of Outpost.
+`protocol` is one number for all of this, now 4. It isn't the version of Outpost.
 
 | `protocol` | |
 | --- | --- |
+| 4 | New: `interrupt`, `notify` and `wake` |
 | 3 | New: `needs`, `blocked` and `choose` |
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |
 
 - **Every change is a new number**, also a new field or a new reason, because both sides refuse what they don't know.
-- **Outpost speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
+- **Outpost speaks 4, 3 and 2.** It says `hello` with 4 first, on each connection. With 3 there is no `interrupt` and no `notify`, so an agent only hears of a message to read now the next time that it uses its chat, and of any other when it listens. There is no `wake` either: CloudReady tells such an agent to wait for its commands before it listens. With 2 it also sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
 - **CloudReady speaks several at once**, and to each computer only the one that its `hello` has. Someone who doesn't update keeps what they have.
 - **CloudReady reads `type` and `protocol` first**, before it checks the rest. Those two stay as they are in every version.
-- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2] }`. Outpost then:
+- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2, 3] }`. Outpost then:
   - connects with the highest that it speaks as well, or
   - when all of them are newer than its own, says that there is a new version, and doesn't try again until it was updated, or
   - when all of them are older, tries again once a minute: CloudReady is about to be updated.
@@ -509,14 +561,14 @@ These are plain requests with one answer, for `outpost install`, `login`, `logou
 Whose setup key is this? The person sees that on the desktop and has to agree before the computer connects.
 
 ```json
-{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 3 }
+{ "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 4 }
 ```
 
 ```json
 { "account": "sam@example.com" }
 ```
 
-`protocol` is the one that Outpost asks with. 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions), and then Outpost asks again with 2. The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
+`protocol` is the one that Outpost asks with. 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions), and then Outpost asks again with the one before it, down to 2. The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
 
 ### `POST /api/outpost/setup`
 

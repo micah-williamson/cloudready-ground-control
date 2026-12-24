@@ -477,7 +477,7 @@ func (c *Control) Hello(version int) protocol.Hello {
 }
 
 // knowsNeeds says whether the CloudReady of this connection knows Needs, Blocked and Choose.
-func (c *Control) knowsNeeds() bool { return c.speaks > protocol.Before }
+func (c *Control) knowsNeeds() bool { return c.speaks >= protocol.Needing }
 
 // mostAgents is how many can be in a hello.
 const mostAgents = 100
@@ -527,6 +527,14 @@ func (c *Control) Received(m protocol.FromServer) {
 		c.begin(m)
 	case protocol.Stop:
 		c.end(m.Start)
+	case protocol.Interrupt:
+		if a := c.find(m.Start); a != nil {
+			signal(a.interrupted)
+		}
+	case protocol.Notify:
+		if a := c.find(m.Start); a != nil {
+			signal(a.notified)
+		}
 	case protocol.End:
 		c.endTerminal(m.Start)
 	case protocol.Answer:
@@ -562,6 +570,8 @@ type agent struct {
 	places            chan struct{} // for what it asks at once
 	decided           chan bool
 	again             chan struct{} // the question should come up once more
+	interrupted       chan struct{} // the person sent it a message to read now
+	notified          chan struct{} // or any other one
 	working           bool
 	page              func() error        // shows its page, when it has one
 	takes             *terminals.Terminal // the agent in a terminal that it takes over from
@@ -696,7 +706,7 @@ func (c *Control) begin(m protocol.Start) {
 	a := &agent{
 		start: m.Start, chat: m.Chat, name: m.Name, product: m.Product, folder: folder, project: project, takes: takes, settings: c.settings,
 		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
-		places: make(chan struct{}, protocol.MaxAsks-kinds),
+		interrupted: make(chan struct{}, 1), notified: make(chan struct{}, 1), places: make(chan struct{}, protocol.MaxAsks-kinds),
 	}
 	if c.settings.Permissions.NewChat != protocol.Allow {
 		a.state = protocol.Waiting
@@ -1216,4 +1226,24 @@ func (h host) Reconnected() <-chan struct{} {
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
 	return h.c.back
+}
+
+func (h host) Interrupted() <-chan struct{} { return h.a.interrupted }
+
+func (h host) Notified() <-chan struct{} { return h.a.notified }
+
+func (h host) Wake() {
+	h.c.mu.Lock()
+	defer h.c.mu.Unlock()
+	if h.c.speaks >= protocol.Waking {
+		h.c.out.Put(protocol.Wake{Start: h.a.start})
+	}
+}
+
+// signal leaves something in a channel with room for one. When there is something already, nobody has looked at it yet.
+func signal(in chan<- struct{}) {
+	select {
+	case in <- struct{}{}:
+	default:
+	}
 }

@@ -3,6 +3,7 @@ package link_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -198,14 +199,20 @@ func TestWhenThereIsNoUseInTryingAgain(t *testing.T) {
 }
 
 func TestAnOlderCloudReady(t *testing.T) {
-	r := begin(t, fake.Quick, func(s *fake.Server) { s.Old(true) })
-	if hello := r.server.Connected(1); hello.Protocol != protocol.Before {
+	for older := protocol.Oldest; older < protocol.Version; older++ {
+		t.Run(fmt.Sprint(older), func(t *testing.T) { anOlderCloudReady(t, older) })
+	}
+}
+
+func anOlderCloudReady(t *testing.T, older int) {
+	r := begin(t, fake.Quick, func(s *fake.Server) { s.Speaks(older) })
+	if hello := r.server.Connected(1); hello.Protocol != older {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(protocol.Stop{Start: "start_1"})
 	fake.Eventually(t, "a message", func() bool { return len(r.got()) == 1 })
 	// It is updated meanwhile
-	r.server.Old(false)
+	r.server.Speaks(protocol.Version)
 	r.server.Drop()
 	if hello := r.server.Connected(2); hello.Protocol != protocol.Version {
 		t.Errorf("%+v", hello)
@@ -213,9 +220,9 @@ func TestAnOlderCloudReady(t *testing.T) {
 }
 
 func TestLookingWithAnOlderCloudReady(t *testing.T) {
-	for _, old := range []bool{false, true} {
+	for old := protocol.Oldest; old <= protocol.Version; old++ {
 		server := fake.NewServer(t)
-		server.Old(old)
+		server.Speaks(old)
 		as, err := link.NewClient(server.URL, "", "0.3.0").Look(context.Background(), fake.Key)
 		if err != nil || as.Account == "" {
 			t.Errorf("%v: %+v, %v", old, as, err)

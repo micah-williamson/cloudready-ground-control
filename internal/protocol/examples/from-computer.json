@@ -1,7 +1,7 @@
 [
   {
     "type": "hello",
-    "protocol": 3,
+    "protocol": 4,
     "version": "0.3.0",
     "name": "office-desktop",
     "system": "linux",
@@ -79,6 +79,7 @@
   { "type": "needs", "request": "request_k2vr9xb5mq3hw8tz6ndc", "start": "start_q4z8nw2kfy7cx5hb9mtj", "kind": "unknown" },
   { "type": "withdraw", "request": "request_t6mw3zq8xb5kv9hn2rdf" },
   { "type": "new-key", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
+  { "type": "wake", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
   { "type": "terminals", "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"] },
   { "type": "terminals", "terminals": [] },
   {

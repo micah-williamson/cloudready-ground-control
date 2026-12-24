@@ -67,6 +67,12 @@ Outpost tells CloudReady, so that you see it in the chat and not only in a log:
 
 What Claude Code says about it stays in the log on your computer. This needs a CloudReady that knows it. With an older one, a flagged message isn't done, and no other model gets it.
 
+## Messages while an agent works
+
+An agent gets your message before its next step, usually within a few seconds, and answers it. Nothing is stopped: a command that it waits for continues in the background, and the agent hears when it is done. A push or another tool of Outpost is finished first. While the agent waits for a permission, it gets the message once you answered that.
+
+With "Send now" in the chat, the agent also stops what it is writing. If it waits for a permission at that moment, that request is taken back, and the agent asks again if it still needs it. While you have to choose what happens with a flagged message, your new one waits until you chose. This needs a CloudReady that knows it. With an older one, the agent gets the message the next time that it uses its chat.
+
 ## Agents in a terminal
 
 When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to work inside the folder, and to be started with the command from CloudReady.

@@ -89,6 +89,14 @@ func (s *session) choose(ctx context.Context, m message) {
 	s.answer(m.RequestID, map[string]any{"behavior": "completed", "result": result}, nil)
 }
 
+// chooses says whether the person has to choose what happens with a flagged message now. Claude Code takes that question back when another message for now
+// comes.
+func (s *session) chooses() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.choosing
+}
+
 // next is what it hears after this turn, in place of only being told to listen.
 func (s *session) next(text string) {
 	s.mu.Lock()

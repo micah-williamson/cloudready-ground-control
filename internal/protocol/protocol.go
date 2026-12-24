@@ -12,11 +12,13 @@ import (
 	"unicode/utf8"
 )
 
-// Version is the number of the protocol. Every change of a message is a new number. Before is the one that Outpost still speaks with a CloudReady
-// that doesn't know this one: without Needs, Blocked and Choose.
+// Version is the number of the protocol. Every change of a message is a new number. With a CloudReady that doesn't know this one, Outpost still speaks
+// those before it, down to Oldest.
 const (
-	Version = 3
-	Before  = 2
+	Version = 4 // Interrupt, Notify and Wake are new
+	Waking  = 4
+	Needing = 3 // Needs, Blocked and Choose are new
+	Oldest  = 2
 )
 
 // The most bytes that one message can have.
@@ -104,6 +106,17 @@ type Name struct {
 
 // Stop ends the agent.
 type Stop struct {
+	Start string `json:"start"`
+}
+
+// Interrupt says that the person sent the agent a message to read now, while it does something else. The message isn't in it: the agent gets that from
+// its chat.
+type Interrupt struct {
+	Start string `json:"start"`
+}
+
+// Notify says that the person sent the agent any other message, while it does something else. It stops nothing, and the message isn't in it either.
+type Notify struct {
 	Start string `json:"start"`
 }
 
@@ -292,6 +305,11 @@ type NewKey struct {
 	Start string `json:"start"`
 }
 
+// Wake asks for the listen of the agent to come back: something that it left in the background is over, and Claude Code only tells it that then.
+type Wake struct {
+	Start string `json:"start"`
+}
+
 // Terminals are the agents of this person that run in terminals on this computer, connected to this CloudReady and in the folder of the agents. It is
 // always all of them, each time that they change. Each is the SHA-256 of the key that it connected with, in hex. That opens nothing: only CloudReady
 // knows which chat it belongs to, and nobody can get back to the key from it.
@@ -397,6 +415,8 @@ func (Start) kind() string     { return "start" }
 func (Key) kind() string       { return "key" }
 func (Name) kind() string      { return "name" }
 func (Stop) kind() string      { return "stop" }
+func (Interrupt) kind() string { return "interrupt" }
+func (Notify) kind() string    { return "notify" }
 func (End) kind() string       { return "end" }
 func (Answer) kind() string    { return "answer" }
 func (Choose) kind() string    { return "choose" }
@@ -406,6 +426,8 @@ func (Start) fromServer()     {}
 func (Key) fromServer()       {}
 func (Name) fromServer()      {}
 func (Stop) fromServer()      {}
+func (Interrupt) fromServer() {}
+func (Notify) fromServer()    {}
 func (End) fromServer()       {}
 func (Answer) fromServer()    {}
 func (Choose) fromServer()    {}
@@ -416,6 +438,7 @@ func (AskPerson) kind() string { return "ask" }
 func (Needs) kind() string     { return "needs" }
 func (Withdraw) kind() string  { return "withdraw" }
 func (NewKey) kind() string    { return "new-key" }
+func (Wake) kind() string      { return "wake" }
 func (Terminals) kind() string { return "terminals" }
 func (Blocked) kind() string   { return "blocked" }
 func (Ended) kind() string     { return "ended" }
@@ -427,6 +450,7 @@ func (AskPerson) fromComputer() {}
 func (Needs) fromComputer()     {}
 func (Withdraw) fromComputer()  {}
 func (NewKey) fromComputer()    {}
+func (Wake) fromComputer()      {}
 func (Terminals) fromComputer() {}
 func (Blocked) fromComputer()   {}
 func (Ended) fromComputer()     {}
@@ -531,18 +555,20 @@ func (m Start) takes() error {
 func (p Product) check() error {
 	return first(id("product", p.ID), line("the name of the product", p.Name, 1, maxName))
 }
-func (m Key) check() error    { return first(id("start", m.Start), key(m.Key, m.Lasts)) }
-func (m Name) check() error   { return first(id("start", m.Start), line("name", m.Name, 0, maxName)) }
-func (m Stop) check() error   { return id("start", m.Start) }
-func (m End) check() error    { return id("start", m.Start) }
-func (m Answer) check() error { return id("request", m.Request) }
+func (m Key) check() error       { return first(id("start", m.Start), key(m.Key, m.Lasts)) }
+func (m Name) check() error      { return first(id("start", m.Start), line("name", m.Name, 0, maxName)) }
+func (m Stop) check() error      { return id("start", m.Start) }
+func (m Interrupt) check() error { return id("start", m.Start) }
+func (m Notify) check() error    { return id("start", m.Start) }
+func (m End) check() error       { return id("start", m.Start) }
+func (m Answer) check() error    { return id("request", m.Request) }
 func (m Choose) check() error {
 	return first(id("request", m.Request), oneOf("choice", m.Choice, SwitchModel, KeepModel))
 }
 
 func (m Hello) check() error {
 	return first(
-		between("protocol", m.Protocol, Before, Version),
+		between("protocol", m.Protocol, Oldest, Version),
 		line("version", m.Version, 1, maxVersion),
 		line("name", m.Name, 1, maxName),
 		m.System.check(),
@@ -619,10 +645,11 @@ func (m Blocked) check() error {
 func (m Ended) check() error {
 	return first(id("start", m.Start), oneOf("how", m.How, Closed, Gone, NotClosed))
 }
-func (Alive) check() error { return nil }
+func (m Wake) check() error { return id("start", m.Start) }
+func (Alive) check() error  { return nil }
 
 func (m Look) check() error {
-	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Before, Version))
+	return first(matches("key", keyForm, m.Key), between("protocol", m.Protocol, Oldest, Version))
 }
 func (m Looked) check() error { return line("account", m.Account, 1, maxAccount) }
 func (m Connect) check() error {

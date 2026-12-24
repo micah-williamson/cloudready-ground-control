@@ -78,6 +78,9 @@ type host struct {
 	log      []string
 	working  []bool
 	back     chan struct{}
+	now      chan struct{} // the person sent a message to read now
+	sent     chan struct{} // or any other one
+	woken    int           // how often its listen was to return
 	answers  chan bool
 	withdrew int
 	page     func() error
@@ -166,6 +169,10 @@ func (h *host) NewKey(context.Context) (string, error) {
 
 func (h *host) Reconnected() <-chan struct{} { h.mu.Lock(); defer h.mu.Unlock(); return h.back }
 
+func (h *host) Interrupted() <-chan struct{} { return h.now }
+func (h *host) Notified() <-chan struct{}    { return h.sent }
+func (h *host) Wake()                        { h.mu.Lock(); defer h.mu.Unlock(); h.woken++ }
+
 func (h *host) reconnect() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -226,7 +233,7 @@ func computer(t *testing.T, boxed bool) *try {
 	if runtime.GOOS == "windows" {
 		cloudready = "https://cloudready.example"
 	}
-	r := &try{T: t, host: &host{back: make(chan struct{}), answers: make(chan bool, 10), choices: make(chan protocol.Choice, 10), base: cloudready}, home: home, folder: filepath.Join(home, "dev", "shop"),
+	r := &try{T: t, host: &host{back: make(chan struct{}), now: make(chan struct{}, 1), sent: make(chan struct{}, 1), answers: make(chan bool, 10), choices: make(chan protocol.Choice, 10), base: cloudready}, home: home, folder: filepath.Join(home, "dev", "shop"),
 		runner: &Runner{Store: store, Self: self, Pauses: slices.Repeat([]time.Duration{10 * time.Millisecond}, 4)}}
 	r.write(".claude/.credentials.json", "SECRET-LOGIN")
 	r.write(".claude/settings.json", "{}")

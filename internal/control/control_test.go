@@ -722,3 +722,63 @@ func TestRefusedWebsites(t *testing.T) {
 	r.StopAgent("start_2")
 	fake.Eventually(t, "only those of the other agent are left", func() bool { return r.Look().Refused == [control.Refused]string{"a.example"} })
 }
+
+func TestAMessageToReadNow(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	a := running(t, r)
+	r.server.Send(protocol.Interrupt{Start: "start_9"}) // nobody
+	for range 3 {
+		r.server.Send(protocol.Interrupt{Start: "start_1"})
+	}
+	hears(t, a.Host.Interrupted())
+	if a.Ctx.Err() != nil {
+		t.Error("it was stopped")
+	}
+}
+
+func hears(t *testing.T, of <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-of:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent doesn't hear of it")
+	}
+}
+
+func TestAnyOtherMessage(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	a := running(t, r)
+	r.server.Send(protocol.Notify{Start: "start_9"}) // nobody
+	for range 3 {
+		r.server.Send(protocol.Notify{Start: "start_1"})
+	}
+	hears(t, a.Host.Notified())
+	select {
+	case <-a.Host.Interrupted():
+		t.Error("it was interrupted")
+	default:
+	}
+	if a.Ctx.Err() != nil {
+		t.Error("it was stopped")
+	}
+}
+
+func TestSomethingInTheBackgroundIsOver(t *testing.T) { // the fake CloudReady complains about what it doesn't know
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Speaks(protocol.Waking - 1)
+	r.server.Drop()
+	r.server.Connected(2)
+	a := running(t, r)
+	a.Host.Wake()
+	r.server.Speaks(protocol.Version)
+	r.server.Drop()
+	r.server.Connected(3)
+	if n := count(r, protocol.Wake{Start: "start_1"}); n != 0 {
+		t.Errorf("an older CloudReady got it %d times", n)
+	}
+	a.Host.Wake()
+	fake.Eventually(t, "CloudReady hears it", func() bool { return count(r, protocol.Wake{Start: "start_1"}) == 1 })
+}

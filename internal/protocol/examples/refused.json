@@ -345,6 +345,28 @@
       }
     },
     {
+      "why": "A notify with what the person said",
+      "message": {
+        "type": "notify",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "text": "Use the other branch"
+      }
+    },
+    {
+      "why": "An interrupt with what the person said",
+      "message": {
+        "type": "interrupt",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "text": "Stop, use the other branch"
+      }
+    },
+    {
+      "why": "An interrupt without a start",
+      "message": {
+        "type": "interrupt"
+      }
+    },
+    {
       "why": "An end that names a process",
       "message": {
         "type": "end",
@@ -630,7 +652,7 @@
       "why": "Another protocol",
       "message": {
         "type": "hello",
-        "protocol": 4,
+        "protocol": 5,
         "version": "0.2.0",
         "name": "B\u00fcro \ud83d\udcbb",
         "system": "windows",
@@ -982,6 +1004,14 @@
             "waits": "permission prompt"
           }
         ]
+      }
+    },
+    {
+      "why": "A wake with what ended",
+      "message": {
+        "type": "wake",
+        "start": "start_q4z8nw2kfy7cx5hb9mtj",
+        "command": "npm test"
       }
     },
     {

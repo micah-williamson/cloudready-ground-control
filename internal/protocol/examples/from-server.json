@@ -34,6 +34,8 @@
   { "type": "key", "start": "start_q4z8nw2kfy7cx5hb9mtj", "key": "91d6f0b3a85c4e27904b7de1f62ac358", "lasts": 600000 },
   { "type": "name", "start": "start_x7r2dv5mbq9tk3wz8nhc", "name": "Why does the queue fill up?" },
   { "type": "stop", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
+  { "type": "interrupt", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
+  { "type": "notify", "start": "start_q4z8nw2kfy7cx5hb9mtj" },
   { "type": "answer", "request": "request_t6mw3zq8xb5kv9hn2rdf", "allow": true },
   { "type": "answer", "request": "request_b9kf4xd7nz2qw6tm8hvc", "allow": false },
   { "type": "choose", "request": "request_r5tz8mk2wq7xb4nc9hvd", "choice": "switch-model" },

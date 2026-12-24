@@ -62,7 +62,7 @@ type Server struct {
 	credential string // of the one computer that it knows
 	refuse     func(*http.Request) int
 	mute       bool
-	old        bool
+	newest     int // the version of the protocol that it speaks, and all before it
 	hellos     []protocol.Hello
 	line       chan string // what goes to the computer that is connected
 	drop       context.CancelFunc
@@ -77,7 +77,7 @@ type Server struct {
 var Product = protocol.Product{ID: "prod_shop", Name: "Shop"}
 
 func NewServer(t *testing.T) *Server {
-	s := &Server{t: t}
+	s := &Server{t: t, newest: protocol.Version}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(func() {
 		s.Drop()
@@ -107,11 +107,11 @@ func (s *Server) Refuse(how func(*http.Request) int) {
 	s.refuse = how
 }
 
-// Old makes it a CloudReady from before protocol.Version, which only speaks the one before.
-func (s *Server) Old(old bool) {
+// Speaks makes it a CloudReady of the time when this version of the protocol was the newest.
+func (s *Server) Speaks(newest int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.old = old
+	s.newest = newest
 }
 
 // Code is the one of each login.
@@ -262,13 +262,13 @@ func (s *Server) Connected(n int) protocol.Hello {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	refuse, known, old := s.refuse, s.credential, s.old
+	refuse, known, newest := s.refuse, s.credential, s.newest
 	s.mu.Unlock()
 	if refuse != nil {
 		if status := refuse(r); status != 0 {
 			w.WriteHeader(status)
 			if status == http.StatusConflict {
-				io.WriteString(w, `{"speaks":[4]}`)
+				fmt.Fprintf(w, `{"speaks":[%d]}`, protocol.Version+1)
 			}
 			return
 		}
@@ -281,7 +281,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/setup/look":
 		m, err := protocol.ReadPlain[protocol.Look](body)
-		if old && m.Protocol != protocol.Before {
+		if m.Protocol > newest {
 			err = errors.New("another version")
 		}
 		reply(w, protocol.Looked{Account: "sam@example.com"}, err, m.Key == Key)
@@ -340,11 +340,16 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 		return
 	}
 	s.mu.Lock()
-	old := s.old
+	newest := s.newest
 	s.mu.Unlock()
-	if old && hello.Protocol != protocol.Before {
+	if hello.Protocol > newest {
 		w.WriteHeader(http.StatusConflict)
-		io.WriteString(w, `{"speaks":[1,2]}`)
+		var speaks protocol.Speaks
+		for version := 1; version <= newest; version++ {
+			speaks.Speaks = append(speaks.Speaks, version)
+		}
+		data, _ := protocol.WritePlain(speaks)
+		w.Write(data)
 		return
 	}
 	s.Drop() // one connection for each computer
@@ -391,7 +396,10 @@ func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
 	case err != nil:
 		s.t.Errorf("a message that doesn't fit: %v", err)
 		w.WriteHeader(http.StatusBadRequest)
-	case s.old && (is[protocol.Needs](m) || is[protocol.Blocked](m)):
+	case s.newest < protocol.Needing && (is[protocol.Needs](m) || is[protocol.Blocked](m)):
+		s.t.Errorf("an older CloudReady doesn't know %#v", m)
+		w.WriteHeader(http.StatusBadRequest)
+	case s.newest < protocol.Waking && is[protocol.Wake](m):
 		s.t.Errorf("an older CloudReady doesn't know %#v", m)
 		w.WriteHeader(http.StatusBadRequest)
 	default:

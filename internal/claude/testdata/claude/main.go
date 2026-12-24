@@ -112,6 +112,7 @@ func main() {
 		}
 		var m struct {
 			Type      string `json:"type"`
+			Priority  string `json:"priority"`
 			RequestID string `json:"request_id"`
 			Request   struct {
 				Subtype string `json:"subtype"`
@@ -130,6 +131,9 @@ func main() {
 		switch m.Type {
 		case "user":
 			note("heard", m.Message.Content)
+			if m.Priority != "" {
+				note("now", jsontext.Value(strings.Clone(in.Text())))
+			}
 			if !begun {
 				begun = true
 				if out != nil {
