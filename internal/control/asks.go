@@ -42,6 +42,9 @@ func (a *agent) asYours(q *request) Yours {
 	if y.Permission == protocol.AskedDeploy {
 		y.Logins = settings.Kinds(a.logins)
 	}
+	if q.logins != nil {
+		y.Logins = q.logins
+	}
 	return y
 }
 
@@ -52,7 +55,7 @@ func (y Yours) Question() (q ask.Question, whole bool) {
 		q.Title = fmt.Sprintf("Allow %s’s agent to deploy?", y.By)
 		q.Text = fmt.Sprintf("%s, in %s. ", y.Product, y.Folder)
 		if len(y.Logins) > 0 {
-			q.Text += fmt.Sprintf("The command can read your logins: %s.", strings.Join(y.Logins, ", "))
+			q.Text += fmt.Sprintf("The command, and all code of the project that it runs, can read your logins: %s.", strings.Join(y.Logins, ", "))
 		} else {
 			q.Text += "The command gets none of your logins for deploying."
 		}

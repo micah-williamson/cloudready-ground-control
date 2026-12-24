@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -191,5 +192,62 @@ func TestTyped(t *testing.T) {
 	}
 	if !ForGit(filepath.Join(home, ".ssh", "id")) || ForGit(filepath.Join(home, ".aws")) {
 		t.Error("which ones are for Git")
+	}
+}
+
+func TestLoginsByTheirNames(t *testing.T) {
+	s, home, _ := logins(t)
+	at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+	of := func(name string) string {
+		t.Helper()
+		now, err := s.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		places, err := s.LoginsOf(now, name)
+		if err != nil && len(places) > 0 {
+			t.Errorf("%s: %v and %v", name, places, err)
+		}
+		if errors.Is(err, ErrNoLogin) {
+			return "none"
+		} else if err != nil {
+			return "closed"
+		}
+		return strings.Join(places, " ")
+	}
+	for name, want := range map[string]string{"AWS": at(".aws"), "npm": at(".npmrc"), "Azure": "none", "": "none", "Git": "none", "GitHub": "none", at(".aws"): "none", ".aws": "none", "~/.ssh": "none"} {
+		if got := of(name); got != want {
+			t.Errorf("%q is %s, not %s", name, got, want)
+		}
+	}
+	for _, name := range LoginNames() {
+		if strings.ContainsAny(name, `/\,`) || strings.Contains(name, "Git") {
+			t.Errorf("an agent can't ask for %q", name)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	// Links to what isn't only that login
+	os.MkdirAll(at(".config"), 0o700)
+	os.MkdirAll(at(".kube"), 0o700)
+	for from, to := range map[string]string{".azure": ".ssh", ".config/gcloud": "settings", ".pulumi": ".claude", ".kube/config": ".claude/.credentials.json", ".fly": "dev/shop"} {
+		if err := os.Symlink(at(to), at(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(at("dev/shop/config.yml"), nil, 0o600)
+	for _, name := range []string{"Azure", "Google Cloud", "Kubernetes", "Fly.io"} {
+		if got := of(name); got != "closed" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// One that is kept elsewhere is there twice
+	os.MkdirAll(at("dotfiles"), 0o700)
+	if err := errors.Join(os.Rename(at(".aws"), at("dotfiles/aws")), os.Symlink(at("dotfiles/aws"), at(".aws"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := of("AWS"); got != at("dotfiles/aws")+" "+at(".aws") {
+		t.Error(got)
 	}
 }

@@ -83,7 +83,8 @@ type host struct {
 	sent     chan struct{} // or any other one
 	woken    int           // how often its listen was to return
 	answers  chan bool
-	closed   bool // an answer opens no login
+	closed   bool  // an answer opens no login
+	never    error // nobody is asked about one
 	withdrew int
 	page     func() error
 	refused  []string
@@ -130,6 +131,14 @@ func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string)
 		h.withdrew++
 		return agents.Answer{}, ctx.Err()
 	}
+}
+
+func (h *host) AskLogins(ctx context.Context, names []string, exact, folder string) (agents.Answer, error) {
+	if h.never != nil {
+		return agents.Answer{}, h.never
+	}
+	h.note("in " + folder)
+	return h.Ask(ctx, protocol.Asked(strings.Join(names, "+")), exact, folder)
 }
 
 func (h *host) Choose(ctx context.Context) (protocol.Choice, error) {
@@ -856,8 +865,8 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		want   string
 	}{
 		{protocol.Never, []string{"/home/sam/.aws"}, ""},
-		{protocol.Ask, nil, "outpost logins"},
-		{protocol.Ask, []string{"/home/sam/.aws"}, "while a deploy command runs"},
+		{protocol.Ask, nil, "# outpost-login: AWS"},
+		{protocol.Ask, []string{"/home/sam/.aws"}, "only there while the command runs"},
 		{protocol.Allow, []string{"/home/sam/.aws"}, "Only use it to deploy"},
 	} {
 		job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
@@ -866,6 +875,14 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}
+		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, "Docker doesn't run") && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
+			t.Errorf("%s: %s", c.is, got)
+		}
+	}
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	job.Settings.ChatLogins = protocol.Never
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); strings.Contains(got, "outpost-login") || !strings.Contains(got, "open no logins") {
+		t.Error("with chat-logins never:", got)
 	}
 }
 

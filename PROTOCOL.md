@@ -503,7 +503,9 @@ An agent wants to do something that is set to Ask.
 | `exact` | The exact command, the file for `edit`, or the name of the website for `browser-internet`. 1 to 16,000 characters, of any kind and with line breaks |
 | `folder` | Where it runs. Line, 1 to 400 characters |
 | `to` | Who answers it: `person`, the one of the chat, or `runner`, who runs the computer |
-| `logins` | Of what the command could read the login for deploying on this computer. At most 10 names, such as "AWS", never a path. Mostly empty |
+| `logins` | Of what the command could read the login on this computer. At most 10 names, such as "AWS", never a path. Mostly empty. When it isn't empty, the question has to say so, and that all code of the project which the command runs can read them until it ends |
+
+**A command that asks for a login by its name is always a `deploy` with `logins`**, whatever it does and however the permission `deploy` is set, and each time that it runs. For an agent of someone else, `to` is always `runner` then. With the setting "Never" for logins by an answer in a chat, `logins` is empty, and an [`answer`](#answer) opens none. A CloudReady before version 5 can't show this, so it isn't asked.
 
 **What an agent of someone else wants to push to main, merge or deploy, is up to who runs the computer** when `othersMay` says `runner`, because it uses their logins. They see the exact command, the folder and whose agent it is, on the computer or in CloudReady, and nothing of the chat. The person of the chat can't answer it:
 

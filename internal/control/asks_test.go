@@ -2,6 +2,7 @@ package control_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,9 +24,14 @@ type said struct {
 // wants has an agent ask, and gives what CloudReady got.
 func (r *trial) wants(a *fake.Agent, ctx context.Context, of protocol.Asked, exact string) (protocol.AskPerson, chan said) {
 	r.t.Helper()
+	return r.asked(exact, func() (agents.Answer, error) { return a.Host.Ask(ctx, of, exact, r.folder) })
+}
+
+func (r *trial) asked(exact string, ask func() (agents.Answer, error)) (protocol.AskPerson, chan said) {
+	r.t.Helper()
 	got := make(chan said, 1)
 	go func() {
-		answer, err := a.Host.Ask(ctx, of, exact, r.folder)
+		answer, err := ask()
 		got <- said{answer, err}
 	}()
 	var asked protocol.AskPerson
@@ -248,4 +254,106 @@ func TestAnsweredWhileCloudReadyIsAway(t *testing.T) {
 	r.server.Connected(2)
 	r.server.Send(protocol.Answer{Request: q.Request, Allow: false})
 	fake.Eventually(t, "it says what counted", func() bool { return count(r, protocol.Answered{Request: q.Request, Allow: true}) >= 1 })
+}
+
+// A command can ask for a login by its name. It isn't one of those that are open for deploying.
+func TestLoginsForOneCommand(t *testing.T) {
+	aws := []string{"AWS"}
+	for name, c := range map[string]struct {
+		others protocol.May
+		chat   protocol.Permission
+		by     bool // it is of someone else
+	}{
+		"of the runner":              {protocol.AskRunner, protocol.Ask, false},
+		"of someone else":            {protocol.AskRunner, protocol.Ask, true},
+		"when they are asked":        {protocol.AskThem, protocol.Ask, true},
+		"only on this computer":      {protocol.AskRunner, protocol.Never, true},
+		"of the runner, never there": {protocol.AskRunner, protocol.Never, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := set(t, func(s *settings.Settings) {
+				sharing(s)
+				s.OthersDeploy, s.ChatLogins = c.others, c.chat
+			})
+			r.server.Connected(1)
+			if c.by {
+				r.server.Send(ofNora(1))
+			} else {
+				r.server.Send(start(1))
+			}
+			a := r.runner.Agent(t, 1)
+			lend := func(exact string) func() (agents.Answer, error) {
+				return func() (agents.Answer, error) { return a.Host.AskLogins(t.Context(), aws, exact, r.folder) }
+			}
+			if !c.by && c.chat == protocol.Never {
+				if _, err := lend("one")(); !errors.Is(err, agents.ErrLoginsClosed) {
+					t.Error(err)
+				}
+				return
+			}
+			q, got := r.asked("one", lend("one"))
+			to, named := protocol.ToPerson, c.chat == protocol.Ask
+			if c.by { // never the person of the chat: it is a login of who runs the computer
+				to = protocol.ToRunner
+			}
+			if q.To != to || q.Permission != protocol.AskedDeploy || (strings.Join(q.Logins, " ") == "AWS") != named {
+				t.Errorf("%+v", q)
+			}
+			r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
+			if one := <-got; !one.Allow || one.Logins != named {
+				t.Errorf("%+v", one)
+			}
+			if c.by {
+				_, got = r.asked("two", lend("two"))
+				r.person.Answers <- ask.Yes
+				if one := <-got; !one.Allow || !one.Logins {
+					t.Errorf("on this computer: %+v", one)
+				}
+				all := r.person.Asked()
+				if text := all[len(all)-1].Text; !strings.Contains(text, "all code of the project that it runs, can read your logins: AWS.") {
+					t.Error(text)
+				}
+			}
+			// Without an answer it is taken back
+			ctx, stop := context.WithCancel(t.Context())
+			q, got = r.asked("three", func() (agents.Answer, error) { return a.Host.AskLogins(ctx, aws, "three", r.folder) })
+			stop()
+			if one := <-got; one.Allow || one.Logins || one.err == nil {
+				t.Errorf("%+v", one)
+			}
+			fake.Eventually(t, "withdrawn", func() bool { return count(r, protocol.Withdraw{Request: q.Request}) == 1 })
+			// It is closed meanwhile, for agents that run already too
+			if c.chat == protocol.Ask {
+				q, got = r.asked("four", lend("four"))
+				if _, err := r.store.Change(func(s *settings.Settings) error { s.ChatLogins = protocol.Never; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				r.Reload()
+				r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
+				if one := <-got; !one.Allow || one.Logins {
+					t.Errorf("closed meanwhile: %+v", one)
+				}
+				if !c.by {
+					if _, err := lend("five")(); !errors.Is(err, agents.ErrLoginsClosed) {
+						t.Error(err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// An older CloudReady can't show which login it is about, so nobody would know what they allow.
+func TestLoginsWithAnOlderCloudReady(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Speaks(protocol.Sharing - 1)
+	r.server.Drop()
+	r.server.Connected(2)
+	r.server.Send(start(1))
+	a := r.runner.Agent(t, 1)
+	fake.Eventually(t, "nobody is asked", func() bool {
+		_, err := a.Host.AskLogins(t.Context(), []string{"AWS"}, "one", r.folder)
+		return errors.Is(err, agents.ErrCantAsk)
+	})
 }
