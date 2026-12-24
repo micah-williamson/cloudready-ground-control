@@ -16,6 +16,8 @@ type Settings struct {
 	MostAgents int
 	// Permissions, Sandbox and Others are what agents may do. Others is only there while agents of others can start here.
 	Permissions, Sandbox, Others Group
+	// Restart is there while agents have earlier settings than these.
+	Restart *Restart
 	// Folders are where agents work, one for each product.
 	Folders []Folder
 	// Keep says that the person wants to leave them as they are for now.
@@ -27,6 +29,12 @@ type Settings struct {
 	Account string
 	// Locked says that nothing here can be changed now, such as while the settings file is broken.
 	Locked bool
+}
+
+// Restart offers to start those agents again, which is the Action RestartAgents. Label is for its button.
+type Restart struct {
+	Agents             int
+	Title, Text, Label string
 }
 
 // Group is some settings that belong together.
@@ -117,23 +125,34 @@ func settingsOf(s control.State) Settings {
 	if s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() && len(s.Settings.Logins) == 0 {
 		v.Permissions.Notes = append(v.Permissions.Notes, "To open a login for deploying, run: outpost logins")
 	}
-	v.Permissions.Notes = append(v.Permissions.Notes, "Changes count for agents that start from now on")
 	earlier := 0
 	for _, a := range s.Agents {
 		if a.Earlier {
 			earlier++
 		}
 	}
-	switch {
-	case earlier == 1:
-		v.Permissions.Notes = append(v.Permissions.Notes, "1 agent that runs keeps its earlier ones")
-	case earlier > 1:
-		v.Permissions.Notes = append(v.Permissions.Notes, Number(earlier, "agent")+" that run keep their earlier ones")
+	if v.Restart = restart(earlier); v.Restart == nil {
+		v.Permissions.Notes = append(v.Permissions.Notes, "Agents that run get a change when you restart them")
 	}
 	if v.Others.Settings != nil {
 		v.Others.Notes = []string{"They never get more than your own agents"}
 	}
 	return v
+}
+
+func restart(earlier int) *Restart {
+	r := &Restart{Agents: earlier, Label: "Restart " + Number(earlier, "agent")}
+	switch earlier {
+	case 0:
+		return nil
+	case 1:
+		r.Title = "1 agent still has the earlier permissions"
+		r.Text = "Restart it to use the new ones. It picks up where it left off. A command that runs right now is stopped."
+	default:
+		r.Title = Number(earlier, "agent") + " still have the earlier permissions"
+		r.Text = "Restart them to use the new ones. They pick up where they left off. A command that runs right now is stopped."
+	}
+	return r
 }
 
 func sandbox(s control.State) Setting {

@@ -151,12 +151,12 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// Another folder.
 	os.Mkdir(filepath.Join(filepath.Dir(r.Folder), "blog"), 0o700)
 	r.person.Answers <- ask.Yes
-	has(t, r.must("folder", "~/blog"), "Agents of Shop work in "+filepath.Join("~", "blog"), "from now on")
+	has(t, r.must("folder", "~/blog"), "Agents of Shop work in "+filepath.Join("~", "blog"), "Agents of others", "This counts for all agents")
 	if r.works() != filepath.Join("~", "blog") {
 		t.Error(r.works())
 	}
 
-	has(t, r.must("permissions", "--deploy", "never"), "from now on")
+	has(t, r.must("permissions", "--deploy", "never"), "This counts for all agents")
 	has(t, r.must("websites", "--add", "https://docs.example.com/x", "--remove", "gitlab.com"), "Added docs.example.com", "Removed gitlab.com")
 	if got := r.must("websites"); !strings.Contains(got, "docs.example.com\n") || strings.Contains(got, "gitlab.com") {
 		t.Error(got)

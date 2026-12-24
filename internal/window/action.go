@@ -17,6 +17,8 @@ const (
 	OpenPage     Do = "open-page"     // ID is the agent
 	Stop         Do = "stop"          // ID is the agent
 	StopAll      Do = "stop-all"      //
+	Restarts     Do = "restart"       // the agents of Settings.Restart
+	Seen         Do = "seen"          // ID is an agent that is Lost
 	Migrate      Do = "migrate"       // ID is the terminal
 	TryAgain     Do = "try-again"     // connect now
 	LogIn        Do = "log-in"        //
@@ -43,7 +45,7 @@ type Action struct {
 
 // has says which fields an action has, as "id", "value" and "items". Only Items can be left out.
 var has = map[Do]string{
-	OpenSite: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
+	OpenSite: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Restarts: "", Seen: "id", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
 	Answer: "id value items", ChooseFolder: "id", UndoMove: "id", FinishMove: "", Set: "id value", Limit: "value", Rename: "", AskProducts: "", AddSite: "id",
 }
 
@@ -83,7 +85,12 @@ func (s State) Allows(a Action) error {
 		ok = true
 	case OpenChat, OpenPage, Stop:
 		one := s.agent(a.ID)
-		ok = one != nil && (a.Do != OpenChat || one.Chat) && (a.Do != OpenPage || one.Page)
+		ok = one != nil && (a.Do != OpenChat || one.Chat) && (a.Do != OpenPage || one.Page) && (a.Do != Stop || !one.Lost)
+	case Seen:
+		one := s.agent(a.ID)
+		ok = one != nil && one.Lost
+	case Restarts:
+		ok = s.Settings.Restart != nil && !s.Settings.Locked
 	case AskProducts:
 		ok = len(s.Joining) > 0
 	case StopAll, LogOut, Rename:

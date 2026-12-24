@@ -21,6 +21,8 @@ import (
 const (
 	Look   = "look"
 	Reload = "reload"
+	// Restart starts the agents again that have earlier settings.
+	Restart = "restart"
 	Decide = "decide"
 	Answer = "answer"
 	// Connect and Leave are the answers to one of State.Open.
@@ -50,7 +52,7 @@ type Said struct {
 	State control.State `json:"state"`
 	// Done says that it still waited for the decision.
 	Done bool `json:"done"`
-	// Failed is why it didn't work, for Connect, Leave and all that moves projects.
+	// Failed is why it didn't work, for Restart, Connect, Leave and all that moves projects.
 	Failed string `json:"failed"`
 	// Reasons are what was in the way, when nothing was moved because of something that the person can change.
 	Reasons []string `json:"reasons"`
@@ -110,6 +112,9 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 	case Look:
 	case Reload:
 		c.Reload()
+	case Restart:
+		_, err := c.Restart("in a terminal")
+		said.Failed = failed(err)
 	case Decide:
 		said.Done = c.Decide(asked.About, asked.Yes)
 	case Answer:
