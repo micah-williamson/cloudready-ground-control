@@ -98,7 +98,7 @@ func TestTheRunnerAnswersOnTheDesktop(t *testing.T) {
 	a := r.runner.Agent(t, 1)
 	q, got := r.wants(a, t.Context(), protocol.AskedPushMain, "git push origin main \u202e#")
 	fake.Eventually(t, "the question", func() bool { return r.person.Open() == 1 })
-	want := ask.Question{Listed: true, Title: "Allow Nora Lindqvist’s agent to push to main, or merge?", Yes: "Allow", No: "Don’t allow",
+	want := ask.Question{Listed: true, ID: q.Request, Title: "Allow Nora Lindqvist’s agent to push to main, or merge?", Yes: "Allow", No: "Don’t allow",
 		Text: "Shop, in " + filepath.Join("~", "shop") + ". It uses your login for Git.\n> git push origin main [U+202E]#"}
 	if shown := r.person.Asked()[0]; shown != want {
 		t.Errorf("%+v", shown)

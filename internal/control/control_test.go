@@ -315,7 +315,7 @@ func TestANewChatWaitsForThePerson(t *testing.T) {
 	r.server.Send(start(1))
 	r.states("start_1", "waiting")
 	fake.Eventually(t, "a question", func() bool { return r.person.Open() == 1 })
-	want := ask.Question{Listed: true, Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
+	want := ask.Question{Listed: true, ID: "start_1", Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
 	if got := r.person.Asked()[0]; got != want {
 		t.Errorf("%+v", got)
 	}

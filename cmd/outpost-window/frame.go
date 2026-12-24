@@ -179,7 +179,12 @@ func (f *frame) place() {
 		}
 	}
 	where := f.where()
-	fix(f.window, int32(where.W), int32(where.H))
+	if w, h := int32(where.W), int32(where.H); f.x11 {
+		fix(f.window, w, h)
+	} else { // GTK draws the frame itself there, with a shadow
+		frameW, frameH := around(f.window, f.view, w, h)
+		fixWith(f.window, w, h, frameW, frameH)
+	}
 	if f.x11 && (at != nil || !widgetVisible(f.window)) { // one that isn't at the icon can have been moved by the person since
 		windowMove(f.window, int32(where.X), int32(where.Y))
 	}

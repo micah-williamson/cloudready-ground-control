@@ -55,6 +55,9 @@ var (
 	widgetVisible           func(widget uintptr) bool
 	widgetRealize           func(widget uintptr)
 	widgetFocus             func(widget uintptr)
+	widgetAsk               func(widget uintptr, w, h int32)
+	widgetWidth             func(widget uintptr, least, best unsafe.Pointer)
+	widgetHeight            func(widget uintptr, least, best unsafe.Pointer)
 	widgetWindow            func(widget uintptr) uintptr
 	displayDefault          func() uintptr
 	displayMonitorAt        func(display uintptr, x, y int32) uintptr
@@ -103,6 +106,7 @@ var functions = []struct {
 	{gtk, "gtk_window_set_startup_id", &windowToken},
 	{gtk, "gtk_container_add", &containerAdd}, {gtk, "gtk_widget_show", &widgetShow}, {gtk, "gtk_widget_hide", &widgetHide},
 	{gtk, "gtk_widget_get_visible", &widgetVisible}, {gtk, "gtk_widget_realize", &widgetRealize},
+	{gtk, "gtk_widget_set_size_request", &widgetAsk}, {gtk, "gtk_widget_get_preferred_width", &widgetWidth}, {gtk, "gtk_widget_get_preferred_height", &widgetHeight},
 	{gtk, "gtk_widget_grab_focus", &widgetFocus}, {gtk, "gtk_widget_get_window", &widgetWindow},
 	{gtk, "gdk_display_get_default", &displayDefault}, {gtk, "gdk_display_get_monitor_at_point", &displayMonitorAt},
 	{gtk, "gdk_display_get_primary_monitor", &displayPrimary}, {gtk, "gdk_display_get_monitor", &displayMonitor},
@@ -203,8 +207,24 @@ type geometry struct {
 }
 
 // fix gives a window exactly this size. One that can't be resized would keep the largest that it had, because the web view asks for that.
-func fix(window uintptr, w, h int32) {
+func fix(window uintptr, w, h int32) { fixWith(window, w, h, 0, 0) }
+
+// fixWith is for a window whose frame is a part of it, which counts for its limits and not for its size.
+func fixWith(window uintptr, w, h, frameW, frameH int32) {
 	const minimum, maximum = 1 << 1, 1 << 2
-	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: w, minH: h, maxW: w, maxH: h}), minimum|maximum)
+	allW, allH := w+frameW, h+frameH
+	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: allW, minH: allH, maxW: allW, maxH: allH}), minimum|maximum)
 	windowResize(window, w, h)
+}
+
+// around gives how much larger a window is than the only thing in it, when that has this size.
+func around(window, inside uintptr, w, h int32) (int32, int32) {
+	least := func(ask func(uintptr, unsafe.Pointer, unsafe.Pointer), widget uintptr) int32 {
+		var least, best int32
+		ask(widget, unsafe.Pointer(&least), unsafe.Pointer(&best))
+		return least
+	}
+	widgetAsk(inside, w, h)
+	defer widgetAsk(inside, -1, -1)
+	return least(widgetWidth, window) - least(widgetWidth, inside), least(widgetHeight, window) - least(widgetHeight, inside)
 }
