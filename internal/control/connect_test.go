@@ -257,6 +257,13 @@ func TestCloudReadyDisconnectsAProduct(t *testing.T) {
 	}
 	r.server.Has(shop, blog)
 	r.asks(1) // what was agreed to is forgotten
+	if r.product(blog.ID).ID != "" {
+		t.Error("it is back without a yes")
+	}
+	r.person.Answers <- ask.Yes
+	if q := r.asks(2); !strings.HasSuffix(q.Text, "\n"+filepath.Join("~", "blog")) { // where it was before is suggested
+		t.Errorf("%+v", q)
+	}
 }
 
 func TestWithoutASandboxNobodyElseCanUseIt(t *testing.T) {

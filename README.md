@@ -173,7 +173,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost websites` | Show or change the list of allowed websites |
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |
-| `outpost login`, `logout` | Log in or out of CloudReady. The folder and permissions are kept |
+| `outpost login`, `logout` | Log in or out of CloudReady. The permissions are kept, and the folders are suggested again |
 | `outpost uninstall` | Disconnect, and remove settings and autostart |
 
 Run `outpost help` for all commands and options.

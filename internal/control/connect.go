@@ -204,7 +204,9 @@ func (c *Control) forget(products ...string) error {
 		return nil
 	}
 	now, err := c.config.Store.Change(func(s *settings.Settings) error {
-		s.Products = slices.DeleteFunc(s.Products, func(p settings.Product) bool { return slices.Contains(products, p.ID) })
+		for _, id := range products {
+			s.Forget(id)
+		}
 		return nil
 	})
 	if err != nil {

@@ -36,6 +36,8 @@ type Settings struct {
 	Products []Product `json:"products"`
 	// CommonFolder has all products in it that have no folder of their own. It is from before there was a folder for each: nothing new comes into it.
 	CommonFolder string `json:"commonFolder"`
+	// Earlier are the folders of products that were here before. They open nothing.
+	Earlier []Earlier `json:"earlier"`
 	// What the agents of everyone who uses this computer may do.
 	Permissions protocol.Permissions `json:"permissions"`
 	// What the window reaches that an agent can open to show its page. CloudReady isn't told.
@@ -168,7 +170,7 @@ func (s *Settings) SetSandbox(value string) error {
 // Defaults are the settings when nobody chose anything.
 func Defaults() Settings {
 	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, AgentLimit: usualAgents, Logins: []string{}, Products: []Product{},
-		Websites: slices.Clone(filter.Start)}
+		Earlier: []Earlier{}, Websites: slices.Clone(filter.Start)}
 	for _, c := range Choices {
 		*c.of(&s) = c.Default
 	}

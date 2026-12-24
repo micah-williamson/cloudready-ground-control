@@ -76,3 +76,28 @@ func TestGive(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+func TestForget(t *testing.T) {
+	const dev = "/home/sam/dev"
+	s := Settings{CommonFolder: dev, Products: []Product{{ID: "shop", Name: "Shop"}, {ID: "notes", Name: "Notes"},
+		{ID: "blog", Name: "Blog", Folder: "/home/sam/blog", Others: protocol.Yes}}}
+	s.Forget("blog")
+	s.Forget("shop")
+	if folder, _ := s.FolderOf("blog"); s.Product("blog") != nil || folder != "" || s.Before("blog") != "/home/sam/blog" {
+		t.Errorf("%+v", s)
+	}
+	s.Forget("notes")
+	if s.Before("shop") != "" || s.Before("notes") != "" || s.CommonFolder != dev {
+		t.Errorf("the folder of all is given to one of them: %+v", s)
+	}
+	s.Give("notes", "Notes", "/home/sam/notes")
+	if s.Before("shop") != dev || s.Before("notes") != "" {
+		t.Errorf("%+v", s)
+	}
+	if p := s.Give("blog", "Blog", "/home/sam/blog"); p.Others != protocol.No {
+		t.Error("the yes for others is still there")
+	}
+	if s.Give("shop", "Shop", "/home/sam/shop"); s.CommonFolder != "" || len(s.Earlier) != 0 {
+		t.Errorf("%+v", s)
+	}
+}

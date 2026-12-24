@@ -21,6 +21,13 @@ type Product struct {
 	Refused bool `json:"refused"`
 }
 
+// Earlier is the folder of a product that was here before. It opens nothing: it is only suggested when that product comes back, such as after a new login,
+// which connects this computer to none at first.
+type Earlier struct {
+	Product string `json:"product"`
+	Folder  string `json:"folder"`
+}
+
 // Product gives the one with this id, or nil.
 func (s Settings) Product(id string) *Product {
 	if i := slices.IndexFunc(s.Products, func(p Product) bool { return p.ID == id }); i >= 0 {
@@ -91,7 +98,8 @@ func (s *Settings) Give(id, name, folder string) *Product {
 		p = &s.Products[len(s.Products)-1]
 	}
 	p.Name, p.Folder = name, folder
-	if len(s.Common()) == 0 {
+	s.Earlier = slices.DeleteFunc(s.Earlier, func(e Earlier) bool { return e.Product == id })
+	if len(s.Common()) == 0 && !slices.ContainsFunc(s.Earlier, func(e Earlier) bool { return e.Folder == s.CommonFolder }) {
 		s.CommonFolder = ""
 	}
 	return p
@@ -133,6 +141,37 @@ func (s Settings) InTheWay(id, name, folder string, alone bool, worked func(prod
 	return nil
 }
 
+// Forget takes a product out. Only its folder is remembered.
+func (s *Settings) Forget(id string) {
+	folder, _ := s.FolderOf(id)
+	s.Products = slices.DeleteFunc(s.Products, func(p Product) bool { return p.ID == id })
+	s.Earlier = slices.DeleteFunc(s.Earlier, func(e Earlier) bool { return e.Product == id })
+	if folder != "" {
+		s.Earlier = append(s.Earlier, Earlier{id, folder})
+		s.Earlier = s.Earlier[max(0, len(s.Earlier)-protocol.MaxProducts):]
+	}
+}
+
+// Before gives the folder that a product had here before, or nothing. One that it shared with others isn't given.
+func (s Settings) Before(id string) string {
+	folder := ""
+	for _, e := range s.Earlier {
+		if e.Product == id {
+			folder = e.Folder
+		}
+	}
+	if folder == s.CommonFolder && !s.Unused(id) {
+		return ""
+	}
+	return folder
+}
+
+// Unused says that nobody but this product is in the folder of all, or was there before.
+func (s Settings) Unused(id string) bool {
+	return s.CommonFolder != "" && !slices.ContainsFunc(s.Common(), func(p Product) bool { return p.ID != id }) &&
+		!slices.ContainsFunc(s.Earlier, func(e Earlier) bool { return e.Product != id && e.Folder == s.CommonFolder })
+}
+
 // Alone says that a product has a folder of its own, with no other product in it, in a folder in it, or in one around it.
 func (s Settings) Alone(id string) bool {
 	_, own := s.FolderOf(id)
@@ -161,6 +200,11 @@ func (s Settings) checkProducts() error {
 	}
 	if len(s.Products) > protocol.MaxProducts {
 		return errors.New("there are too many products")
+	}
+	for _, e := range s.Earlier {
+		if !filepath.IsAbs(e.Folder) {
+			return fmt.Errorf("the folder %q has to be a full path", e.Folder)
+		}
 	}
 	for i, p := range s.Products {
 		switch {

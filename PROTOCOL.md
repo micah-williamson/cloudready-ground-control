@@ -773,7 +773,7 @@ With the credential. Logs this computer out: the credential ends. 204, and 401 w
 
 ## Logging in again
 
-A computer that was logged out keeps its folders and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Outpost never asks for a password or a code from an email.
+A computer that was logged out keeps its permissions, and remembers which product was in which folder. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. To CloudReady it is a new computer then, connected to no product. Each one that is connected again is asked about at the computer again, with the folder that it had before as the suggestion. Outpost never asks for a password or a code from an email.
 
 ### `POST /api/outpost/login`
 

@@ -90,9 +90,12 @@ func (f Folders) Suggest(ctx context.Context, s settings.Settings, id, name stri
 	if p := s.Product(id); p != nil && p.Folder != "" {
 		add(p.Folder)
 	}
+	if before := s.Before(id); before != "" {
+		add(before)
+	}
 	if s.CommonFolder != "" {
-		if !slices.ContainsFunc(s.Common(), func(p settings.Product) bool { return p.ID != id }) {
-			add(s.CommonFolder) // nobody else is in it
+		if s.Unused(id) {
+			add(s.CommonFolder)
 		} else if own := f.own(ctx, s, id); own != "" {
 			add(own)
 		}
