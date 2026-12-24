@@ -330,6 +330,7 @@ func TestLoginsForOneCommand(t *testing.T) {
 					t.Fatal(err)
 				}
 				r.Reload()
+				r.server.Connected(2) // what is sent on the connection of before gets lost
 				r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
 				if one := <-got; !one.Allow || one.Logins {
 					t.Errorf("closed meanwhile: %+v", one)
