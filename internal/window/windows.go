@@ -314,7 +314,12 @@ func (s *shell) fit(controller *object, html string) (err error) {
 	})
 	hear(s.page, webViewFrameNavigation, onNavigation, func(_ uintptr, navigation *object) { navigation.call(navigationPutCancel, 1) })
 	hear(s.page, webViewNewWindow, onNewWindow, func(_ uintptr, asked *object) { asked.call(newWindowPutHandled, 1) })
-	hear(s.page, webViewFailed, onFailed, func(uintptr, *object) { s.h.failed(errors.New("the web view ended")) })
+	hear(s.page, webViewFailed, onFailed, func(_ uintptr, what *object) {
+		var kind int32
+		if err := what.call(failedKind, uintptr(unsafe.Pointer(&kind))); err != nil || kind == browserEnded || kind == pageEnded {
+			s.h.failed(errors.New("the web view ended"))
+		}
+	})
 	hear(s.controller, controllerScaleChanged, onScaleChanged, func(uintptr, *object) { s.h.moved() })
 	if err != nil {
 		return err

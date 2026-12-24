@@ -58,6 +58,11 @@ const (
 	navigationPutCancel = 8 // ICoreWebView2NavigationStartingEventArgs
 	newWindowPutHandled = 6 // ICoreWebView2NewWindowRequestedEventArgs
 	messageText         = 5 // ICoreWebView2WebMessageReceivedEventArgs
+	failedKind          = 3 // ICoreWebView2ProcessFailedEventArgs
+
+	// Its kinds: the browser itself, and what shows the page. WebView2 starts all others again by itself, such as the one for the graphics card
+	browserEnded = 0
+	pageEnded    = 1
 )
 
 // switches are those of ICoreWebView2Settings8, with what they are set to. All that the page doesn't need is off.
@@ -165,12 +170,13 @@ var (
 	comStays = windows.NewCallback(func(*object) uintptr { return 1 }) // nobody counts who has one of ours
 
 	handlerFunctions = [4]uintptr{
-		windows.NewCallback(func(h *handler, id *windows.GUID, is **handler) uintptr {
+		// What is in the memory of others stays a number for Go: before it writes a pointer, its garbage collector can look at what was there before
+		windows.NewCallback(func(h *handler, id *windows.GUID, is *uintptr) uintptr {
 			if *id != isUnknown && *id != h.id {
-				*is = nil
+				*is = 0
 				return comNoInterface
 			}
-			*is = h
+			*is = uintptr(unsafe.Pointer(h))
 			return comFine
 		}), comStays, comStays,
 		windows.NewCallback(func(h *handler, first uintptr, second *object) uintptr { h.do(first, second); return comFine }),

@@ -376,7 +376,7 @@ func (p *held) show() {
 	first := !p.shown
 	p.shown = true
 	p.view.place(*p.open, p.size, first)
-	if first {
+	if first && p.shown { // something else can have taken the keyboard while it came up, and then it is closed again
 		p.tell(true)
 		p.answered()
 	}
