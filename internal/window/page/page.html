@@ -94,9 +94,11 @@ output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-al
 .wrong { display: flex; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--ground); font-size: 14px; }
 .wrong i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 2px; background: var(--bad); }
 label.in { cursor: pointer; }
-input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--blue); }
+input[type='checkbox'] { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--mute); border-radius: 4px; }
+input[type='checkbox']:checked { border-color: var(--blue); background: var(--blue); }
+input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; margin-top: -4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (forced-colors: active) { header .status i, .wrong i { forced-color-adjust: none; } }
+@media (forced-colors: active) { header .status i, .wrong i { forced-color-adjust: none; } input[type='checkbox'] { appearance: auto; } }
 </style>
 </head>
 <body>
