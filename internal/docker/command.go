@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -104,6 +106,13 @@ func command(args []string) (code int, err error) {
 			return 0, err
 		}
 	}
+	if p.push && p.program != "docker" && !p.words {
+		c, err := pushingBuild()
+		if err != nil {
+			return 0, err
+		}
+		defer c.Close()
+	}
 	cmd := exec.Command(filepath.Join(Programs, usual().name(), p.program), p.args...)
 	cmd.Args[0], cmd.Env = strings.TrimSuffix(p.program, "-buildx"), env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -139,6 +148,25 @@ func (in Inside) pushes(asked string) error {
 		return refuse("nobody was asked about this push, because it wasn't written in the command itself. Run it as a command such as `docker push registry/name:tag`, with that name and not from a script. The question comes before it starts then.")
 	}
 	return refuse("deploying and publishing isn't allowed on this computer, so nothing can be pushed. Don't look for another way. Say in the chat what you couldn't do.")
+}
+
+// pushingBuild lets a build push until that is closed.
+func pushingBuild() (io.Closer, error) {
+	c, err := net.Dial("unix", socket())
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\n%s: %s\r\n\r\n", mayPush, header, os.Getenv(Asked))
+	c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	answer, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err == nil && answer.StatusCode != http.StatusOK {
+		err = errors.New(answer.Status)
+	}
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
 }
 
 // ready has Outpost fetch programs when they aren't there.
@@ -186,9 +214,12 @@ func environment(p plan) (env []string, err error) {
 	}
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
-		if !slices.Contains([]string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "BUILDX_BUILDER", "BUILDX_CONFIG"}, name) {
+		if !slices.Contains([]string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CUSTOM_HEADERS", "BUILDX_BUILDER", "BUILDX_CONFIG"}, name) {
 			env = append(env, e)
 		}
+	}
+	if asked := os.Getenv(Asked); asked != "" {
+		env = append(env, "DOCKER_CUSTOM_HEADERS="+header+"="+asked)
 	}
 	return append(env, "DOCKER_HOST="+address(), "DOCKER_CONFIG="+config, "BUILDX_CONFIG="+filepath.Join(state(), "buildx"), "DOCKER_CLI_HINTS=false"), nil
 }

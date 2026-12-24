@@ -13,13 +13,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"os"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // gate passes on what clients want from the daemon. The daemon itself can't be reached by commands, so also a client under another name has to have been
@@ -31,11 +27,17 @@ type gate struct {
 
 	mu      sync.RWMutex // held for reading while something is asked, and for writing while the images are saved
 	state   sync.Mutex
+	builds  int       // that may push, and run now
 	changed time.Time // when something about the images last did
 	used    time.Time
 }
 
-type peer struct{}
+const (
+	// header has what is in Asked. The command `docker` adds it.
+	header = "Outpost-Asked"
+	// mayPush is asked for, with the header, for as long as a build runs that pushes: the program for builds adds no header by itself.
+	mayPush = "/outpost/may-push"
+)
 
 func newGate(in Inside, dial func(context.Context) (net.Conn, error)) *gate {
 	g := &gate{in: in, used: time.Now()}
@@ -54,9 +56,7 @@ func newGate(in Inside, dial func(context.Context) (net.Conn, error)) *gate {
 }
 
 func (g *gate) serve(l net.Listener) error {
-	s := http.Server{Handler: g, ErrorLog: log.New(io.Discard, "", 0), ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-		return context.WithValue(ctx, peer{}, asked(c))
-	}}
+	s := http.Server{Handler: g, ErrorLog: log.New(io.Discard, "", 0)}
 	return s.Serve(l)
 }
 
@@ -68,12 +68,25 @@ var (
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	if pushing.MatchString(r.URL.Path) {
-		if value, _ := r.Context().Value(peer{}).(string); !g.in.may(value) {
-			say(w, http.StatusForbidden, g.in.pushes(value).Error())
+	if r.URL.Path == mayPush {
+		if !g.in.may(r.Header.Get(header)) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		g.count(1)
+		defer g.count(-1)
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		return
+	}
+	if pushing.MatchString(r.URL.Path) && g.count(0) == 0 {
+		if err := g.in.pushes(r.Header.Get(header)); err != nil {
+			say(w, http.StatusForbidden, err.Error())
 			return
 		}
 	}
+	r.Header.Del(header)
 	g.next.ServeHTTP(w, r)
 	g.state.Lock()
 	defer g.state.Unlock()
@@ -81,6 +94,13 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && building.MatchString(r.URL.Path) {
 		g.changed = g.used
 	}
+}
+
+func (g *gate) count(more int) int {
+	g.state.Lock()
+	defer g.state.Unlock()
+	g.builds += more
+	return g.builds
 }
 
 func say(w http.ResponseWriter, code int, text string) {
@@ -97,27 +117,4 @@ func (in Inside) may(asked string) bool {
 func Sum(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])
-}
-
-// asked is that variable of the process at the other end.
-func asked(c net.Conn) (value string) {
-	u, ok := c.(*net.UnixConn)
-	if !ok {
-		return ""
-	}
-	raw, err := u.SyscallConn()
-	if err != nil {
-		return ""
-	}
-	raw.Control(func(fd uintptr) {
-		if who, err := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED); err == nil {
-			data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", who.Pid))
-			for e := range strings.SplitSeq(string(data), "\x00") {
-				if v, ok := strings.CutPrefix(e, Asked+"="); ok {
-					value = v
-				}
-			}
-		}
-	})
-	return value
 }
