@@ -130,7 +130,10 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 - **Agents of others**, when you let others in a product use your computer, never get more than your own. What they push to main, merge or deploy has its own setting: **You are asked** (default), **They are asked** in their chat, or **Never**. If yours is Allow, theirs still ask. If yours is Never, so is theirs.
 - **When you are asked** for such an agent, the question on your computer and in CloudReady shows whose agent it is, the product, the folder and the exact command, but nothing of its chat. The first answer counts. `outpost approve` asks the same in a terminal.
 - **Pushes** are made by Outpost, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Outpost pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
-- **Deploying** requires a login that you open with `outpost logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can. An answer in a chat, yours or that of someone else, opens it as well. To allow that only on your computer, run `outpost permissions --chat-logins never`.
+- **Deploying** works best with a push that GitHub deploys. That needs no login on your computer, and agents can set it up.
+- **A login of your computer**, such as the one for AWS, can be used by one command that you allow in the chat. The question shows the exact command and which login it is about. "Allow once" is for that one run: the command gets the login for reading, in a sandbox of its own, and the login is closed again when the command ends. The agent itself and its other commands never get it. There is no "Always allow" for this. For agents of others, you are asked, and never the person of their chat.
+- `outpost logins --add <path>` opens a login for deploys in all projects instead. With Ask, only the approved command can read it. With Allow, every command of an agent can.
+- To open logins only with an answer on your computer, run `outpost permissions --chat-logins never`. An agent of yours then hears that it can't get one.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` of the project are.
 
 ## Sandbox
@@ -170,6 +173,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
 - On macOS, devices in your local network can reach a server of an agent that listens on all addresses (`0.0.0.0`), whatever the internet is set to.
 - Use a login for deploying that has no other rights.
+- A command that you allow to read a login runs code of the project, such as its scripts and packages. All of that can read the login while the command runs, and could send it away.
 - Protect your main branch in your Git host, in addition to the permission here.
 
 ## Commands

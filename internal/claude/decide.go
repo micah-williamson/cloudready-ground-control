@@ -81,20 +81,27 @@ func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folde
 	case protocol.Ask:
 		who := "The person"
 		if s.job.AsksRunner(of) {
-			who = "Who runs this computer"
+			who = runs
 		}
 		said, err := s.host.Ask(ctx, of, exact, folder)
-		switch {
-		case errors.Is(err, agents.ErrTooLong):
-			return no("%s has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.", who)
-		case err != nil:
-			return no("%s couldn't be asked.", who)
-		case !said.Allow:
-			return no("%s said no. Don't look for another way.", who)
-		}
-		return verdict{allow: true, logins: said.Logins}
+		return heard(who, said, err)
 	}
 	return s.notAllowed(name)
+}
+
+const runs = "Who runs this computer"
+
+// heard is what the agent gets to hear after a question.
+func heard(who string, said agents.Answer, err error) verdict {
+	switch {
+	case errors.Is(err, agents.ErrTooLong):
+		return no("%s has to allow this, and it is too long to show them. Put it in a file in your folder, and run that.", who)
+	case err != nil:
+		return no("%s couldn't be asked.", who)
+	case !said.Allow:
+		return no("%s said no. Don't look for another way.", who)
+	}
+	return verdict{allow: true, logins: said.Logins}
 }
 
 func label(of protocol.Asked) string {
@@ -124,6 +131,10 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	if s.wasHanded(command) {
 		return verdict{allow: true}
 	}
+	names, command, why := loginsFor(command)
+	if why != "" {
+		return no("%s", why)
+	}
 	f := look(tool, command)
 	use := "Use the tool %s of " + own + " for this. In a command it has no login."
 	switch {
@@ -137,7 +148,7 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	p := s.job.Settings.Permissions
 	is := map[protocol.Asked]protocol.Permission{}
 	need := func(of protocol.Asked, now protocol.Permission) { is[of] = now }
-	if f.Other {
+	if f.Other || names != nil {
 		need(protocol.AskedCommands, p.Commands)
 	}
 	if f.Commit {
@@ -149,7 +160,7 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	if f.Read && (s.box == nil || p.Edit != protocol.Allow) { // without the sandbox, it could read everything
 		need(protocol.AskedCommands, p.Commands)
 	}
-	if f.Deploy {
+	if f.Deploy || names != nil {
 		need(protocol.AskedDeploy, p.Deploy)
 	}
 	order := []protocol.Asked{protocol.AskedDeploy, protocol.AskedCommands, protocol.AskedCommit}
@@ -157,6 +168,9 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 		if now, needed := is[of]; needed && now != protocol.Allow && now != protocol.Ask {
 			return s.notAllowed(label(of))
 		}
+	}
+	if names != nil {
+		return s.withLogins(ctx, tool, fields, names, command)
 	}
 	// One question for all of it, about what matters most: the person sees the whole command
 	logins := false
@@ -173,17 +187,23 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 			s.host.Log("The login couldn't be opened for a command: %v", err)
 			return no("The login for this couldn't be opened.")
 		}
-		text, err := json.Marshal(once)
-		if err != nil {
-			return no("This command can't be passed on.")
-		}
-		fields["command"] = text
-		if input, err = json.Marshal(fields); err != nil {
-			return no("This command can't be passed on.")
-		}
-		return verdict{allow: true, input: input}
+		return instead(fields, once)
 	}
 	return verdict{allow: true}
+}
+
+// instead has the agent run another text in place of its command.
+func instead(fields map[string]jsontext.Value, text string) verdict {
+	command, err := json.Marshal(text)
+	if err != nil {
+		return no("This command can't be passed on.")
+	}
+	fields["command"] = command
+	input, err := json.Marshal(fields)
+	if err != nil {
+		return no("This command can't be passed on.")
+	}
+	return verdict{allow: true, input: input}
 }
 
 // file is for the tools of the agent that open files. On Linux, those in the folder mostly don't come here: the settings allow them.

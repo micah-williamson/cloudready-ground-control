@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,6 +152,48 @@ func linked(open []string) (places []string) {
 		}
 	}
 	return places
+}
+
+// LoginNames are all that an agent can ask for by name, such as "AWS". None is for Git.
+func LoginNames() (names []string) {
+	for _, place := range loginPlaces {
+		if !slices.Contains(names, place.Of) {
+			names = append(names, place.Of)
+		}
+	}
+	return names
+}
+
+// ErrNoLogin says that there is no such login on this computer.
+var ErrNoLogin = errors.New("there is no such login on this computer")
+
+// LoginsOf gives the places of a login that an agent asked for by its name, one of LoginNames. The names and the places are only those from above: an
+// agent never says a path. When one of them can't be opened, none is. One that programs look for at a link is there twice, as with OpenLogins.
+func (s Store) LoginsOf(now Settings, name string) (open []string, err error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	for _, place := range loginPlaces {
+		if place.Of != name {
+			continue
+		}
+		full, err := s.login(filepath.Join(home, filepath.FromSlash(place.Path)), now.Folders())
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil && ForGit(full) {
+			err = fmt.Errorf("%s is also a login for Git", Show(full))
+		}
+		if err != nil {
+			return nil, err
+		}
+		open = append(open, full)
+	}
+	if len(open) == 0 {
+		return nil, ErrNoLogin
+	}
+	return append(open, linked(open)...), nil
 }
 
 // Found are the usual places of logins that are on this computer and that aren't open yet.

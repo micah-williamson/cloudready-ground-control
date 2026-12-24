@@ -130,7 +130,11 @@ func (a App) showLogins(s settings.Settings) {
 	}
 	fmt.Fprintf(a.Out, "\n%s\n", means(s))
 	if found := a.Store.Found(s); len(found) > 0 {
-		fmt.Fprintln(a.Out, "\nOther logins on this computer, which are closed:")
+		if s.ChatLogins == protocol.Never {
+			fmt.Fprintln(a.Out, "\nOther logins on this computer, which are closed:")
+		} else {
+			fmt.Fprintln(a.Out, "\nOther logins on this computer. An agent can ask for one of these in its chat, for one command each time:")
+		}
 		for _, one := range found {
 			fmt.Fprintf(a.Out, "  %-50s %s\n", settings.Show(one.Path), one.Of)
 		}
@@ -145,7 +149,11 @@ func (a App) offer(ctx context.Context, now settings.Settings) error {
 	}
 	ctx, done := context.WithTimeout(ctx, 10*time.Minute)
 	defer done()
-	fmt.Fprintln(a.Out, "\nLogins are closed for agents, so a deploy that needs one fails until you open it.")
+	if now.ChatLogins == protocol.Never {
+		fmt.Fprintln(a.Out, "\nLogins are closed for agents, so a deploy that needs one fails until you open it.")
+	} else {
+		fmt.Fprintln(a.Out, "\nLogins are closed for agents. When a command needs one, you are asked in its chat each time. You can also open one here, for all deploys.")
+	}
 	opened, err := a.pick(ctx, now)
 	if err != nil {
 		return err

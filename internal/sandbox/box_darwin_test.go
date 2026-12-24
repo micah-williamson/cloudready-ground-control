@@ -98,6 +98,38 @@ func TestCommandsOnAMac(t *testing.T) {
 		if out, ok := run(text); ok {
 			t.Error("it ran twice:", out)
 		}
+		// A command that got a login has a copy, which is gone after it
+		aws := home + "/.aws/credentials"
+		os.MkdirAll(filepath.Dir(aws), 0o755)
+		os.WriteFile(aws, []byte("SECRET"), 0o644)
+		closed := func(when string) {
+			t.Helper()
+			for _, c := range []string{"cat " + aws, "cat ~/.aws/credentials", "cat " + home + "/box-*/home/.aws/credentials"} {
+				if out, ok := run(c); ok {
+					t.Errorf("%s, %q worked: %s", when, c, out)
+				}
+			}
+		}
+		closed("before")
+		if text, err = box.Lend("cat ~/.aws/credentials; echo x > ~/.aws/new && echo changed; cat "+aws+" && echo open; (while cat ~/.aws/credentials; do date > left; sleep 0.1; done) >/dev/null 2>&1 & sleep 1; exit 7", shop, []string{home + "/.aws"}); err != nil {
+			t.Fatal(err)
+		}
+		closed("after it was allowed")
+		if out, ok := run(text); ok || !strings.Contains(out, "SECRET") || strings.Contains(out, "changed") || strings.Contains(out, "open") {
+			t.Error("the command with a login:", ok, out)
+		}
+		before, _ := os.ReadFile(shop + "/left")
+		time.Sleep(1200 * time.Millisecond)
+		if after, _ := os.ReadFile(shop + "/left"); len(before) == 0 || string(after) != string(before) {
+			t.Errorf("something that it started goes on: %q, %q", before, after)
+		}
+		closed("after it")
+		if out, ok := run(text); ok || !strings.Contains(out, "was allowed once") {
+			t.Error("it ran twice:", out)
+		}
+		if left, _ := filepath.Glob(home + "/box-*"); len(left) > 0 {
+			t.Error("left:", left)
+		}
 		if err := box.Close(); err != nil {
 			t.Error(err)
 		}

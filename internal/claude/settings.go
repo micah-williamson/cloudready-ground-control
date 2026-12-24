@@ -13,6 +13,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 const (
@@ -228,18 +229,6 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 		}
 		say("- %s: %s", one.what, word)
 	}
-	if box != nil && p.Deploy != protocol.Never {
-		switch {
-		case len(job.Logins) == 0 && job.By != "":
-			say("- There is no login for deploying here. If a deploy needs one, say so in the chat: only who runs this computer can open one, in Outpost.")
-		case len(job.Logins) == 0:
-			say("- There is no login for deploying here. If a deploy needs one, tell the person that they can open it with \"outpost logins\". It counts for agents that start afterwards.")
-		case p.Deploy == protocol.Ask:
-			say("- There is a login for deploying. It is only there while a deploy command runs that was allowed, and only for reading.")
-		default:
-			say("- The person opened a login for deploying, for reading. Only use it to deploy, and never show, copy or send what is in it.")
-		}
-	}
 	switch {
 	case !internet(job):
 		say("- Use the internet: no")
@@ -253,8 +242,40 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 		chose = "Who runs this computer"
 	}
 	say("\n" + chose + " chose this, and it can only be changed in Outpost on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
+	if box != nil && p.Deploy != protocol.Never {
+		deploying(say, job)
+	}
 	if text := ofProject(job.Folder, at); text != "" {
 		say("\n%s", text)
 	}
 	return b.String()
+}
+
+// deploying is how an agent deploys from its sandbox.
+func deploying(say func(string, ...any), job agents.Job) {
+	person := "The person"
+	if job.By != "" {
+		person = runs
+	}
+	say("\n# Deploying\n")
+	say("- The recommended way is a push that GitHub deploys. No login of a computer is needed for it. For AWS with CDK, connect_aws of cloudready sets it up.")
+	switch {
+	case !internet(job):
+		say("- From here nothing can be deployed, because commands have no internet.")
+	case job.By == "" && job.Settings.ChatLogins == protocol.Never:
+		say("- On this computer, answers in the chat open no logins.")
+	default:
+		say("- For one command that needs a login of this computer, such as `cdk bootstrap` or a deploy without GitHub, write a line \"%s AWS\", and the command below it, as one command of Bash. %s is asked each time, with the exact command, also when it is the same again. After a yes, it runs right away.", loginLine, person)
+		say("- Possible logins: %s. For several, put commas between them.", strings.Join(settings.LoginNames(), ", "))
+		say("- That command runs in the folder of your project, whatever folder your shell is in, and in a sandbox of its own. The home folder and /tmp are empty there, nobody can answer a question of a program, and what it leaves running ends with it. So write all that it needs in it, such as `cd infra && npx cdk deploy --require-approval never`, and install and build before, without the login.")
+		say("- The login is only for reading, and can't be renewed in there. `aws sso login`, `aws login` and `aws configure` don't work. The program `aws` also fails when it has to store something new, such as for a role or after a session of SSO is over. When a login is over, don't try again: say so in the chat, and offer that GitHub deploys instead.")
+	}
+	switch {
+	case len(job.Logins) > 0 && job.Settings.Permissions.Deploy == protocol.Ask:
+		say("- There is a login for deploying that any deploy command gets once it was allowed, without that line. It is only there while the command runs, and only for reading.")
+	case len(job.Logins) > 0:
+		say("- The person opened a login for deploying to all your commands, for reading. Only use it to deploy, and never show, copy or send what is in it.")
+	}
+	say("- Docker doesn't run in the sandbox. What needs it, such as building an image, goes through GitHub.")
+	say("- Never ask the person to run a command, open a terminal, copy a key or edit a setting. When something can't work this way, say in the chat what is missing, and what you can do instead.")
 }

@@ -686,6 +686,7 @@ type request struct {
 	answer  chan agents.Answer
 	since   time.Time
 	again   chan struct{} // the question of the system should come up once more. Only for one to the runner
+	logins  []string      // by name, when it is about these. See agents.Host.AskLogins
 }
 
 // need is why an agent can't go on by itself.
@@ -1115,8 +1116,8 @@ func (c *Control) answer(m protocol.Answer) {
 			if q.message.Request != m.Request {
 				continue
 			}
-			// An answer of CloudReady only opens a login when that is allowed. What the agent started with counts, unless it is stricter now
-			logins := a.settings.ChatLogins != protocol.Never && c.settings.ChatLogins != protocol.Never
+			// An answer of CloudReady only opens a login when that is allowed, and when it could show which one
+			logins := !c.loginsClosed(a) && (q.logins == nil || len(q.message.Logins) > 0 && c.speaks >= protocol.Sharing)
 			c.answers(a, i, agents.Answer{Allow: m.Allow, Logins: m.Allow && logins}, "")
 			return
 		}
@@ -1270,6 +1271,29 @@ func (h host) Refused(website string) {
 }
 
 func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (agents.Answer, error) {
+	return h.ask(ctx, permission, nil, exact, folder)
+}
+
+func (h host) AskLogins(ctx context.Context, names []string, exact, folder string) (agents.Answer, error) {
+	h.c.mu.Lock()
+	closed, speaks := h.c.loginsClosed(h.a), h.c.speaks
+	h.c.mu.Unlock()
+	if closed && h.a.by == "" {
+		return agents.Answer{}, agents.ErrLoginsClosed
+	}
+	if speaks != 0 && speaks < protocol.Sharing {
+		return agents.Answer{}, agents.ErrCantAsk
+	}
+	return h.ask(ctx, protocol.AskedDeploy, names, exact, folder)
+}
+
+// loginsClosed says that an answer of CloudReady opens no logins. What the agent started with counts, unless it is stricter now.
+func (c *Control) loginsClosed(a *agent) bool {
+	return a.settings.ChatLogins == protocol.Never || c.settings.ChatLogins == protocol.Never
+}
+
+// ask has names when the question is about these logins, and not about those that are open for deploying.
+func (h host) ask(ctx context.Context, permission protocol.Asked, names []string, exact, folder string) (agents.Answer, error) {
 	var none agents.Answer
 	if len([]rune(exact)) > protocol.MaxExact {
 		return none, agents.ErrTooLong
@@ -1279,13 +1303,20 @@ func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder 
 			Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Permission: permission, Exact: exact, Folder: settings.Show(folder),
 			To: protocol.ToPerson, Logins: []string{},
 		},
-		answer: make(chan agents.Answer, 1), since: time.Now(), again: make(chan struct{}, 1),
+		answer: make(chan agents.Answer, 1), since: time.Now(), again: make(chan struct{}, 1), logins: names,
 	}
-	if agents.AsksRunner(h.a.by, h.a.settings, permission) {
+	if agents.AsksRunner(h.a.by, h.a.settings, permission) || names != nil && h.a.by != "" { // it is a login of who runs this computer
 		q.message.To = protocol.ToRunner
 	}
 	if permission == protocol.AskedDeploy && h.a.settings.ChatLogins != protocol.Never { // otherwise an answer from there opens none
 		q.message.Logins = settings.Kinds(h.a.logins)
+	}
+	if names != nil {
+		h.c.mu.Lock()
+		if q.message.Logins = names; h.c.loginsClosed(h.a) {
+			q.message.Logins = []string{}
+		}
+		h.c.mu.Unlock()
 	}
 	if _, err := protocol.Write(q.message, protocol.Version); err != nil {
 		return none, err
@@ -1306,7 +1337,11 @@ func (h host) Ask(ctx context.Context, permission protocol.Asked, exact, folder 
 	}
 	h.a.asks = append(h.a.asks, q)
 	h.c.out.Put(q.message)
-	h.c.log("Asked for %s, as %s (%s): %s", h.a.who(), q.message.Request, permission, exact)
+	of := string(permission)
+	if names != nil {
+		of += " with the login for " + strings.Join(names, " and ")
+	}
+	h.c.log("Asked for %s, as %s (%s): %s", h.a.who(), q.message.Request, of, exact)
 	h.c.tell()
 	h.c.mu.Unlock()
 	if q.message.To == protocol.ToRunner {

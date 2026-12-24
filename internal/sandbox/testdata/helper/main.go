@@ -10,11 +10,13 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oknormal/cloudready-outpost/internal/hold"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 func main() {
 	sandbox.Hook()
+	hold.Hook()
 	if len(os.Args) == 2 && os.Args[1] == "agent" {
 		agent()
 		return

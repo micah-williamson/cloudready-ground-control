@@ -65,6 +65,10 @@ type Host interface {
 	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
 	// never what the agent says about it. ErrTooLong means that nobody was asked.
 	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (Answer, error)
+	// AskLogins is Ask for a command that wants to read logins of this computer. They come by name, from settings.LoginNames, and the person sees which. For an
+	// agent of someone else it is always who runs this computer that answers. Only with Answer.Logins may the command have them. ErrLoginsClosed means
+	// that the settings don't let an answer in the chat open one, and ErrCantAsk that this CloudReady can't show which logins it is about. Nobody was asked then.
+	AskLogins(ctx context.Context, names []string, exact, folder string) (Answer, error)
 	// Choose has the person say in the chat what happens with a message that the safeguards of Claude flagged, and waits, however long that takes. When ctx
 	// ends, it takes the question back. An error is never a choice. ErrCantAsk means that nobody was asked.
 	Choose(ctx context.Context) (protocol.Choice, error)
@@ -108,6 +112,9 @@ var ErrTooLong = errors.New("the command is too long to ask about it")
 
 // ErrCantAsk says that this CloudReady is too old to ask the person what to choose.
 var ErrCantAsk = errors.New("this CloudReady can't ask that yet")
+
+// ErrLoginsClosed says that an answer in the chat opens no logins on this computer.
+var ErrLoginsClosed = errors.New("answers in the chat don't open logins on this computer")
 
 // Failure is why there is no agent. Err only goes in the log on this computer.
 type Failure struct {

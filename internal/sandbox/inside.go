@@ -101,6 +101,9 @@ func runCommand(file, program string, args []string) error {
 	}
 	used.WriteString(".")
 	used.Close()
+	if m := loginToken.FindStringSubmatch(strings.Join(args, " ")); m != nil {
+		return in.lend(m[1])
+	}
 	p.Env = in.forCommands(os.Environ())
 	m := token.FindStringSubmatch(strings.Join(args, " "))
 	if m == nil {
@@ -116,18 +119,20 @@ func runCommand(file, program string, args []string) error {
 }
 
 // granted takes what Box.Once wrote down under a name.
-func (in *inside) granted(name string) (g grant, err error) {
+func (in *inside) granted(name string) (g grant, err error) { return g, in.taken(name, &g) }
+
+func (in *inside) taken(name string, g any) error {
 	from := filepath.Join(in.Dir, "once", name)
 	// Only one can rename it, so it runs once
 	if err := os.Rename(from, from+".used"); err != nil {
-		return g, errors.New("this command was allowed once, and has run")
+		return errors.New("this command was allowed once, and has run")
 	}
 	data, err := os.ReadFile(from + ".used")
 	os.Remove(from + ".used")
 	if err == nil {
-		err = json.Unmarshal(data, &g)
+		err = json.Unmarshal(data, g)
 	}
-	return g, err
+	return err
 }
 
 // check runs in the box of a command, and says what is open that shouldn't be.

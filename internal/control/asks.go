@@ -43,6 +43,9 @@ func (a *agent) asYours(q *request) Yours {
 	if y.Permission == protocol.AskedDeploy {
 		y.Logins = settings.Kinds(a.logins)
 	}
+	if q.logins != nil {
+		y.Logins = q.logins
+	}
 	return y
 }
 
@@ -53,7 +56,7 @@ func (y Yours) About() string {
 	case y.Permission != protocol.AskedDeploy:
 		return text + "It uses your login for Git."
 	case len(y.Logins) > 0:
-		return text + fmt.Sprintf("The command can read your logins: %s.", strings.Join(y.Logins, ", "))
+		return text + fmt.Sprintf("The command, and all code of the project that it runs, can read your logins: %s.", strings.Join(y.Logins, ", "))
 	}
 	return text + "The command gets none of your logins for deploying."
 }
