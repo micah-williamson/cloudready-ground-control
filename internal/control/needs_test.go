@@ -215,13 +215,13 @@ func TestBlockedAgentsInTerminals(t *testing.T) {
 	r, f, _ := setTerminals(t, nil)
 	r.server.Connected(1)
 	r.says(r.blocked, "[]")
-	// Also the one outside of the folder, which can't be taken over from
+	// Also the one outside of the folder
 	f.block(nil, protocol.BlockedTerminal{Terminal: hashA, Waits: protocol.WaitsPermission}, protocol.BlockedTerminal{Terminal: hashB, Waits: protocol.WaitsInput})
 	r.says(r.blocked, "[] [aa:permission bb:input]")
 	if r.named() != "" {
 		t.Errorf("it offers others now: %s", r.named())
 	}
-	r.server.Send(taking(1, hashB))
+	r.server.Send(taking(1, strings.Repeat("c", 64)))
 	r.states("start_1", "failed:other")
 	r.server.Drop()
 	r.server.Connected(2)

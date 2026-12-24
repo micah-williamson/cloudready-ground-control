@@ -75,12 +75,14 @@ With "Send now" in the chat, the agent also stops what it is writing. If it wait
 
 ## Agents in a terminal
 
-When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to work inside the folder, and to be started with the command from CloudReady.
+When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to be started with the command from CloudReady. It can work in any folder.
 
-After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts in the same place, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+
+The new agent starts in the folder of the old one when that is inside [your folder](#the-folder), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
 
 - Outpost looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
-- When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. This also counts for one outside of the folder, but that one can't be moved. If you move one that waits, it moves at once: it can't write a handover, and its open question is lost.
+- When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. If you move one that waits, it moves at once: it can't write a handover, and its open question is lost.
 - Two questions aren't recognised: whether you trust a folder, and the login when Claude Code starts for the first time. Claude Code doesn't list a session before they are answered.
 - It only ends a program that it found itself, when CloudReady says that a new agent took over from it and that agent runs on this computer. On Linux and macOS it never forces a program to end. On Windows, the program is closed.
 

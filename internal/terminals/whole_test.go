@@ -3,10 +3,14 @@ package terminals_test
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -58,8 +62,8 @@ func TestOutpostTakesOver(t *testing.T) {
 	const mine, outside, others = "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "1a1b2c3d4e5f60718293a4b5c6d7e8f9", "2a1b2c3d4e5f60718293a4b5c6d7e8f9"
 	server := fake.NewServer(t)
 	old := claude(t, program, filepath.Join(home, "dev", "queue"), server.URL, mine)
+	away := claude(t, program, filepath.Join(home, "elsewhere"), server.URL, outside)
 	stay := []*exec.Cmd{
-		claude(t, program, filepath.Join(home, "elsewhere"), server.URL, outside),
 		claude(t, program, filepath.Join(home, "dev", "queue"), "https://other.example", others),
 	}
 
@@ -88,27 +92,40 @@ func TestOutpostTakesOver(t *testing.T) {
 	t.Cleanup(quit)
 
 	hello := server.Connected(1)
-	if len(hello.Terminals) != 1 { // so nothing of this computer but the one that this test started
+	hash := func(key string) string {
+		sum := sha256.Sum256([]byte(key))
+		return hex.EncodeToString(sum[:])
+	}
+	want := []string{hash(mine), hash(outside)}
+	slices.Sort(want)
+	if !slices.Equal(hello.Terminals, want) { // so nothing of this computer but what this test started
 		t.Fatalf("%q", hello.Terminals)
 	}
-	start := protocol.Start{Start: "start_1", Chat: "chat_1", Product: fake.Product, Key: fake.Key, Lasts: 600_000, Takes: hello.Terminals[0]}
-	server.Send(start)
-	if job := runner.Agent(t, 1).Job; job.Project != old.Dir {
-		t.Errorf("it starts in %s", job.Project)
-	}
-	fake.Eventually(t, "it runs", func() bool { return strings.HasSuffix(server.States("start_1"), "running") })
-	server.Send(protocol.End{Start: "start_1"})
-	if err := old.Wait(); err == nil {
-		t.Error("it ended by itself")
-	}
-	fake.Eventually(t, "the answer", func() bool {
-		for _, m := range server.Got() {
-			if m == (protocol.FromComputer)(protocol.Ended{Start: "start_1", How: protocol.Closed}) {
-				return true
-			}
+	// One in the folder, and one outside of it
+	for i, one := range []struct {
+		old      *exec.Cmd
+		key      string
+		startsIn string
+	}{{old, mine, old.Dir}, {away, outside, filepath.Join(home, "dev")}} {
+		n := strconv.Itoa(i + 1)
+		server.Send(protocol.Start{Start: "start_" + n, Chat: "chat_" + n, Product: fake.Product, Key: fake.Key, Lasts: 600_000, Takes: hash(one.key)})
+		if job := runner.Agent(t, i+1).Job; job.Project != one.startsIn || job.Folder != filepath.Join(home, "dev") {
+			t.Errorf("it starts in %s, with %s", job.Project, job.Folder)
 		}
-		return false
-	})
+		fake.Eventually(t, "it runs", func() bool { return strings.HasSuffix(server.States("start_"+n), "running") })
+		server.Send(protocol.End{Start: "start_" + n})
+		if err := one.old.Wait(); err == nil {
+			t.Error("it ended by itself")
+		}
+		fake.Eventually(t, "the answer", func() bool {
+			for _, m := range server.Got() {
+				if m == (protocol.FromComputer)(protocol.Ended{Start: "start_" + n, How: protocol.Closed}) {
+					return true
+				}
+			}
+			return false
+		})
+	}
 	for _, other := range stay {
 		if !terminals.Runs(other) {
 			t.Error("another one ended")
@@ -116,7 +133,7 @@ func TestOutpostTakesOver(t *testing.T) {
 	}
 	quit()
 	log, _ := os.ReadFile(store.Log())
-	for _, secret := range []string{mine, outside, others, hello.Terminals[0], "mcpServers", "[key]"} { // "[key]" is what the journal makes of one
+	for _, secret := range []string{mine, outside, others, hello.Terminals[0], hello.Terminals[1], "mcpServers", "[key]"} { // "[key]" is what the journal makes of one
 		if strings.Contains(string(log), secret) {
 			t.Errorf("%q is in the log:\n%s", secret, log)
 		}

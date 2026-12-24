@@ -310,15 +310,15 @@ type Wake struct {
 	Start string `json:"start"`
 }
 
-// Terminals are the agents of this person that run in terminals on this computer, connected to this CloudReady and in the folder of the agents. It is
-// always all of them, each time that they change. Each is the SHA-256 of the key that it connected with, in hex. That opens nothing: only CloudReady
-// knows which chat it belongs to, and nobody can get back to the key from it.
+// Terminals are the agents of this person that run in terminals on this computer, connected to this CloudReady, wherever they work. It is always all of
+// them, each time that they change, and none while no folder is chosen. Each is the SHA-256 of the key that it connected with, in hex. That opens
+// nothing: only CloudReady knows which chat it belongs to, and nobody can get back to the key from it.
 type Terminals struct {
 	Terminals []string `json:"terminals"`
 }
 
 // Blocked are the agents in terminals that wait for something which can only be answered there. It is always all of them, each time that they change and
-// on each new connection. They can also be outside of the folder of the agents, so one that is in here and not in Terminals can't be taken over from.
+// on each new connection. One that is in here and not in Terminals can't be taken over from.
 type Blocked struct {
 	Terminals []BlockedTerminal `json:"terminals"`
 }

@@ -685,7 +685,7 @@ func (c *Control) begin(m protocol.Start) {
 	if failure == nil && m.Takes != "" {
 		for _, t := range c.movable() {
 			if t.Hash == m.Takes {
-				project, takes = t.Folder, &t
+				project, takes = takesOverIn(folder, t.Folder), &t
 			}
 		}
 	}
@@ -694,7 +694,7 @@ func (c *Control) begin(m protocol.Start) {
 		refuse(failure.Reason, failure.Err.Error())
 		return
 	case m.Takes != "" && takes == nil:
-		refuse(protocol.Other, "the agent in a terminal that it should take over from isn't here, or not in the folder")
+		refuse(protocol.Other, "the agent in a terminal that it should take over from isn't here")
 		return
 	case slices.ContainsFunc(c.live, func(a *agent) bool { return a.chat == m.Chat }):
 		refuse(protocol.Other, "it has one already")
@@ -823,8 +823,9 @@ func (c *Control) approved(a *agent) error {
 	if failure != nil {
 		return failure
 	}
-	if a.takes == nil {
-		a.project = folder
+	a.project = folder
+	if a.takes != nil {
+		a.project = takesOverIn(folder, a.takes.Folder)
 	}
 	a.folder, a.settings = folder, c.settings
 	a.state, a.since = protocol.Starting, time.Now()
@@ -896,10 +897,7 @@ func (c *Control) work(a *agent) error {
 	if a.takes == nil {
 		project = c.startsIn(a.ctx, a.folder, a.product)
 	} else {
-		var err error
-		if project, err = within(a.folder, a.takes.Folder); err != nil { // the folder can be another one by now
-			return fmt.Errorf("the agent in the terminal works elsewhere: %w", err)
-		}
+		project = takesOverIn(a.folder, a.takes.Folder) // again, because the folders can have changed by now
 	}
 	c.mu.Lock()
 	a.project = project

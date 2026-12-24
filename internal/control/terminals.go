@@ -114,20 +114,24 @@ func (c *Control) tellsBlocked() bool {
 	return c.speaks == 0 || c.knowsNeeds()
 }
 
-// movable are those that work in the folder of the agents now, with their folder as a path without links. Only these are offered to CloudReady, and only
-// from these an agent can take over. One outside of the folder is only ever named in a Blocked, while it waits for something.
+// movable are the agents in terminals that CloudReady is offered, and that an agent can take over from: all that were found, wherever they work. Where
+// the new one works then is up to takesOverIn. While no folder is chosen, there are none.
 func (c *Control) movable() []terminals.Terminal {
-	var all []terminals.Terminal
-	for _, t := range c.found {
-		if c.settings.Folder == "" || len(all) == protocol.MaxTerminals {
-			break
-		}
-		if folder, err := within(c.settings.Folder, t.Folder); err == nil {
-			t.Folder = folder
-			all = append(all, t)
+	if c.settings.Folder == "" {
+		return nil
+	}
+	return c.found[:min(len(c.found), protocol.MaxTerminals)]
+}
+
+// takesOverIn says where an agent works that takes over from one in `theirs`: there when that is in the folder of the agents, and else in that folder
+// itself, so that it gets nothing outside of it. It is a path without links.
+func takesOverIn(folder, theirs string) string {
+	for _, path := range []string{theirs, folder} {
+		if found, err := within(folder, path); err == nil {
+			return found
 		}
 	}
-	return all
+	return folder // it isn't there any more, so nothing starts
 }
 
 func hashes(all []terminals.Terminal) []string {

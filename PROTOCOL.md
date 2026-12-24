@@ -117,7 +117,7 @@ Start an agent for a chat.
 | `product` | `id` and `name`, a line of 1 to 200 characters. With them the computer picks where in its folder the agent starts |
 | `key` | Connects one agent to this chat, once. Outpost makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
 | `lasts` | How long the key works when nobody uses it |
-| `takes` | The agent in a terminal that this one takes over from: 64 of `0-9 a-f`, one of those in [`terminals`](#terminals). Empty when there is none |
+| `takes` | The agent in a terminal that this one takes over from: 64 of `0-9 a-f`, one of those in [`terminals`](#terminals). Empty when there is none. It can work outside of the folder |
 
 **The same `start` can arrive twice, and starts one agent.** CloudReady sends it again on each new connection until it has heard an `agent` message about it. The `key` can be another one then.
 
@@ -125,7 +125,7 @@ Start an agent for a chat.
 - When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Outpost crashed is `stopped`.
 - **A chat has one agent.** A `start` with another id, for a chat whose agent is still there, starts nothing. It gets `failed` with `other`. To replace an agent, CloudReady sends `stop` first, and `start` after it has heard `stopped`.
 
-**With `takes`, the new agent starts in the folder that the one in the terminal is in.** That one continues until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
+**With `takes`, the new agent starts in the folder that the one in the terminal is in, when that is in the folder of Outpost, and otherwise in the folder of Outpost itself.** Taking over gives it no access to anything outside of the folder of Outpost. The one in the terminal continues until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
 
 ```json
 {
@@ -453,7 +453,8 @@ Each is the SHA-256 of the key in the address that the agent is connected to, `/
 
 - **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code or Node.js, which older versions of Claude Code run in, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
 - **Only the hash is sent.** It opens nothing, and the key can't be found from it. CloudReady knows which connection has that hash, and ignores those that aren't in a chat of the same person.
-- **Not in the list:** agents of Outpost itself, agents whose folder isn't in the folder of Outpost, and those that were connected in another way than with the command from CloudReady.
+- **Which are in the list:** all of those, also the ones that work outside of the folder of Outpost. While no folder is chosen, the list is empty.
+- **Not in the list:** agents of Outpost itself, and those that were connected in another way than with the command from CloudReady.
 
 ### `blocked`
 
@@ -480,7 +481,7 @@ The agents in terminals that wait for something which can only be answered there
 | `dialog` | An answer to a dialog of Claude Code itself |
 | `other` | Something else |
 
-- **It can have agents that aren't in `terminals`**: those that are connected to this CloudReady and work outside of the folder of Outpost. They are only reported. A `start` can't take over from them.
+- **It can have agents that aren't in `terminals`**, such as while no folder is chosen. Those are only reported. A `start` can't take over from them.
 - **What is asked isn't sent.** Outpost doesn't know it either: it asks Claude Code with `claude agents --json`, and that only says what kind of thing a session waits for.
 - **Not recognised:** the question whether a folder is trusted, and the login when Claude Code starts for the first time. Claude Code has no session yet that it could list.
 

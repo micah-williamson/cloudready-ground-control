@@ -153,7 +153,7 @@ func (r *trial) says(what func() string, want string) {
 
 func TestTakesOverFromATerminal(t *testing.T) {
 	r, f, project := setTerminals(t, nil)
-	if hello := r.server.Connected(1); !slices.Equal(hello.Terminals, []string{hashA}) || f.server != r.server.URL {
+	if hello := r.server.Connected(1); !slices.Equal(hello.Terminals, []string{hashA, hashB}) || f.server != r.server.URL {
 		t.Fatalf("%q, for %s", hello.Terminals, f.server)
 	}
 	r.server.Send(taking(1, hashA))
@@ -166,7 +166,7 @@ func TestTakesOverFromATerminal(t *testing.T) {
 	}
 	r.server.Send(protocol.End{Start: "start_1"})
 	r.says(r.ended, "start_1:ended")
-	r.says(r.named, "[]")
+	r.says(r.named, "[bb]")
 	if f.ended() != hashA {
 		t.Errorf("ended: %s", f.ended())
 	}
@@ -193,7 +193,7 @@ func TestTakesOverFromATerminal(t *testing.T) {
 func TestWhatCannotBeEnded(t *testing.T) {
 	r, f, _ := setTerminals(t, func(s *settings.Settings) { s.Permissions.NewChat = protocol.Ask })
 	r.server.Connected(1)
-	for i, takes := range []string{hashB, strings.Repeat("c", 64)} { // one outside of the folder, and one that isn't there
+	for i, takes := range []string{strings.Repeat("c", 64), strings.Repeat("d", 64)} { // ones that aren't there
 		r.server.Send(taking(i+1, takes))
 		r.states(start(i+1).Start, "failed:other")
 		r.server.Send(protocol.End{Start: start(i + 1).Start})
@@ -237,7 +237,7 @@ func TestOneThatStays(t *testing.T) {
 	f.mu.Unlock()
 	r.server.Send(protocol.End{Start: "start_1"})
 	r.says(r.ended, "start_1:failed start_1:ended")
-	r.says(r.named, "[]")
+	r.says(r.named, "[bb]")
 }
 
 func TestAskedBeforeItTakesOver(t *testing.T) {
@@ -263,16 +263,103 @@ func TestAskedBeforeItTakesOver(t *testing.T) {
 	r.server.Send(protocol.End{Start: "start_1"})
 	r.says(r.ended, "start_1:gone")
 
-	// Another folder while it waits: then the new one would have no way to the work.
-	f.are(terminals.Terminal{Hash: hashA, Folder: project})
-	r.says(r.ended, "start_1:gone")
-	r.says(r.named, "[] [aa]")
-	r.server.Send(taking(2, hashA))
-	r.states("start_2", "waiting")
-	other := within(t, filepath.Dir(r.folder), "other")
-	r.change(func(s *settings.Settings) { s.Folder = other })
-	r.Decide("start_2", true)
-	r.states("start_2", "waiting starting failed:other")
+}
+
+// The folder of the agents can be another one when the person says yes. What counts is the one of then.
+func TestAnotherFolderWhileItWaits(t *testing.T) {
+	r, f, _ := setTerminals(t, waiting)
+	r.server.Connected(1)
+	outside := filepath.Join(filepath.Dir(r.folder), "elsewhere")
+	for i, one := range []struct {
+		takes, folder, startsIn string
+	}{
+		{hashA, within(t, filepath.Dir(r.folder), "other"), within(t, filepath.Dir(r.folder), "other")}, // the old one was inside, and isn't any more
+		{hashB, within(t, outside), within(t, outside)},                                                 // and the other way round
+	} {
+		n := start(i + 1).Start
+		r.server.Send(taking(i+1, one.takes))
+		r.states(n, "waiting")
+		r.change(func(s *settings.Settings) { s.Folder = one.folder })
+		r.Decide(n, true)
+		if job := r.runner.Agent(t, i+1).Job; job.Folder != one.folder || job.Project != one.startsIn {
+			t.Errorf("%d: it starts in %s, with %s", i+1, job.Project, job.Folder)
+		}
+		r.states(n, "waiting starting running")
+		r.server.Send(protocol.Stop{Start: n})
+		r.states(n, "waiting starting running stopped")
+	}
+	if f.ended() != "" {
+		t.Errorf("ended: %s", f.ended())
+	}
+}
+
+func TestTakesOverFromOutsideOfTheFolder(t *testing.T) {
+	r, f, _ := setTerminals(t, waiting)
+	r.server.Connected(1)
+	r.server.Send(taking(1, hashB))
+	fake.Eventually(t, "the question", func() bool { return r.person.Open() == 1 })
+	if q := r.person.Asked()[0]; !strings.Contains(q.Text, "Shop, in "+filepath.Join("~", "shop")+"\n") {
+		t.Errorf("%+v", q)
+	}
+	r.person.Answers <- ask.Yes
+	if job := r.runner.Agent(t, 1).Job; job.Project != r.folder || job.Folder != r.folder {
+		t.Errorf("it starts in %s, with %s", job.Project, job.Folder)
+	}
+	r.states("start_1", "waiting starting running")
+	r.server.Send(protocol.End{Start: "start_1"})
+	r.says(r.ended, "start_1:ended")
+	r.says(r.named, "[aa]")
+	if f.ended() != hashB {
+		t.Errorf("ended: %s", f.ended())
+	}
+	log := r.log()
+	for _, want := range []string{
+		"Starting the agent for chat chat_1 about Shop, in " + filepath.Join("~", "shop"),
+		"Ending the agent in a terminal in " + filepath.Join("~", "elsewhere"),
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("%q isn't in the log:\n%s", want, log)
+		}
+	}
+}
+
+// Also one whose folder only seems to be in the folder, or can't be resolved, gets nothing outside of it.
+func TestWhereItStartsForAFolderThatLeadsOut(t *testing.T) {
+	r, f, _ := setTerminals(t, nil)
+	r.server.Connected(1)
+	folders := []string{filepath.Join(r.folder, "gone"), ""}
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(r.folder, "link")
+		if err := os.Symlink(filepath.Dir(r.folder), link); err != nil {
+			t.Fatal(err)
+		}
+		folders = append(folders, link)
+	}
+	for i, folder := range folders {
+		hash := strings.Repeat(string(rune('c'+i)), 64)
+		f.are(terminals.Terminal{Hash: hash, Folder: folder})
+		r.says(func() string { all := strings.Fields(r.named()); return strings.Join(all[max(0, len(all)-1):], "") }, "["+hash[:2]+"]")
+		n := start(i + 1).Start
+		r.server.Send(taking(i+1, hash))
+		if job := r.runner.Agent(t, i+1).Job; job.Project != r.folder || job.Folder != r.folder {
+			t.Errorf("%q: it starts in %s, with %s", folder, job.Project, job.Folder)
+		}
+		r.states(n, "starting running")
+		r.server.Send(protocol.Stop{Start: n})
+		r.states(n, "starting running stopped")
+	}
+}
+
+func TestNoFolderOffersNone(t *testing.T) {
+	r, _, _ := setTerminals(t, func(s *settings.Settings) { s.Folder = "" })
+	if hello := r.server.Connected(1); len(hello.Terminals) != 0 {
+		t.Errorf("%q", hello.Terminals)
+	}
+	r.server.Send(taking(1, hashA))
+	r.states("start_1", "failed:no-folder")
+	if r.named() != "" {
+		t.Errorf("it offers some: %s", r.named())
+	}
 }
 
 func TestSaysWhoIsInTerminals(t *testing.T) {
@@ -280,27 +367,17 @@ func TestSaysWhoIsInTerminals(t *testing.T) {
 	r.server.Connected(1)
 	shop := within(t, r.folder)
 	f.are(terminals.Terminal{Hash: hashA, Folder: project}, terminals.Terminal{Hash: hashB, Folder: shop})
-	r.says(r.named, "[aa bb]")
-	fake.Never(t, "the same once more", func() bool { return r.named() != "[aa bb]" })
-	f.are(terminals.Terminal{Hash: hashB, Folder: shop}, terminals.Terminal{Hash: hashA, Folder: filepath.Join(shop, "gone")})
-	r.says(r.named, "[aa bb] [bb]")
-	if runtime.GOOS != "windows" {
-		link := filepath.Join(shop, "link")
-		if err := os.Symlink(filepath.Dir(shop), link); err != nil {
-			t.Fatal(err)
-		}
-		f.are(terminals.Terminal{Hash: hashA, Folder: link}) // leads out of the folder
-		r.says(r.named, "[aa bb] [bb] []")
-	} else {
-		f.are()
-		r.says(r.named, "[aa bb] [bb] []")
-	}
+	fake.Never(t, "the same once more", func() bool { return r.named() != "" })
+	f.are(terminals.Terminal{Hash: hashB, Folder: filepath.Join(shop, "gone")}) // wherever one works, it is offered
+	r.says(r.named, "[bb]")
+	f.are()
+	r.says(r.named, "[bb] []")
 	f.are(terminals.Terminal{Hash: hashA, Folder: project})
-	r.says(r.named, "[aa bb] [bb] [] [aa]")
-	// With another folder, the hello names those in that one.
+	r.says(r.named, "[bb] [] [aa]")
+	// With another folder, the hello names them all the same.
 	r.change(func(s *settings.Settings) { s.Folder = within(t, filepath.Dir(shop), "other") })
 	r.Reload()
-	if hello := r.server.Connected(2); len(hello.Terminals) != 0 {
+	if hello := r.server.Connected(2); !slices.Equal(hello.Terminals, []string{hashA}) {
 		t.Errorf("%q", hello.Terminals)
 	}
 	f.mu.Lock()
