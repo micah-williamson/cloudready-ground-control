@@ -29,6 +29,7 @@ type gate struct {
 	mu      sync.RWMutex // held for reading while something is asked, and for writing while the images are saved
 	state   sync.Mutex
 	builds  int       // that may push, and run now
+	wait    int       // how many wait for mu
 	changed time.Time // when something about the images last did
 	used    time.Time
 }
@@ -67,8 +68,10 @@ var (
 )
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.waiting(1)
 	g.mu.RLock()
 	defer g.mu.RUnlock()
+	g.waiting(-1)
 	to := path.Clean(r.URL.Path) // as the daemon reads it
 	if to == mayPush {
 		if !g.in.may(r.Header.Get(header)) {
@@ -103,6 +106,13 @@ func (g *gate) count(more int) int {
 	defer g.state.Unlock()
 	g.builds += more
 	return g.builds
+}
+
+func (g *gate) waiting(more int) int {
+	g.state.Lock()
+	defer g.state.Unlock()
+	g.wait += more
+	return g.wait
 }
 
 func say(w http.ResponseWriter, code int, text string) {

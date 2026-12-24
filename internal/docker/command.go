@@ -139,7 +139,10 @@ func command(args []string) (code int, err error) {
 		code = 128 + int(status.Signal())
 	}
 	if code != 0 && !p.words && full() {
-		fmt.Fprintf(os.Stderr, "Outpost: the images of an agent can take %d GB, and that is full. `docker system prune -af` makes room.\n", int64(room)>>30)
+		fmt.Fprintf(os.Stderr, "Outpost: the images of an agent can take %d GB here, and that is full. `docker system prune -af` makes room.\n", space()>>30)
+	}
+	if code != 0 && p.push && !in.Keep {
+		fmt.Fprintln(os.Stderr, "Outpost: when it says that the image isn't there: a command with a login has a Docker of its own, with the images as they were a while ago. Build it in the same command.")
 	}
 	return code, nil
 }

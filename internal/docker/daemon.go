@@ -70,21 +70,31 @@ func serve() error {
 			return err
 		}
 	}
-	from := ""
-	if _, err := os.Stat(filepath.Join(d.saved, "fscheckpoint.pb")); err == nil {
-		from = d.saved
+	from := []string{""}
+	// Nobody uses them now, so this is when they can go. Those of a command with a login are what the agent made
+	if n := size(d.saved); n > 0 && !(in.Keep && n > kept/4*3) {
+		from = append(from, d.saved)
 	}
-	if err = d.start(from); err != nil && from != "" {
-		fmt.Println("The saved images can't be used, so it starts without them:", err)
+	if size(rest()) > 0 {
+		from = append(from, rest())
+	}
+	for i := len(from) - 1; i >= 0; i-- {
+		if err = d.start(from[i]); err == nil {
+			if from[i] == d.saved { // The containers of the agent before
+				d.ask("/containers/prune")
+			}
+			break
+		}
 		d.end()
-		err = d.start("")
+		if i > 0 {
+			fmt.Println("The saved images can't be used, so it starts without them:", err)
+		}
 	}
 	if err != nil {
-		d.end()
 		return err
 	}
-	if from != "" { // The containers of the agent before
-		d.ask("/containers/prune")
+	if err := os.RemoveAll(rest()); err != nil {
+		return err
 	}
 	g := newGate(in, d.dial)
 	l, err := net.Listen("unix", socket())
@@ -210,21 +220,32 @@ func (d *daemon) keep(g *gate) {
 			continue
 		}
 		if time.Since(used) > idle && !d.running() && g.mu.TryLock() {
-			return // and nobody comes in any more
+			// The next command goes on with all that is there, also with what is too much to be saved for others
+			err := d.checkpoint(rest())
+			if err == nil && g.waiting(0) == 0 {
+				return // and nobody comes in any more
+			}
+			if err != nil {
+				fmt.Println("It stays, because what is in it can't be saved:", err)
+			}
+			os.RemoveAll(rest())
+			g.state.Lock()
+			g.used = time.Now()
+			g.state.Unlock()
+			g.mu.Unlock()
 		}
 	}
 }
 
-// save writes down the images and what builds need to go on faster, for the next agent of the product.
+// save writes down the images and what builds need to go on faster, for the next agent of the product. It never deletes an image or a container, because
+// the agent works with them.
 func (d *daemon) save() error {
 	if store() > kept {
-		for _, path := range []string{"/containers/prune", "/build/prune?all=true", "/images/prune?filters=%7B%22dangling%22%3A%5B%22false%22%5D%7D"} {
-			if err := d.ask(path); err != nil {
-				return err
-			}
+		if err := d.ask("/build/prune?all=true"); err != nil {
+			return err
 		}
 		if n := store(); n > kept {
-			return fmt.Errorf("they take %d GB", n>>30)
+			return fmt.Errorf("they take %d MB, and %d can be kept for the next agent", n>>20, int64(kept)>>20)
 		}
 	}
 	work, err := os.MkdirTemp(Images, ".new-")
@@ -233,14 +254,8 @@ func (d *daemon) save() error {
 	}
 	defer os.RemoveAll(work)
 	fresh := filepath.Join(work, "images")
-	if err := os.Mkdir(fresh, 0o700); err != nil {
+	if err := d.checkpoint(fresh); err != nil {
 		return err
-	}
-	said := &bytes.Buffer{}
-	cmd := d.gvisor("fscheckpoint", "-leave-running", "-path", data, "-image-path", fresh, named)
-	cmd.Stdout, cmd.Stderr = said, said
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
 	// Those of an agent that saved at the same time go
 	if err := os.Rename(d.saved, filepath.Join(work, "before")); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -248,6 +263,23 @@ func (d *daemon) save() error {
 	}
 	return os.Rename(fresh, d.saved)
 }
+
+// checkpoint writes all that Docker has into a new folder.
+func (d *daemon) checkpoint(to string) error {
+	if err := os.Mkdir(to, 0o700); err != nil {
+		return err
+	}
+	said := &bytes.Buffer{}
+	cmd := d.gvisor("fscheckpoint", "-leave-running", "-path", data, "-image-path", to, named)
+	cmd.Stdout, cmd.Stderr = said, said
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(said.Bytes()))
+	}
+	return nil
+}
+
+// rest is where it has everything while it isn't there because nobody used it.
+func rest() string { return filepath.Join(state(), "rest") }
 
 // store is how much the images of this agent take on the disk now.
 func store() (sum int64) {

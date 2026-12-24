@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,17 @@ CMD ["echo", "the last one"]
 	a.works("docker build -q --target two -t stages stages")
 	same(t, "stages", a.works("docker run --rm stages"), "made app app app")
 	a.works("docker tag stages other:1 && docker image inspect other:1 && docker pull -q " + alpine)
+
+	// For another kind of processor. Such an image can be built, and not started
+	other, machine := "arm64", "aarch64"
+	if runtime.GOARCH == "arm64" {
+		other, machine = "amd64", "x86_64"
+	}
+	write(t, c.Folder+"/other/Dockerfile", "FROM "+alpine+"\nRUN test $(uname -m) = "+machine+" && adduser -D app\n")
+	same(t, "another platform", a.works("docker build -q --platform linux/"+other+" -t other:2 other >/dev/null 2>&1 && docker image inspect -f '{{.Architecture}}' other:2"), other)
+	if got, ok := a.run("docker run --rm other:2 true"); ok || !strings.Contains(got, "exec format error") {
+		t.Error("an image for another platform:", got)
+	}
 
 	// What goes in and out while it runs
 	same(t, "a stream", a.works("echo hi | docker run --rm -i copy cat"), "hi")
