@@ -39,6 +39,8 @@ type inside struct {
 	Unreachable        []string // Linux: addresses of this computer
 	Bwrap, Nsenter, IP string
 	Lend               string // Linux and macOS: the socket for commands of Box.Lend
+	Docker             bool   // Linux: commands have a Docker
+	Asked              string // What docker.Asked is for a command that deploys, so that its Docker knows that the permission for that was looked up
 }
 
 type box struct {

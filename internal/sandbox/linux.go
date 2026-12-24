@@ -25,6 +25,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 )
 
 const dns = "169.254.1.1" // pasta answers here, and asks the computer
@@ -227,6 +229,13 @@ func (b *box) build() (err error) {
 		b.Closed = append(b.Closed, lendWay)
 		ways = append(ways, mount{"--ro-bind", file, lendWay})
 	}
+	if c.Docker != nil {
+		out, in, err := b.docker()
+		if err != nil {
+			return err
+		}
+		ways, back = append(ways, out...), append(back, in...)
+	}
 	doorOut, doorIn, err := b.openDoor()
 	if err != nil {
 		return err
@@ -301,6 +310,56 @@ const (
 	lendWay     = "/run/cloudready-outpost-lend" // For commands of Box.Lend, only in the box of the agent
 	wayPort     = 48123
 )
+
+// docker puts the command `docker` first in PATH, and in place of the one of the computer, which would only say that nothing answers. The socket of
+// the computer's Docker stays closed: see Closed.
+func (b *box) docker() (outer, inner []mount, err error) {
+	d := b.config.Docker
+	b.Docker, b.Asked = true, newName()
+	in := docker.Inside{Folder: b.Folder, Push: d.Push, Secret: docker.Sum(b.Asked), Keep: !b.alone}
+	if b.alone && in.Push == docker.AskedFirst {
+		in.Push = docker.Always
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings, fetch := filepath.Join(b.Dir, "docker.json"), filepath.Join(b.Dir, "docker-fetch")
+	if err := os.WriteFile(settings, data, 0o600); err != nil {
+		return nil, nil, err
+	}
+	l, err := Listen(fetch)
+	if err != nil {
+		return nil, nil, err
+	}
+	b.open(d.Fetch, l)
+	images := "--bind"
+	if b.alone {
+		images = "--ro-bind"
+	}
+	outer = []mount{{"--ro-bind", b.config.Helper, docker.Command}, {"--ro-bind", d.Programs, docker.Programs}, {images, d.Images, docker.Images},
+		{"--ro-bind", settings, docker.Settings}, {"--ro-bind", settings, settings}, {"--ro-bind", fetch, docker.Fetch}}
+	for _, m := range outer {
+		if m.to != settings {
+			inner = append(inner, mount{m.kind, m.to, m.to})
+		}
+	}
+	for _, p := range []string{find("docker"), "/usr/bin/docker", "/usr/local/bin/docker"} {
+		if p, err := filepath.EvalSymlinks(p); err == nil && filepath.IsAbs(p) && filepath.Base(p) == "docker" && !within(p, b.Home) {
+			outer = append(outer, mount{"--ro-bind", b.config.Helper, p})
+		}
+	}
+	path := "/usr/local/bin:/usr/bin:/bin"
+	b.env = slices.DeleteFunc(b.env, func(e string) bool {
+		has, ok := strings.CutPrefix(e, "PATH=")
+		if ok {
+			path = has
+		}
+		return ok
+	})
+	b.env = append(b.env, "PATH="+docker.Folder+":"+path)
+	return outer, inner, nil
+}
 
 // Listen makes a socket, also where its full path is too long for one.
 func Listen(file string) (net.Listener, error) {
@@ -826,6 +885,7 @@ func insideEnter() error {
 		return err
 	}
 	f.Close()
+	p.Env = append(p.Env, docker.Began+"="+strconv.Itoa(os.Getpid())) // which stays the same for the program that this becomes
 	return p.exec()
 }
 

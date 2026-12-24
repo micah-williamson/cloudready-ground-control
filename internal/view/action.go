@@ -94,7 +94,7 @@ func (h Hands) do(a Action) error {
 		for _, one := range now.Agents {
 			for _, y := range one.Yours {
 				if y.Request == a.ID {
-					return h.Browse(now.Settings.Server + "/app/" + y.ProductID + "/outposts")
+					return h.Browse(now.Settings.Server + "/app/" + y.ProductID + "/settings/outposts")
 				}
 			}
 		}
@@ -117,7 +117,7 @@ func (h Hands) do(a Action) error {
 		c.OpenPage(a.ID)
 	case Stop:
 		if agent < 0 {
-			return errGone
+			return there(c.Seen(a.ID)) // the menu has only this for one that is Lost
 		}
 		c.StopAgent(a.ID)
 	case StopAll:
@@ -168,11 +168,11 @@ func (h Hands) do(a Action) error {
 			return err
 		}
 		return c.SetLimit(limit, h.Where)
-	case Rename: // on the page of any product: the name is the same in all
+	case Rename: // in the settings of any product: the name is the same in all
 		if len(now.Settings.Products) == 0 {
 			return h.Browse(now.Settings.Server + "/app")
 		}
-		return h.Browse(now.Settings.Server + "/app/" + now.Settings.Products[0].ID + "/outposts")
+		return h.Browse(now.Settings.Server + "/app/" + now.Settings.Products[0].ID + "/settings/outposts")
 	case KeepFolders:
 		return c.Change("products go on sharing a folder, "+h.Where, func(s *settings.Settings) error { s.KeepFolders = true; return nil })
 	case AddSite:

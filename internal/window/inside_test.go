@@ -17,6 +17,7 @@ type pretend struct {
 	broken error
 	silent bool // the page never says that it is ready
 	stuck  bool // the page never says its size
+	loses  bool // something else has the keyboard as soon as it comes up
 	made   int
 	did    []string // on the thread
 }
@@ -30,6 +31,9 @@ func (v *pretend) run(script string) {
 }
 func (v *pretend) place(o Open, size Size, first bool) {
 	v.did = append(v.did, fmt.Sprint("place ", size.W, " ", size.H, " ", first))
+	if v.loses {
+		v.left()
+	}
 }
 func (v *pretend) hide() {
 	v.did = append(v.did, "hide")
@@ -161,6 +165,15 @@ func TestInside(t *testing.T) {
 	if len(told) > 0 {
 		t.Error(<-told)
 	}
+}
+
+// It can lose the keyboard while it comes up. Then it is closed, and Outpost must not think that it is open: a question would never be seen.
+func TestInsideThatLosesTheKeyboard(t *testing.T) {
+	w, v, _ := pretending(t, func(v *pretend, _ *Config) { v.loses = true })
+	if err := w.Open(Open{At: &Point{X: 1, Y: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "hide")
 }
 
 // Where the window can't come up, the menu takes over at once, and only once.

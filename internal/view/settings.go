@@ -37,6 +37,12 @@ type Restart struct {
 	Title, Text, Label string
 }
 
+// forNew is the note of the menu. The window offers a Restart, so it has forAll, and nothing next to that offer.
+const (
+	forNew = "Changes count for agents that start from now on"
+	forAll = "Agents that run get a change when you restart them"
+)
+
 // Group is some settings that belong together.
 type Group struct {
 	Settings []Setting
@@ -131,9 +137,8 @@ func settingsOf(s control.State) Settings {
 			earlier++
 		}
 	}
-	if v.Restart = restart(earlier); v.Restart == nil {
-		v.Permissions.Notes = append(v.Permissions.Notes, "Agents that run get a change when you restart them")
-	}
+	v.Restart = restart(earlier)
+	v.Permissions.Notes = append(v.Permissions.Notes, forNew)
 	if v.Others.Settings != nil {
 		v.Others.Notes = []string{"They never get more than your own agents"}
 	}

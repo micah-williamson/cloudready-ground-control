@@ -299,4 +299,4 @@ To update, run `outpost stop`, then step 3 of your system above, then `outpost s
 
 ## Uninstall
 
-`outpost uninstall` disconnects the computer and removes the settings and the autostart. Then delete the program, and on Linux also `outpost-window` beside it.
+`outpost uninstall` disconnects the computer and removes the settings, the images of agents and the autostart. Then delete the program, and on Linux also `outpost-window` beside it.

@@ -80,7 +80,14 @@ func (s Settings) window() window.Settings {
 		if len(g.Settings) == 0 {
 			continue
 		}
-		one := window.Group{Name: g.name, Notes: g.Notes}
+		one := window.Group{Name: g.name}
+		for _, note := range g.Notes {
+			if note != forNew {
+				one.Notes = append(one.Notes, note)
+			} else if s.Restart == nil {
+				one.Notes = append(one.Notes, forAll)
+			}
+		}
 		for _, set := range g.Settings {
 			if len(set.Values) == 0 { // it can only be read
 				set.Value, set.Values = "", []Value{{"", set.Word}}

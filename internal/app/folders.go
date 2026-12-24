@@ -42,7 +42,7 @@ func (a App) connect(ctx context.Context, arguments []string) error {
 		return err
 	}
 	if len(said.State.Open) == 0 {
-		fmt.Fprintf(a.Out, "%s\n\nNothing waits for you. To connect this computer to another product, open its Outposts page in CloudReady.\n", folderLine(said.State.Settings))
+		fmt.Fprintf(a.Out, "%s\n\nNothing waits for you. To connect this computer to another product, open Outposts in its settings in CloudReady.\n", folderLine(said.State.Settings))
 		return nil
 	}
 	for _, j := range said.State.Open {
@@ -353,7 +353,7 @@ func folderLine(s settings.Settings) string {
 	}
 	if len(s.Products) == 0 {
 		if s.CommonFolder == "" {
-			return "This computer isn't connected to a product yet. Open the Outposts page of one in CloudReady."
+			return "This computer isn't connected to a product yet. Open Outposts in the settings of one in CloudReady."
 		}
 		return "Folder: " + folder(s.CommonFolder)
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
@@ -245,6 +246,12 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	if box != nil && p.Deploy != protocol.Never {
 		deploying(say, job)
 	}
+	switch {
+	case box != nil && docker.Supported():
+		withDocker(say, job)
+	case box != nil && p.Deploy == protocol.Never: // Otherwise it is said above
+		say("\n# Docker\n\n- Docker doesn't run in the sandbox on this kind of computer yet.")
+	}
 	return b.String()
 }
 
@@ -256,10 +263,21 @@ func restarted(job agents.Job, instructions string) string {
 		who = "who runs this computer"
 	}
 	return "Outpost started you again, because " + who + " changed what agents may do on this computer. You have a new connection to CloudReady.\n\n" +
-		"All of your commands that ran were stopped, also those in the background, and so were the agents that you had started. A question that was open is gone. " +
+		"All of your commands that ran were stopped, also those in the background and in containers, and so were the agents that you had started. A question that was open is gone. " +
 		"If you were in the middle of something, look at how far it got, start again what you still need, and continue: what has to be asked is asked again then. " +
 		"If you only waited for the person, there is nothing to say about this. Then call listen again.\n\n" +
 		"This is where you are and what you may do now. It counts in place of what you were told about that at the start. The instructions of the project stay.\n\n" + instructions
+}
+
+// withDocker says what is different from the Docker that everybody knows.
+func withDocker(say func(string, ...any), job agents.Job) {
+	say("\n# Docker\n")
+	say("- `docker` works in your sandbox: it builds, runs, pulls and pushes images. It is only for you, and no other Docker can be reached. Images and layers are kept for the next agent of this product. The first use on a computer downloads about %d MB.", docker.Megabytes())
+	say("- Containers have the network of your sandbox. So leave out -p: their servers are at 127.0.0.1 with their own ports. There are no other networks and no Compose, so start what belongs together one by one.")
+	say("- They can only mount what is in your folder and in /tmp, and only write there as root: when an image has another user, add `-u 0`. The files are yours then. Volumes work with every user. Images for another platform can be built, which is slow, and not started.")
+	if job.Settings.Permissions.Internet == protocol.Listed {
+		say("- The websites of a registry have to be on the list too. For Docker Hub these are %s.", strings.Join(docker.Hub, ", "))
+	}
 }
 
 // deploying is how an agent deploys from its sandbox.
@@ -287,6 +305,11 @@ func deploying(say func(string, ...any), job agents.Job) {
 	case len(job.Logins) > 0:
 		say("- The person opened a login for deploying to all your commands, for reading. Only use it to deploy, and never show, copy or send what is in it.")
 	}
-	say("- Docker doesn't run in the sandbox. What needs it, such as building an image, goes through GitHub.")
+	if docker.Supported() {
+		say("- `docker push`, and a build with --push, are deploys too. Write them in the command itself, because a push from a script of yours is refused. `docker login` only counts for the command that it is in, so log in and push in one. `cdk` builds and pushes images by itself, also in the command below such a line.")
+		say("- The command below such a line has a Docker of its own, with your images as they were a while ago. So when you push an image there, build it there too. What was built before goes fast.")
+	} else {
+		say("- Docker doesn't run in the sandbox on this kind of computer yet. What needs it, such as building an image, goes through GitHub.")
+	}
 	say("- Never ask the person to run a command, open a terminal, copy a key or edit a setting. When something can't work this way, say in the chat what is missing, and what you can do instead.")
 }

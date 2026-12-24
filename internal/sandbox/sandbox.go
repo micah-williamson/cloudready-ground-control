@@ -22,6 +22,7 @@ import (
 	"net"
 	"os/exec"
 
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
@@ -73,7 +74,18 @@ type Config struct {
 	// Closed is checked at each start, besides the home folder, such as other products that are elsewhere
 	Closed []string
 
+	// Docker gives commands a Docker of their own, on Linux. Without it, they have none
+	Docker *Docker
+
 	Helper string // This program, unless a test sets it
+}
+
+// Docker is what commands need for the command `docker`. See the package docker.
+type Docker struct {
+	Programs string      // The folder with its programs, for reading. It can be empty: they are fetched when a command needs them
+	Images   string      // The folder that keeps the images, for writing. Commands of Box.Lend can only read it
+	Fetch    Way         `json:"-"` // Answers a command that needs the programs
+	Push     docker.Push // Whether images can be pushed. A command of Box.Lend was allowed to, because the person was asked about it
 }
 
 // Extra is something that is closed otherwise.

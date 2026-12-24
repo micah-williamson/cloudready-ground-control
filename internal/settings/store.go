@@ -50,6 +50,17 @@ func (s Store) path(name string) string { return filepath.Join(s.Folder, name) }
 
 func (s Store) File() string { return s.path("settings.json") }
 
+// Docker is the folder for the programs and the images of the Docker that agents have. It can get large, so it isn't beside the settings, which people
+// make copies of, but where programs keep what they can fetch again.
+func (s Store) Docker() string {
+	if usual, err := os.UserConfigDir(); err == nil && os.Getenv("OUTPOST_HOME") == "" && s.Folder == filepath.Join(usual, "cloudready-outpost") {
+		if cache, err := os.UserCacheDir(); err == nil {
+			return filepath.Join(cache, "cloudready-outpost")
+		}
+	}
+	return s.Folder + "-docker"
+}
+
 // before is the file as the version of Outpost before folders for products left it.
 func (s Store) before() string { return s.path("settings-2.json") }
 
@@ -208,7 +219,7 @@ func remove(path string) error {
 func (s Store) Remove() error {
 	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Moves(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
-	var failed []error
+	failed := []error{os.RemoveAll(filepath.Join(s.Docker(), "programs")), os.RemoveAll(filepath.Join(s.Docker(), "images")), remove(s.Docker())}
 	for _, name := range append(append(names, unfinished...), s.Folder) {
 		failed = append(failed, remove(name))
 	}
@@ -262,8 +273,10 @@ func (s Store) refuses(full string, programs []string) error {
 	if filepath.Dir(full) == full || holds(full, home) {
 		return fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
 	}
-	if holds(s.Folder, full) || holds(full, s.Folder) {
-		return fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
+	for _, own := range []string{s.Folder, s.Docker()} {
+		if holds(own, full) || holds(full, own) {
+			return fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
+		}
 	}
 	if name, private := privateFolder(home, full); private {
 		return fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)

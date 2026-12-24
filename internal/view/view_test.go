@@ -272,7 +272,6 @@ func TestNotes(t *testing.T) {
 }
 
 func TestRestart(t *testing.T) {
-	const note = "Agents that run get a change when you restart them"
 	early := func(a *control.Agent) { a.Earlier = true }
 	for want, s := range map[string]control.State{
 		"": state(runs("a", "Shop", nil), runs("b", "Shop", func(a *control.Agent) { a.Restarting = true })),
@@ -284,8 +283,8 @@ func TestRestart(t *testing.T) {
 		if r := v.Restart; r != nil {
 			got = r.Title + ", " + r.Label
 		}
-		if got != want || slices.Contains(v.Permissions.Notes, note) != (want == "") {
-			t.Errorf("%q, %q", got, v.Permissions.Notes)
+		if notes := v.window().Groups[0].Notes; got != want || slices.Contains(notes, forNew) || slices.Contains(notes, forAll) != (want == "") {
+			t.Errorf("%q, %q", got, notes)
 		}
 	}
 

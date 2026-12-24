@@ -10,6 +10,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
 - **One folder for all projects.** You choose it once, such as `~/dev`. An agent starts in the project of its chat and can work across the others.
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
+- **Docker included.** Agents build, run and push images in their sandbox, without access to the Docker of your computer. On Linux.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
 - **In your taskbar.** See [which agents are running](#the-window), open their chats, answer what waits for you, change settings or stop them.
@@ -36,7 +37,7 @@ The usual way is to let your coding agent do it. In CloudReady, open Account set
 
 [Installing Outpost](docs/installing.md) has the same steps for each system, with how to check a download, so you can also follow them yourself. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
-Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, and nobody has seen the window on macOS or Windows yet, so reports and pull requests for macOS and Windows are welcome.
 
 ## How it works
 
@@ -49,7 +50,7 @@ CloudReady can only send a small, fixed set of messages. None of them can contai
 
 ## The folder of a product
 
-Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, on its Outposts page in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
+Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, under Outposts in its settings in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
 - **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
 - **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
@@ -73,7 +74,7 @@ When products share a folder and you give one of them another, Outpost lists the
 
 ## Who can use it
 
-You choose on the Outposts page of a product whether others in it can use your computer for their agents. Nobody can before you also said yes on the computer itself. "Only for me" there counts, whatever CloudReady says.
+You choose under Outposts in the settings of a product whether others in it can use your computer for their agents. Nobody can before you also said yes on the computer itself. "Only for me" there counts, whatever CloudReady says.
 
 - **Their agents run on your computer.** They use your logins for Claude Code and Git, and for deploying when you allow it. Pushes and commits have your name. They can open everything in the folder of that product.
 - **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
@@ -160,7 +161,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 
 ### After a change
 
-An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, in its menu, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying and the folder. The agent limit and the list of websites count at once.
+An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying and the folder. The agent limit and the list of websites count at once.
 
 - **They pick up where they left off**, in the same chat, and still know what was said. Each hears that it was restarted and what it may do now. One that waited for you goes on waiting.
 - **What an agent started is stopped**, such as a command that runs right now, a server in the background, and its own agents. Nothing of that goes on with the earlier permissions. The agent looks at how far it got.
@@ -192,6 +193,18 @@ An agent can show you a page of a server that it started. Outpost opens it in a 
 
 The guarded browser is available on Linux. The version for macOS is experimental and never reaches the public internet.
 
+### Docker
+
+On Linux, agents have a `docker` of their own in the sandbox. A project that needs Docker to build or deploy, such as one with AWS CDK, works without a change and without Docker installed. The Docker of your computer stays closed to agents, because whoever can use it can open every file of the computer.
+
+- **It is Docker's own program,** and runs in [gVisor](https://gvisor.dev), a kernel that is a program like any other. So it needs no more rights than the other commands of an agent. Builds and containers can't open your other files and logins, and the rules for websites count for them too.
+- **Outpost downloads it once,** when an agent uses it the first time: about 230 MB from Docker, Google and GitHub, checked against checksums that are part of Outpost. Building images for another kind of processor takes about 90 MB more.
+- **Images are kept for each product,** in `~/.cache/cloudready-outpost`: up to 10 GB for one product and 30 GB for all. Those that weren't used for 14 days are deleted. While an agent runs, its images can take 20 GB, or half of what is free.
+- **`docker push` is a deploy,** with the same permission. A push that is hidden in a script is refused.
+- **What doesn't work:** `-p`, networks of your own and Docker Compose. Containers have the network of the sandbox, so their servers are at `127.0.0.1` with their own ports. They can only mount folders of the product and `/tmp`, and write there as root, which makes files that are yours. Images for another kind of processor can be built, and not started.
+
+On macOS and Windows, agents in the sandbox don't have Docker yet. There, GitHub can build and deploy what needs it.
+
 ### Websites
 
 With "Only these websites", everything that isn't on your list is refused. Add websites with `outpost websites --add <name>`, or from "Refused websites" in the settings of Outpost.
@@ -200,7 +213,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
 - A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
-- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder.
+- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder. The same goes for images: a program that isn't Docker can upload one too, if it has a login for the registry.
 - Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created in the folder.
 - With the internet set to Allow, an agent can send out anything in the folder of its product, from all projects there. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
@@ -225,7 +238,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |
 | `outpost login`, `logout` | Log in or out of CloudReady. The permissions are kept, and the folders are suggested again |
-| `outpost uninstall` | Disconnect, and remove settings and autostart |
+| `outpost uninstall` | Disconnect, and remove settings, images of agents and autostart |
 
 Run `outpost help` for all commands and options.
 
@@ -239,6 +252,8 @@ Run `outpost help` for all commands and options.
 
 The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
 
+On Linux, `~/.cache/cloudready-outpost` has the [Docker](#docker) of the agents and their images. You can delete it while no agent runs.
+
 ## Building from source
 
 ```sh
@@ -250,3 +265,5 @@ See [Building Outpost](docs/building.md) for macOS, Windows, tests and reproduci
 ## License
 
 [MIT](LICENSE). `internal/systray` is a modified copy of [fyne.io/systray](https://github.com/fyne-io/systray), licensed under [Apache 2.0](internal/systray/LICENSE).
+
+The programs for [Docker](#docker) aren't part of Outpost. It downloads them from their own projects: [gVisor](https://github.com/google/gvisor), [Docker](https://github.com/moby/moby), containerd, runc, [Buildx](https://github.com/docker/buildx) and [BuildKit](https://github.com/moby/buildkit) under Apache 2.0, `docker-init` ([tini](https://github.com/krallin/tini)) under MIT, and [QEMU](https://www.qemu.org), only for other kinds of processors, under GPL 2.0.

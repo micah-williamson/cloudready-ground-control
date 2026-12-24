@@ -96,6 +96,9 @@ const deepest = 8
 // Look says what is in a command.
 func Look(command string) Found { return shown(look(command, 0), command) }
 
+// Called is Look for a program with its arguments.
+func Called(argv []string) Found { return call(argv, 0) }
+
 // shown keeps of Deploys and Commits what is in the command itself: a part of a command in a command can be written in another way.
 func shown(f Found, command string) Found {
 	elsewhere := func(part string) bool { return !strings.Contains(command, part) }
@@ -414,12 +417,12 @@ func hub(args []string) Found {
 // For each program, the words that go live. The first ones that aren't options are compared: "kubectl -n shop apply" has one in between.
 var tools = map[string][]string{
 	"terraform": {"apply", "destroy"}, "tofu": {"apply", "destroy"}, "terragrunt": {"apply", "destroy", "run-all"}, "pulumi": {"up", "update", "destroy"},
-	"cdk": {"deploy", "destroy"}, "sst": {"deploy", "remove"}, "serverless": {"deploy", "remove"}, "sls": {"deploy", "remove"}, "sam": {"deploy", "delete", "sync"},
+	"cdk": {"deploy", "destroy", "publish-assets"}, "sst": {"deploy", "remove"}, "serverless": {"deploy", "remove"}, "sls": {"deploy", "remove"}, "sam": {"deploy", "delete", "sync"},
 	"kubectl": {"apply", "create", "delete", "replace", "patch", "edit", "scale", "set", "rollout", "run", "expose", "drain"},
 	"helm":    {"install", "upgrade", "uninstall", "rollback"}, "netlify": {"deploy"}, "wrangler": {"deploy", "publish", "rollback"}, "firebase": {"deploy"},
 	"fly": {"deploy", "launch", "scale"}, "flyctl": {"deploy", "launch", "scale"}, "railway": {"up", "deploy", "redeploy"}, "eb": {"deploy", "create", "terminate"},
 	"heroku": {"container:release", "releases:rollback", "pipelines:promote"}, "gcloud": {"deploy", "delete"}, "az": {"deploy", "up", "delete"}, "cap": {"deploy"},
-	"docker": {"push"}, "podman": {"push"}, "skaffold": {"run", "deploy"}, "argocd": {"sync"},
+	"cdk-assets": {"publish"}, "skaffold": {"run", "deploy"}, "argocd": {"sync"},
 	"cargo": {"publish"}, "poetry": {"publish"}, "uv": {"publish"}, "hatch": {"publish"}, "twine": {"upload"}, "gem": {"push"}, "goreleaser": {"release"},
 	"npm": {"publish", "unpublish"}, "pnpm": {"publish", "deploy"}, "yarn": {"publish"}, "bun": {"publish"}, "lerna": {"publish"}, "changeset": {"publish"},
 }
@@ -443,6 +446,9 @@ func deploys(name string, args []string) (word string, ok bool) {
 		return "", false
 	}
 	listed := func(a string) bool { return slices.Contains(tools[name], a) }
+	if word, ok := Uploads(name, args); ok {
+		return word, true
+	}
 	switch name {
 	case "make", "just", "task", "rake", "gulp", "grunt", "mage", "ant", "mvn", "gradle", "gradlew", "mvnw":
 		return one(plain, goesLive)
@@ -468,6 +474,39 @@ func deploys(name string, args []string) (word string, ok bool) {
 		}
 	}
 	return one(at, listed)
+}
+
+// Programs that upload images, besides Docker and those that take the same words.
+var registries = map[string][]string{
+	"skopeo": {"copy", "sync", "delete"}, "crane": {"push", "copy", "cp", "append", "mutate", "rebase", "tag", "delete"}, "oras": {"push", "copy", "cp", "attach", "tag", "delete"},
+	"regctl": {"copy", "cp", "import", "mod", "put", "delete"}, "ko": {"build", "publish", "apply", "create", "resolve"}, "buildctl": nil,
+	"docker": nil, "podman": nil, "nerdctl": nil, "buildah": nil, "docker-compose": nil, "podman-compose": nil, "docker-buildx": nil, "buildx": nil,
+}
+
+// Uploads says whether an image or a part of it goes to a registry, and which word says so. All words count and not only the first ones, because there can
+// be any number of options with values before that one, and a build can push as well.
+func Uploads(name string, args []string) (word string, ok bool) {
+	words, known := registries[name]
+	if !known {
+		return "", false
+	}
+	for i, a := range args {
+		if a == "push" || slices.Contains(words, a) || a == "create" && slices.Contains(args[:i], "imagetools") ||
+			a == "--push" || strings.HasPrefix(a, "--push=") && a != "--push=false" {
+			return a, true
+		}
+		option, value, has := strings.Cut(a, "=")
+		if !has && i+1 < len(args) {
+			value = args[i+1]
+		}
+		if strings.HasPrefix(a, "-o") && a != "-o" { // such as -otype=registry
+			option, value = "-o", a[2:]
+		}
+		if slices.Contains([]string{"-o", "--output", "--cache-to", "--export-cache"}, option) && (strings.Contains(value, "registry") || strings.Contains(value, "push")) {
+			return a, true
+		}
+	}
+	return "", false
 }
 
 var (
