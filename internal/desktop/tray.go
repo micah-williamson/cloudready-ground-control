@@ -185,7 +185,7 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 			e.update(item)
 		} else {
 			e = &entry{key: item.Key, shown: item}
-			e.item = systray.Insert(above, next, systray.Entry{Title: label(item.Text), Separator: item.Line, Disabled: item.Gray, Checkable: item.Choice, Checked: item.Chosen})
+			e.item = systray.Insert(above, next, systray.Entry{Title: label(runtime.GOOS, item.Text), Separator: item.Line, Disabled: item.Gray, Checkable: item.Choice, Checked: item.Chosen})
 		}
 		e.items = t.show(e.item, e.items, item.Items, false)
 		if !stay[item.Key] && !item.Line && len(item.Items) == 0 {
@@ -203,7 +203,7 @@ func (e *entry) update(item menu.Item) {
 	e.shown, e.pressed = item, false
 	e.mu.Unlock()
 	if item.Text != before.Text {
-		e.item.SetTitle(label(item.Text))
+		e.item.SetTitle(label(runtime.GOOS, item.Text))
 	}
 	if item.Gray != before.Gray {
 		if item.Gray {
@@ -235,9 +235,9 @@ func (t *tray) listen(e *entry) {
 	}
 }
 
-// label writes a text so that no character of it counts as the mark for a key.
-func label(text string) string {
-	switch runtime.GOOS {
+// label writes a text so that no character of it counts as the mark for a key on this system.
+func label(system, text string) string {
+	switch system {
 	case "linux":
 		return strings.ReplaceAll(text, "_", "__")
 	case "windows":

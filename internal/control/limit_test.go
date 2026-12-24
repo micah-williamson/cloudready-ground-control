@@ -113,4 +113,8 @@ func TestWhatThisComputerIsCalled(t *testing.T) {
 	r.states("start_1", "starting running")
 	r.server.Send(protocol.Name{Start: "start_1", Name: "Gift wrapping"})
 	fake.Eventually(t, "the new name of the chat", func() bool { return r.Look().Agents[0].Name == "Gift wrapping" })
+	renamed := fake.Shared
+	renamed.Name = "Shop and more"
+	r.server.Has(renamed)
+	fake.Eventually(t, "the new name of its product", func() bool { return r.Look().Agents[0].Product == "Shop and more" })
 }

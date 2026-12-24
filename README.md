@@ -12,7 +12,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
-- **In your taskbar.** See which agents are running, open their chats, change permissions or stop them.
+- **In your taskbar.** See [which agents are running](#the-menu), open their chats, answer what waits for you, change settings or stop them.
 - **Linux, macOS and Windows.**
 
 Outpost starts [Claude Code](https://claude.com/claude-code). Support for other agents is planned.
@@ -67,7 +67,20 @@ You choose on the Outposts page of a product whether others in it can use your c
 - **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
 - **You see whose agents are there**, and can stop them. You don't see what their chats are about. But whoever runs a computer could read what agents did on it.
 - **They get no window on your desktop**, and can't take over agents in your terminals.
-- **The agent limit** counts yours and theirs together. `outpost permissions --agent-limit <number>` changes it.
+- **The [agent limit](#the-menu)** counts yours and theirs together.
+
+## The menu
+
+The icon of Outpost is in the taskbar, or in the menu bar of a Mac. Its menu has the same names for this computer and for the chats as CloudReady, also after you rename one.
+
+- **What waits for you** is at the top, such as a push to main, a new product or a website. A question of an agent in your own chat is answered in the chat. One of an agent of someone else can be answered here.
+- **Your agents** come next, by product. Each has "Open chat" and "Stop this agent".
+- **Agents of others** show whose they are and for which product, and nothing of their chats. You can stop them.
+- **Migrate terminal agents** lists your agents that run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
+- **Agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
+- **Folders, permissions and refused websites** can be changed here too.
+
+While the menu is open, its entries stay where they are. On Cinnamon this ends after 15 seconds, because it doesn't tell Outpost when a menu closes.
 
 ## When an agent can't continue
 
@@ -169,6 +182,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost folder` | Change the folder of one product with a command |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions |
+| `outpost limit` | Show or change how many agents run at a time |
 | `outpost approve` | Answer what waits for you |
 | `outpost websites` | Show or change the list of allowed websites |
 | `outpost logins` | Show or change the logins that agents can use to deploy |

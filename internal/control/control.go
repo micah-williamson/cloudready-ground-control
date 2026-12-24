@@ -363,9 +363,16 @@ func (c *Control) Look() State {
 		}
 	}
 	for _, a := range c.live {
+		product, yours := a.product.Name, a.yours()
+		if p := c.settings.Product(a.product.ID); p != nil { // it can have another name since the agent started
+			product = p.Name
+		}
+		for i := range yours {
+			yours[i].Product = product
+		}
 		s.Agents = append(s.Agents, Agent{
-			Start: a.start, By: a.by, Chat: a.chat, Name: a.name, Product: a.product.Name, Folder: settings.Show(a.project), State: a.state, Since: a.since,
-			Asks: len(a.asks) - len(a.yours()), Yours: a.yours(), Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
+			Start: a.start, By: a.by, Chat: a.chat, Name: a.name, Product: product, Folder: settings.Show(a.project), State: a.state, Since: a.since,
+			Asks: len(a.asks) - len(yours), Yours: yours, Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
 			Earlier: a.state != protocol.Waiting && c.earlier(a), Takes: a.takes != nil,
 		})
 	}
