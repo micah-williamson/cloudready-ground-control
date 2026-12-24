@@ -35,7 +35,7 @@ type memory struct {
 	all  []start
 }
 
-// recall reads the file. Agents that were there when Outpost crashed are gone, so they are stopped.
+// recall reads the file. Agents that were there when Outpost crashed are gone, so they are cut off.
 func recall(path string) (*memory, error) {
 	m := &memory{path: path}
 	data, err := private.Read(path, 1<<20)
@@ -52,7 +52,7 @@ func recall(path string) (*memory, error) {
 	}
 	for i := range m.all {
 		if !m.all[i].State.Ends() {
-			m.all[i].AgentState = protocol.AgentState{Start: m.all[i].Start, State: protocol.Stopped}
+			m.all[i].AgentState = protocol.AgentState{Start: m.all[i].Start, State: protocol.CutOff}
 		}
 	}
 	return m, nil

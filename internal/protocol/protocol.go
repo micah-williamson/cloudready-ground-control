@@ -341,14 +341,17 @@ const (
 	Running  State = "running"
 	// Declined on the desktop.
 	Declined State = "declined"
-	// Stopped by the person, by CloudReady, or because Outpost ends.
+	// Stopped by the person, by CloudReady, or by something that they changed. It doesn't start again by itself.
 	Stopped State = "stopped"
+	// CutOff: it was here when Outpost ended or crashed, and nobody had stopped it. CloudReady starts another one in its place once Outpost is back. Before
+	// Sharing this is Stopped.
+	CutOff State = "cut-off"
 	// Failed: it couldn't start, or it broke.
 	Failed State = "failed"
 )
 
 // Ends says that nothing comes after this state. Another agent for the chat takes a new Start.
-func (s State) Ends() bool { return s == Declined || s == Stopped || s == Failed }
+func (s State) Ends() bool { return s == Declined || s == Stopped || s == CutOff || s == Failed }
 
 type Reason string
 
@@ -807,7 +810,7 @@ func (p Permissions) Check() error {
 
 func (m Agent) check() error { return AgentState(m).check() }
 func (a AgentState) check() error {
-	if err := first(id("start", a.Start), oneOf("state", a.State, Waiting, Starting, Running, Declined, Stopped, Failed)); err != nil {
+	if err := first(id("start", a.Start), oneOf("state", a.State, Waiting, Starting, Running, Declined, Stopped, CutOff, Failed)); err != nil {
 		return err
 	}
 	if a.State != Failed {

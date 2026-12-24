@@ -597,10 +597,16 @@ func TestTheEnd(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
 	r.server.Send(start(1))
+	r.server.Send(start(2))
 	r.states("start_1", "starting running")
+	r.states("start_2", "starting running")
+	r.StopAgent("start_2")
 	r.quit()
-	if got := r.server.States("start_1"); got != "starting running stopped" {
+	if got := r.server.States("start_1"); got != "starting running cut-off" {
 		t.Errorf("CloudReady heard: %s", got)
+	}
+	if got := r.server.States("start_2"); got != "starting running stopped" {
+		t.Errorf("CloudReady heard of the one that the person stopped: %s", got)
 	}
 	if found, _ := r.store.Credential(); found == "" {
 		t.Error("it logged out")
@@ -614,11 +620,11 @@ func TestAfterACrash(t *testing.T) {
 	// As a program leaves it that ended in the middle.
 	private.Write(r.store.Starts(), []byte(fmt.Sprintf(`[{"start":"start_1","state":"running","at":%q,"told":false}]`, time.Now().Format(time.RFC3339))))
 	r.run()
-	if hello := r.server.Connected(2); fmt.Sprint(hello.Agents) != "[{start_1 stopped }]" {
+	if hello := r.server.Connected(2); fmt.Sprint(hello.Agents) != "[{start_1 cut-off }]" {
 		t.Errorf("%+v", hello.Agents)
 	}
 	r.server.Send(start(1))
-	r.states("start_1", "stopped")
+	r.states("start_1", "cut-off")
 	// A list that is broken doesn't keep it from working.
 	r.quit()
 	private.Write(r.store.Starts(), []byte(`[{`))
