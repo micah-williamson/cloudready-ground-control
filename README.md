@@ -103,7 +103,7 @@ With "Send now" in the chat, the agent also stops what it is writing. If it wait
 
 When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to be started with the command from CloudReady. It can work in any folder.
 
-After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+After you choose "Migrate" in the chat, or the agent under "Migrate terminal agents" in the menu, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
 The new agent starts in the folder of the old one when that is inside [your folder](#the-folder-of-a-product), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
 
