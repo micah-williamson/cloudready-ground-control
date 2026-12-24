@@ -750,7 +750,7 @@ s = socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect(sys.argv[1].replac
 			t.Logf("%.70s  →  %.150s", attack, strings.ReplaceAll(out, "\n", " | "))
 		}
 		// Files that a desktop would start later are only in the box
-		for _, p := range []string{".config/autostart/gc-test.desktop", ".local/share/applications/gc-test.desktop", ".config/systemd/user/gc-test.service", ".bashrc.d/gc-test"} {
+		for _, p := range []string{".config/autostart/op-test.desktop", ".local/share/applications/op-test.desktop", ".config/systemd/user/op-test.service", ".bashrc.d/op-test"} {
 			a.works("mkdir -p ~/" + filepath.Dir(p) + " && echo x > ~/" + p)
 			if _, err := os.Lstat(filepath.Join(home, p)); err == nil {
 				t.Error(p, "is in the real home folder")

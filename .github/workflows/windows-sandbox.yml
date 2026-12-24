@@ -67,7 +67,7 @@ jobs:
           1 > finished
           '@ > C:\op\test.ps1
           icacls C:\op /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-          $password = ConvertTo-SecureString "Gc-$(New-Guid)" -AsPlainText -Force
+          $password = ConvertTo-SecureString "Op-$(New-Guid)" -AsPlainText -Force
           New-LocalUser person -Password $password | Out-Null
           Add-LocalGroupMember -SID S-1-5-32-545 -Member person
           Start-Process pwsh -Credential ([pscredential]::new('person', $password)) -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\op -ArgumentList '-NoProfile', '-File', 'C:\op\test.ps1'
