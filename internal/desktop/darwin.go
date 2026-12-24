@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 // The texts are arguments, so that none of them is read as a script.
@@ -21,7 +22,7 @@ set r to display dialog (item 1 of a) & return & return & (item 2 of a) with tit
 return button returned of r
 end run`
 
-func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
+func question(ctx context.Context, q ask.Question, _ func(string)) (ask.Answer, error) {
 	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", dialog, q.Title, q.Text, q.Yes, q.No, name, q.Other).Output()
 	switch {
 	case err != nil:
@@ -74,3 +75,18 @@ func open(address string, _ func(string, ...any)) error {
 }
 
 func screen() []string { return os.Environ() }
+
+const alert = `on run a
+activate
+display dialog (item 1 of a) & return & return & (item 2 of a) with title (item 3 of a) buttons {"OK"} default button 1 with icon caution
+end run`
+
+func message(ctx context.Context, title, text string) error {
+	return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", alert, title, text, name).Run()
+}
+
+// lacks says nothing: the web view is a part of macOS.
+func lacks(string) sandbox.Problem { return sandbox.Problem{} }
+
+// WindowProblems says what the window lacks on this computer.
+func (*Desktop) WindowProblems() []sandbox.Problem { return nil }

@@ -24,6 +24,12 @@ type Open struct {
 	Toggle bool `json:"toggle,omitempty"`
 	// Limit opens the settings at the agent limit.
 	Limit bool `json:"limit,omitempty"`
+	// Ask is the ID of one of the Asks, which the window opens at.
+	Ask string `json:"ask,omitempty"`
+	// Front says that the person wants to see it now, so it comes before all others and gets the keyboard. One that opens by itself doesn't.
+	Front bool `json:"front,omitempty"`
+	// Token is what the desktop gave to what the person pressed. On Linux, some only let a window come to the front with that.
+	Token string `json:"token,omitempty"`
 }
 
 // Point is a place on the screen, as the desktop gave it.

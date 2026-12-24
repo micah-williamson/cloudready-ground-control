@@ -26,7 +26,11 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if err := run(); err != nil {
+	do := run
+	if len(os.Args) == 2 && os.Args[1] == "check" {
+		do = load // whether everything is installed that it needs
+	}
+	if err := do(); err != nil {
 		fmt.Fprintln(os.Stderr, "outpost-window:", err)
 		os.Exit(1)
 	}

@@ -52,13 +52,25 @@ func (t *tray) window(over <-chan struct{}) {
 		case <-time.After(10 * time.Second):
 		}
 	}
+	var tried chan<- error
+	for t.has(over, tried) {
+		select {
+		case tried = <-t.desktop.again():
+		case <-over:
+			return
+		}
+	}
+}
+
+// has is while there is a window: until over is closed, or until the window can't open any more, which it says. tried hears whether it could.
+func (t *tray) has(over <-chan struct{}, tried chan<- error) (lost bool) {
 	p := &panel{hands: t.hands, lost: make(chan struct{})}
 	p.hands.Where = "in the window"
 	w := window.New(window.Config{
 		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
 		Lost: func(error) {
 			t.desktop.works(nil)
-			systray.SetOnPressed(nil)
+			iconDoes(nil)
 			close(p.lost)
 			t.again()
 		},
@@ -66,18 +78,30 @@ func (t *tray) window(over <-chan struct{}) {
 	defer w.End()
 	p.window = w
 	p.show(view.Of(t.c.Look()))
-	if w.Try() == nil {
+	err := w.Try()
+	if err == nil {
 		t.desktop.works(p)
-		systray.SetOnPressed(p.pressed)
+		iconDoes(p.pressed)
 		select {
 		case <-p.lost: // just now
 			t.desktop.works(nil)
-			systray.SetOnPressed(nil)
+			iconDoes(nil)
 		default:
 		}
 		t.again()
 	}
-	<-over
+	if tried != nil {
+		tried <- err
+	}
+	if err != nil {
+		return true
+	}
+	select {
+	case <-over:
+		return false
+	case <-p.lost:
+		return true
+	}
 }
 
 // openWindow is pressed in the menu, where a desktop shows that although there is a window.
@@ -285,7 +309,7 @@ func (t *tray) listen(e *entry) {
 		e.mu.Unlock()
 		if p, _ := t.desktop.inWindow(); press.Do == openWindow {
 			if p != nil {
-				go p.comes(window.Open{})
+				go p.comes(window.Open{Token: token()})
 			}
 		} else if !off && press.Do != "" {
 			t.hands.Do(press) // a failure is in the log, and the menu goes on showing what counts

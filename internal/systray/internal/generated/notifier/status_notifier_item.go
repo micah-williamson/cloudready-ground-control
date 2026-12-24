@@ -29,6 +29,9 @@ var (
 				{Name: "delta", Type: "i", Direction: "in"},
 				{Name: "orientation", Type: "s", Direction: "in"},
 			}},
+			{Name: "ProvideXdgActivationToken", Args: []introspect.Arg{
+				{Name: "token", Type: "s", Direction: "in"},
+			}},
 		},
 		Signals: []introspect.Signal{{Name: "NewTitle"},
 			{Name: "NewIcon"},
@@ -215,15 +218,18 @@ type StatusNotifierItemer interface {
 	SecondaryActivate(x int32, y int32) (err *dbus.Error)
 	// Scroll is org.kde.StatusNotifierItem.Scroll method.
 	Scroll(delta int32, orientation string) (err *dbus.Error)
+	// ProvideXdgActivationToken is org.kde.StatusNotifierItem.ProvideXdgActivationToken method.
+	ProvideXdgActivationToken(token string) (err *dbus.Error)
 }
 
 // ExportStatusNotifierItem exports the given object that implements org.kde.StatusNotifierItem on the bus.
 func ExportStatusNotifierItem(conn *dbus.Conn, path dbus.ObjectPath, v StatusNotifierItemer) error {
 	return conn.ExportSubtreeMethodTable(map[string]interface{}{
-		"ContextMenu":       v.ContextMenu,
-		"Activate":          v.Activate,
-		"SecondaryActivate": v.SecondaryActivate,
-		"Scroll":            v.Scroll,
+		"ContextMenu":               v.ContextMenu,
+		"Activate":                  v.Activate,
+		"SecondaryActivate":         v.SecondaryActivate,
+		"Scroll":                    v.Scroll,
+		"ProvideXdgActivationToken": v.ProvideXdgActivationToken,
 	}, path, InterfaceStatusNotifierItem)
 }
 
@@ -259,6 +265,11 @@ func (*UnimplementedStatusNotifierItem) Scroll(delta int32, orientation string) 
 	return
 }
 
+func (*UnimplementedStatusNotifierItem) ProvideXdgActivationToken(token string) (err *dbus.Error) {
+	err = &dbus.ErrMsgUnknownMethod
+	return
+}
+
 // NewStatusNotifierItem creates and allocates org.kde.StatusNotifierItem.
 func NewStatusNotifierItem(object dbus.BusObject) *StatusNotifierItem {
 	return &StatusNotifierItem{object}
@@ -290,6 +301,12 @@ func (o *StatusNotifierItem) SecondaryActivate(ctx context.Context, x int32, y i
 // Scroll calls org.kde.StatusNotifierItem.Scroll method.
 func (o *StatusNotifierItem) Scroll(ctx context.Context, delta int32, orientation string) (err error) {
 	err = o.object.CallWithContext(ctx, InterfaceStatusNotifierItem+".Scroll", 0, delta, orientation).Store()
+	return
+}
+
+// ProvideXdgActivationToken calls org.kde.StatusNotifierItem.ProvideXdgActivationToken method.
+func (o *StatusNotifierItem) ProvideXdgActivationToken(ctx context.Context, token string) (err error) {
+	err = o.object.CallWithContext(ctx, InterfaceStatusNotifierItem+".ProvideXdgActivationToken", 0, token).Store()
 	return
 }
 

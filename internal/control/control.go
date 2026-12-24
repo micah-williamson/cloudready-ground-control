@@ -981,6 +981,7 @@ func (c *Control) approved(a *agent) error {
 	}
 	c.log("Waiting to be approved on this computer: %s", a.about())
 	question := StartQuestion(a.by, a.product.Name, settings.Show(a.project), a.takes != nil)
+	question.ID = a.start
 	asking, answered := context.WithCancel(a.ctx)
 	defer answered() // takes the question away when it was answered in another place
 	go c.question(asking, a.again, question, func(yes bool) { c.Decide(a.start, yes) })

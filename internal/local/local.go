@@ -32,6 +32,9 @@ const (
 	UndoMove   = "undo-move"
 	FinishMove = "finish-move"
 	Quit       = "quit"
+	// Front opens the window, or brings it to the front. That is all it does: it is for whoever starts Outpost from the apps while it runs, and it never
+	// answers anything.
+	Front = "front"
 )
 
 type asks struct {
@@ -43,6 +46,18 @@ type asks struct {
 	// Folder is for PlanMove, and Projects are for Move.
 	Folder   string   `json:"folder"`
 	Projects []string `json:"projects"`
+	// Token is for Front: what the desktop gave to the one that the person pressed, so that the window can come to the front.
+	Token string `json:"token"`
+}
+
+// Running is the Outpost that answers.
+type Running struct {
+	Control *control.Control
+	// NoIcon says why there is no icon in the taskbar, or nothing.
+	NoIcon func() string
+	// Front opens the window, and says why when that doesn't work.
+	Front func(token string) error
+	Quit  func()
 }
 
 // Said is the answer.
@@ -68,8 +83,11 @@ const patience = 5 * time.Second
 // moving is how long everything about moving projects can take: all of their files are looked at.
 const moving = 15 * time.Minute
 
+// opening is how long the window can take, also when Outpost has just started.
+const opening = 50 * time.Second
+
 // Serve answers until ctx ends. Only one program can do that, so Outpost needs the lock before.
-func Serve(ctx context.Context, path string, c *control.Control, noIcon func() string, quit func()) error {
+func Serve(ctx context.Context, path string, r Running) error {
 	os.Remove(path) // left behind by one that crashed
 	socket, err := net.Listen("unix", path)
 	if err != nil {
@@ -92,13 +110,14 @@ func Serve(ctx context.Context, path string, c *control.Control, noIcon func() s
 				time.Sleep(time.Second / 10)
 				continue
 			}
-			go serve(line, c, noIcon, quit)
+			go serve(line, r)
 		}
 	}()
 	return nil
 }
 
-func serve(line net.Conn, c *control.Control, noIcon func() string, quit func()) {
+func serve(line net.Conn, r Running) {
+	c := r.Control
 	defer line.Close()
 	line.SetDeadline(time.Now().Add(patience))
 	var asked asks
@@ -133,12 +152,16 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 		}
 		said.Failed, said.Reasons = failed(err), moves.Reasons(err)
 	case Quit:
-		defer quit()
+		defer r.Quit()
+	case Front:
+		line.SetDeadline(time.Now().Add(opening))
+		json.MarshalWrite(line, Said{Failed: failed(r.Front(asked.Token))})
+		return
 	default:
 		return
 	}
 	if asked.Do == Look {
-		said.NoIcon = noIcon()
+		said.NoIcon = r.NoIcon()
 	}
 	said.State = c.Look()
 	json.MarshalWrite(line, said)
@@ -166,6 +189,15 @@ func Agree(path string, agreed control.Agreed) (Said, error) {
 	return send(path, asks{Do: Connect, Agreed: agreed})
 }
 
+// ToFront is Front.
+func ToFront(path, token string) error {
+	said, err := send(path, asks{Do: Front, Token: token})
+	if err == nil && said.Failed != "" {
+		err = errors.New(said.Failed)
+	}
+	return err
+}
+
 func send(path string, what asks) (Said, error) {
 	var said Said
 	line, err := net.DialTimeout("unix", path, patience)
@@ -176,6 +208,8 @@ func send(path string, what asks) (Said, error) {
 	line.SetDeadline(time.Now().Add(patience))
 	if slices.Contains([]string{PlanMove, Move, UndoMove, FinishMove}, what.Do) {
 		line.SetDeadline(time.Now().Add(moving))
+	} else if what.Do == Front {
+		line.SetDeadline(time.Now().Add(opening))
 	}
 	if err := json.MarshalWrite(line, what); err != nil {
 		return said, err

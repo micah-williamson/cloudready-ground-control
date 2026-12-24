@@ -2,6 +2,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/apps"
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/background"
 	"github.com/oknormal/cloudready-outpost/internal/control"
@@ -46,8 +48,10 @@ type App struct {
 	Terminal      ask.Terminal
 	Runner        agents.Runner
 	Service       background.Service
-	Icon          Icon
-	Times         link.Times
+	// Apps is where people find Outpost to open its window. Without it, it isn't put there.
+	Apps  apps.Place
+	Icon  Icon
+	Times link.Times
 	// Together says which folders belong to one repository, for the folder of a product.
 	Together func(ctx context.Context, folder, path string) ([]string, error)
 	// Pick is the folder question of the system.
@@ -60,6 +64,10 @@ type App struct {
 	Problems func(context.Context) []sandbox.Problem
 	// PageProblems is the same for the window in which agents show pages.
 	PageProblems func() []sandbox.Problem
+	// WindowProblems is the same for the window of Outpost itself.
+	WindowProblems func() []sandbox.Problem
+	// Tell shows something to a person who has no terminal.
+	Tell func(title, text string) error
 	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
 	Repositories func(ctx context.Context, folder string) ([]string, error)
 	// Terminals gives what finds agents in terminals that are connected to a CloudReady. Without it, none are found, and none can be ended.
@@ -74,6 +82,9 @@ type Icon interface {
 	Show(over <-chan struct{}, c *control.Control, quit func())
 	// Missing says why there is none, or nothing when it is there.
 	Missing() string
+	// Front opens the window, or brings it to the front. token is what the desktop gave for that to the one that the person pressed. When the window can't
+	// open, it says to them why.
+	Front(token string) error
 }
 
 type command struct {
@@ -83,6 +94,7 @@ type command struct {
 
 func commands() []command {
 	return []command{
+		{"open", "Open the window of Outpost, and start Outpost when it isn't running", App.open},
 		{"install", "Connect this computer to CloudReady. Copy the command with its key from there", App.install},
 		{"connect", "Answer whether this computer is connected to a product, who can use it, and where its folder is", App.connect},
 		{"folders", "Show the folder of each product, give them others, and move their projects there or back", App.folders},
@@ -785,6 +797,11 @@ func (a App) start(ctx context.Context, arguments []string) error {
 	if _, err := a.Store.Load(); err != nil {
 		return err
 	}
+	if a.Apps != nil {
+		if err := a.Apps.Add(a.Program); err != nil { // it runs all the same
+			fmt.Fprintf(a.Out, "\nOutpost couldn't be put among your apps: %v\n", err)
+		}
+	}
 	if _, err := local.Ask(a.Store.Socket(), local.Reload, "", false); errors.Is(err, local.ErrNotRunning) {
 		err := a.Service.Install(a.Program)
 		if errors.Is(err, background.ErrOnlyNow) {
@@ -813,6 +830,55 @@ func (a App) start(ctx context.Context, arguments []string) error {
 		case <-time.After(time.Second / 5):
 		}
 	}
+}
+
+// open is what the entry among the apps does. All that it says to the one that runs is to open its window.
+func (a App) open(ctx context.Context, arguments []string) error {
+	if _, err := a.flags("open", arguments, nil); err != nil {
+		return err
+	}
+	err := a.front(ctx)
+	if err != nil && a.Tell != nil { // whoever pressed the entry sees no terminal
+		a.Tell("Outpost can’t open", err.Error())
+	}
+	return err
+}
+
+func (a App) front(ctx context.Context) error {
+	token := cmp.Or(os.Getenv("XDG_ACTIVATION_TOKEN"), os.Getenv("DESKTOP_STARTUP_ID"))
+	started := false
+	for end := time.Now().Add(20 * time.Second); ; {
+		err := local.ToFront(a.Store.Socket(), token)
+		if !errors.Is(err, local.ErrNotRunning) {
+			return err
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("Outpost didn’t start. The log may say why: %s", settings.Show(a.Store.Log()))
+		}
+		if !started && !a.running() {
+			if _, err := a.Store.Load(); errors.Is(err, settings.ErrNone) {
+				return errors.New("Outpost isn’t set up on this computer. Copy the setup command in CloudReady, under Outposts")
+			}
+			if err := a.Service.Install(a.Program); err != nil && !errors.Is(err, background.ErrOnlyNow) {
+				return fmt.Errorf("Outpost couldn’t be started: %w", err)
+			}
+			started = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second / 10):
+		}
+	}
+}
+
+// running says whether there is one, also while it is still starting or stopping its agents.
+func (a App) running() bool {
+	unlock, err := private.TryLock(a.Store.Running())
+	if err == nil {
+		unlock()
+	}
+	return errors.Is(err, private.ErrLocked)
 }
 
 func (a App) run(ctx context.Context, arguments []string) error {
@@ -852,7 +918,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	}
 	ctx, quit := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer quit()
-	if err := local.Serve(ctx, a.Store.Socket(), c, a.Icon.Missing, quit); err != nil {
+	if err := local.Serve(ctx, a.Store.Socket(), local.Running{Control: c, NoIcon: a.Icon.Missing, Front: a.Icon.Front, Quit: quit}); err != nil {
 		return fmt.Errorf("other commands couldn't reach Outpost: %w", err)
 	}
 	over := make(chan struct{})
@@ -928,6 +994,11 @@ func (a App) uninstall(ctx context.Context, arguments []string) error {
 	}
 	if err := a.Service.Remove(); err != nil {
 		return err
+	}
+	if a.Apps != nil {
+		if err := a.Apps.Remove(); err != nil {
+			return err
+		}
 	}
 	// Broken settings or no connection must not keep anyone from uninstalling. Then the person ends the login in CloudReady.
 	ended := true

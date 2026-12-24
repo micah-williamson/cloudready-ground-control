@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/oknormal/cloudready-outpost/internal/app"
+	"github.com/oknormal/cloudready-outpost/internal/apps"
 	"github.com/oknormal/cloudready-outpost/internal/background"
 	"github.com/oknormal/cloudready-outpost/internal/browser"
 	"github.com/oknormal/cloudready-outpost/internal/claude"
@@ -53,9 +54,10 @@ func run() error {
 	person := &desktop.Desktop{Program: program, Version: version, Folder: filepath.Join(store.Folder, "window")}
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
-		Desktop: person, Icon: person, Open: person.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
-		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
-		Repositories: repositories.Paths, Together: repositories.Together, Pick: person.ChooseFolder, ChooseLimit: person.ChooseLimit,
+		Desktop: person, Icon: person, Open: person.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Apps: apps.OfPerson{Icon: desktop.AppIcon, Folder: store.Folder}, Tell: person.Tell, Times: link.Usual, Problems: sandbox.Problems,
+		PageProblems:   func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
+		WindowProblems: person.WindowProblems,
+		Repositories:   repositories.Paths, Together: repositories.Together, Pick: person.ChooseFolder, ChooseLimit: person.ChooseLimit,
 		Terminals: func(server string) control.Terminals {
 			return &terminals.Finder{Server: server, Program: claude.Installed, States: claude.States}
 		},

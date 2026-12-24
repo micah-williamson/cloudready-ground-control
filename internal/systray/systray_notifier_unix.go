@@ -41,6 +41,13 @@ func tapped(otherwise func(), x, y int32) *dbus.Error {
 	return nil
 }
 
+func (i *leftRightNotifierItem) ProvideXdgActivationToken(token string) *dbus.Error {
+	instance.lock.Lock()
+	defer instance.lock.Unlock()
+	instance.token = token
+	return nil
+}
+
 func (i *leftRightNotifierItem) Scroll(_ int32, _ string) *dbus.Error {
 	return &dbus.ErrMsgUnknownMethod
 }

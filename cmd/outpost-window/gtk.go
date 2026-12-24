@@ -48,6 +48,7 @@ var (
 	windowPosition          func(window uintptr, position int32)
 	windowPresent           func(window uintptr, time uint32)
 	windowIsActive          func(window uintptr) bool
+	windowToken             func(window uintptr, token string)
 	containerAdd            func(container, widget uintptr)
 	widgetShow              func(widget uintptr)
 	widgetHide              func(widget uintptr)
@@ -99,6 +100,7 @@ var functions = []struct {
 	{gtk, "gtk_window_set_keep_above", &windowKeepAbove}, {gtk, "gtk_window_set_focus_on_map", &windowFocusOnMap},
 	{gtk, "gtk_window_resize", &windowResize}, {gtk, "gtk_window_set_geometry_hints", &windowLimits}, {gtk, "gtk_window_set_type_hint", &windowKind}, {gtk, "gtk_window_move", &windowMove},
 	{gtk, "gtk_window_set_position", &windowPosition}, {gtk, "gtk_window_present_with_time", &windowPresent}, {gtk, "gtk_window_is_active", &windowIsActive},
+	{gtk, "gtk_window_set_startup_id", &windowToken},
 	{gtk, "gtk_container_add", &containerAdd}, {gtk, "gtk_widget_show", &widgetShow}, {gtk, "gtk_widget_hide", &widgetHide},
 	{gtk, "gtk_widget_get_visible", &widgetVisible}, {gtk, "gtk_widget_realize", &widgetRealize},
 	{gtk, "gtk_widget_grab_focus", &widgetFocus}, {gtk, "gtk_widget_get_window", &widgetWindow},

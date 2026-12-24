@@ -117,6 +117,9 @@ func (f *frame) heard(text string) {
 }
 
 func (f *frame) do(o window.Order) {
+	if o.Open != nil && !f.x11 {
+		o.Open.At, o.Open.Toggle = nil, false // Wayland tells no program where its windows are, so it is a window like all others
+	}
 	switch {
 	case o.State != nil:
 		f.run("state", o.State)
@@ -130,6 +133,8 @@ func (f *frame) do(o window.Order) {
 	default:
 		if f.shown && (f.open.At == nil) != (o.Open.At == nil) {
 			f.hide() // it goes to the icon and loses its frame, or the other way round
+		} else if o.Open.Front && o.Open.Token == "" && !f.x11 {
+			f.hide() // without a token, it only gets to the front as a new one
 		}
 		f.shown = false
 		f.open = o.Open
@@ -168,25 +173,30 @@ func (f *frame) place() {
 		windowSkipTaskbar(f.window, at != nil)
 		windowSkipPager(f.window, at != nil)
 		windowKeepAbove(f.window, at != nil)
-		windowFocusOnMap(f.window, at != nil) // a question that comes by itself must not get what someone types elsewhere
+		windowFocusOnMap(f.window, f.open.Front) // a question that comes by itself must not get what someone types elsewhere
 		if at == nil {
 			windowPosition(f.window, 1) // in the middle
 		}
 	}
 	where := f.where()
 	fix(f.window, int32(where.W), int32(where.H))
-	if f.x11 && (at != nil || first) { // one that isn't at the icon can have been moved by the person since
+	if f.x11 && (at != nil || !widgetVisible(f.window)) { // one that isn't at the icon can have been moved by the person since
 		windowMove(f.window, int32(where.X), int32(where.Y))
 	}
 	if !first {
 		return
 	}
 	f.shown = true
-	if at != nil && f.x11 {
-		widgetShow(f.window)
-		windowPresent(f.window, serverTime(widgetWindow(f.window)))
-	} else {
-		widgetShow(f.window)
+	if f.open.Token != "" {
+		windowToken(f.window, f.open.Token)
+	}
+	widgetShow(f.window)
+	if f.open.Front {
+		now := uint32(0)
+		if f.x11 {
+			now = serverTime(widgetWindow(f.window))
+		}
+		windowPresent(f.window, now)
 	}
 	widgetFocus(f.view)
 	f.tell(window.Event{Open: &f.shown})

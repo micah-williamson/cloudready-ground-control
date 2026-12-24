@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -19,11 +20,18 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/systray"
 )
 
 func missing() string { return "" }
 
 func ready(<-chan struct{}) bool { return true }
+
+// iconDoes says what a press on the icon does.
+func iconDoes(f func(x, y int)) { systray.SetOnPressed(f) }
+
+func token() string { return "" }
 
 // light says that the taskbar is light.
 func light() bool {
@@ -86,7 +94,7 @@ func dialogDoes(window, what, _, _, number uintptr) uintptr {
 
 // question shows a task dialog, which can have its own words on the buttons. It needs version 6 of comctl32, which the manifest in
 // cmd/outpost/rsrc_windows_*.syso asks for.
-func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
+func question(ctx context.Context, q ask.Question, _ func(string)) (ask.Answer, error) {
 	pressed, _, err := showDialog(ctx, q, nil, 0)
 	switch {
 	case err != nil:
@@ -253,3 +261,24 @@ func chooseFolder(ctx context.Context, prompt, _ string) (string, error) {
 }
 
 func screen() []string { return os.Environ() }
+
+func message(_ context.Context, title, text string) error {
+	about, err := windows.UTF16PtrFromString(title + "\n\n" + text)
+	if err != nil {
+		return err
+	}
+	of, _ := windows.UTF16PtrFromString(name)
+	_, err = windows.MessageBox(0, about, of, windows.MB_ICONWARNING|windows.MB_SETFOREGROUND)
+	return err
+}
+
+// lacks says what isn't installed, from why the window didn't start. Windows 11 has it.
+func lacks(why string) (p sandbox.Problem) {
+	if strings.Contains(why, "WebView2 Runtime") {
+		p.What = "The WebView2 Runtime is missing, which the window of Outpost needs. Install it from https://developer.microsoft.com/microsoft-edge/webview2, and open Outpost again"
+	}
+	return p
+}
+
+// WindowProblems says what the window lacks on this computer.
+func (*Desktop) WindowProblems() []sandbox.Problem { return nil }

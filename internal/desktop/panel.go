@@ -75,7 +75,7 @@ func (p *panel) comes(o window.Open) error {
 	if p.alone {
 		o.Toggle = false // it goes to the icon, with its question
 	}
-	p.alone, p.home = false, !o.Limit
+	p.alone, p.home, o.Front = false, !o.Limit && o.Ask == "", true
 	p.draw()
 	p.mu.Unlock()
 	err := p.window.Open(o)
@@ -91,7 +91,7 @@ func (p *panel) comes(o window.Open) error {
 
 // pressed is for a press on the icon, which has to come back at once.
 func (p *panel) pressed(x, y int) {
-	go p.comes(window.Open{At: &window.Point{X: x, Y: y}, Toggle: true})
+	go p.comes(window.Open{At: &window.Point{X: x, Y: y}, Toggle: true, Token: token()})
 }
 
 // ask puts a question into the window, and opens that. It says whether that worked. Closing the window is no answer.

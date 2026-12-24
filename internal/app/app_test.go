@@ -39,6 +39,7 @@ type noIcon struct{}
 
 func (noIcon) Show(over <-chan struct{}, _ *control.Control, _ func()) { <-over }
 func (noIcon) Missing() string                                         { return "this is a test" }
+func (noIcon) Front(string) error                                      { return errors.New("this is a test") }
 
 type trial struct {
 	App

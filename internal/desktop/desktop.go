@@ -4,8 +4,10 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/window"
@@ -29,6 +31,7 @@ type Desktop struct {
 	mu    sync.Mutex
 	panel *panel        // while the window works
 	came  chan struct{} // closes when that begins
+	tries chan chan<- error
 }
 
 // inWindow gives the window, or nil and what closes when there is one.
@@ -39,6 +42,69 @@ func (d *Desktop) inWindow() (*panel, <-chan struct{}) {
 		d.came = make(chan struct{})
 	}
 	return d.panel, d.came
+}
+
+// again is for trying once more whether the window can open, after it couldn't. It takes who wants to hear how that went.
+func (d *Desktop) again() chan chan<- error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.tries == nil {
+		d.tries = make(chan chan<- error)
+	}
+	return d.tries
+}
+
+// inTime is how long the window can take, also when Outpost has just started. It is less than what the one who asked waits.
+const inTime = 45 * time.Second
+
+// Front opens the window because the person started Outpost from the apps while it runs, or brings it to the front. token is what the desktop gave them for
+// that. When the window couldn't open before, it is tried again: what was missing can be there now.
+func (d *Desktop) Front(token string) error {
+	late := time.After(inTime)
+	p, came := d.inWindow()
+	if p == nil {
+		tried := make(chan error, 1)
+		select {
+		case d.again() <- tried:
+			select {
+			case err := <-tried:
+				if err != nil {
+					return whyNot(err)
+				}
+			case <-late:
+				return errLate
+			}
+		case <-came:
+		case <-late:
+			return errLate
+		}
+		if p, _ = d.inWindow(); p == nil { // it ended just now
+			return errLate
+		}
+	}
+	if err := p.comes(window.Open{Token: token}); err != nil {
+		return whyNot(err)
+	}
+	return nil
+}
+
+var errLate = errors.New("The window of Outpost didn’t open in time. Try again in a moment")
+
+// whyNot says to a person why the window doesn't open.
+func whyNot(err error) error {
+	if p := lacks(err.Error()); p.Fix != "" {
+		return fmt.Errorf("%s. Run this in a terminal, and open Outpost again:\n\n%s", p.What, p.Fix)
+	} else if p.What != "" {
+		return errors.New(p.What)
+	}
+	return fmt.Errorf("The window of Outpost can’t open: %w", err)
+}
+
+// Tell says something in a small dialog, to a person who has no terminal.
+func (*Desktop) Tell(title, text string) error {
+	ctx, done := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer done()
+	return message(ctx, title, text)
 }
 
 // works says that the window can open from now on, or with nil that it can't any more.
@@ -79,7 +145,11 @@ func (d *Desktop) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
 				}
 			}()
 		}
-		answer, err := question(here, q)
+		var opens func(token string) // what a press beside the buttons does
+		if p != nil {
+			opens = func(token string) { p.comes(window.Open{Ask: q.ID, Token: token}) }
+		}
+		answer, err := question(here, q, opens)
 		moves := here.Err() != nil
 		end()
 		switch {

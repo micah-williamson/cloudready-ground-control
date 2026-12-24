@@ -162,12 +162,27 @@ func SetTooltip(tooltipTitle string) {
 // SetOnPressed has f called when the icon is pressed, with whichever button, instead of opening the menu. It gets the place on the screen that the desktop
 // says, which is at the icon. nil brings the menu back. After Run, the icon goes away for a moment and comes back: a desktop only looks once at
 // what a click does.
-func SetOnPressed(f func(x, y int)) {
+func SetOnPressed(f func(x, y int)) { setPressed(f, false) }
+
+// SetOnActivated is SetOnPressed for GNOME, where the icon keeps its menu: the extension with the icons opens that with a click, whatever the program says,
+// and only passes on a double click. One without a menu would do nothing with a click.
+func SetOnActivated(f func(x, y int)) { setPressed(f, f != nil) }
+
+// Token gives what the desktop said last with a click on the icon or in its menu, so that a window can come to the front. It counts once.
+func Token() string {
+	instance.lock.Lock()
+	defer instance.lock.Unlock()
+	token := instance.token
+	instance.token = ""
+	return token
+}
+
+func setPressed(f func(x, y int), keeps bool) {
 	connecting.Lock()
 	defer connecting.Unlock()
 	instance.lock.Lock()
-	same := (f == nil) == (instance.pressed == nil)
-	instance.pressed = f
+	same := (f == nil) == (instance.pressed == nil) && keeps == instance.keeps
+	instance.pressed, instance.keeps = f, keeps
 	conn := instance.conn
 	if same || conn == nil {
 		instance.lock.Unlock()
@@ -181,7 +196,10 @@ func SetOnPressed(f func(x, y int)) {
 
 // opens says where the icon is on D-Bus, what menu it has, and whether a click opens that. The caller holds the lock.
 func (t *tray) opens() (path, menu dbus.ObjectPath, only bool) {
-	if t.pressed != nil {
+	switch {
+	case t.pressed != nil && t.keeps:
+		return menuItemPath, menuPath, false
+	case t.pressed != nil:
 		return itemPath, noMenu, false
 	}
 	return menuItemPath, menuPath, tappedLeft == nil && tappedRight == nil
@@ -406,6 +424,10 @@ type tray struct {
 	title, tooltipTitle string
 	// what a click does instead of opening the menu
 	pressed func(x, y int)
+	// it has a menu all the same
+	keeps bool
+	// see Token
+	token string
 	// how often it was connected
 	connects int
 

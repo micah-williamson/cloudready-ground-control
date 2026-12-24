@@ -36,7 +36,7 @@ small, .mute { color: var(--mute); }
 button { font: inherit; color: inherit; background: none; border: 0; text-align: start; cursor: pointer; transition: border-color 0.12s, background-color 0.12s, opacity 0.12s; }
 button:disabled { cursor: default; opacity: 0.55; }
 button > * { pointer-events: none; }
-.row:focus-visible, .agent:focus-visible { outline-offset: -3px; }
+.row:focus-visible, .agent:focus-visible, .ask:focus-visible { outline-offset: -3px; }
 header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 header > div:first-child, .grow { flex: 1; }
 header .status { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
@@ -243,7 +243,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
       return [
         el('header', { key: 'header' }, el('div', {}, el('h1', {}, s.name), el('small', {}, s.line)),
           el('div', { class: `status ${s.status.tone ?? ''}`, role: 'status' }, s.status.tone && el('i', { 'aria-hidden': 'true' }), el('span', {}, s.status.text))),
-        s.asks?.map((q) => el('section', { class: 'ask', key: q.id, 'aria-label': q.title }, el('b', { key: 'title' }, q.title), q.exact && exact(q.exact),
+        s.asks?.map((q) => el('section', { class: 'ask', key: q.id, tabindex: '-1', 'aria-label': q.title }, el('b', { key: 'title' }, q.title), q.exact && exact(q.exact),
           q.texts?.map((text) => el('p', { class: 'small' }, text)), q.note && el('small', { key: 'note' }, q.note), answers(q))),
         t && el('section', { key: 'trouble' }, el('div', { class: 'text' }, el('b', {}, t.title), el('p', {}, t.text),
           t.button && button(t.button.main ? 'btn large blue' : 'link', t.button.label, () => act(t.button.do)))),
@@ -354,6 +354,8 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
   }
   let fits; // the width that the window got, when that is less than it needs
   addEventListener('resize', () => {
+    const has = document.activeElement;
+    if (has?.matches('.ask')) has.scrollIntoView({ block: 'nearest' }); // it opened at this one, before it had its size
     const room = innerWidth < wide ? innerWidth : undefined;
     if (room === fits) return;
     fits = room;
@@ -397,6 +399,11 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
       draw();
       scrollTo(0, 0);
       (o.limit && !state.question ? [...root.querySelectorAll('.step')].at(-1) : root).focus({ preventScroll: true });
+      const asked = o.ask && [...root.querySelectorAll('.ask')].find((one) => one.getAttribute('key') === o.ask);
+      if (asked) {
+        asked.focus({ preventScroll: true }); // and none of its answers
+        asked.scrollIntoView({ block: 'nearest' });
+      }
       measure(true);
     },
   });

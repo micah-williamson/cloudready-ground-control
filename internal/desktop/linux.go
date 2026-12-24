@@ -17,7 +17,11 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/oknormal/cloudready-outpost/internal/apps"
 	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/systray"
+	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
 var errNoBus = errors.New("nobody is logged in to a desktop (there is no session bus)")
@@ -67,10 +71,8 @@ func missing() string {
 		return err.Error()
 	}
 	if !there {
-		var gnome bool // a service doesn't always have the variable that names the desktop
-		c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, "org.gnome.Shell").Store(&gnome)
-		if gnome {
-			return "GNOME only shows tray icons with the extension \"AppIndicator and KStatusNotifierItem Support\". Everything else works without it"
+		if owned(c, "org.gnome.Shell") {
+			return "GNOME only shows tray icons with the extension \"AppIndicator and KStatusNotifierItem Support\". Everything else works without it, and “CloudReady Outpost” among your apps opens its window"
 		}
 		return "this desktop shows no tray icons. Everything else works without them"
 	}
@@ -86,10 +88,38 @@ func missing() string {
 	return ""
 }
 
+// iconDoes says what a press on the icon does.
+func iconDoes(f func(x, y int)) {
+	if f != nil && gnome() {
+		systray.SetOnActivated(f)
+	} else {
+		systray.SetOnPressed(f)
+	}
+}
+
+func token() string { return systray.Token() }
+
+// gnome says whether this is the desktop. A service doesn't always have the variable that names it.
+func gnome() bool {
+	c, err := bus()
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	return owned(c, "org.gnome.Shell")
+}
+
+func owned(c *dbus.Conn, name string) (there bool) {
+	ctx, done := context.WithTimeout(context.Background(), 2*time.Second)
+	defer done()
+	c.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, name).Store(&there)
+	return there
+}
+
 func light() bool { return false } // Linux doesn't say what colour the panel has. Most are dark
 
-func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
-	answer, err := notification(ctx, q)
+func question(ctx context.Context, q ask.Question, opens func(token string)) (ask.Answer, error) {
+	answer, err := notification(ctx, q, opens)
 	if err == nil || ctx.Err() != nil {
 		return answer, err
 	}
@@ -100,8 +130,9 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	return answer, nil
 }
 
-// notification asks with buttons on a notification. It doesn't take the keyboard, so nobody who is typing answers it by accident.
-func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
+// notification asks with buttons on a notification. It doesn't take the keyboard, so nobody who is typing answers it by accident. With opens, a press beside
+// the buttons does that, and it is no answer.
+func notification(ctx context.Context, q ask.Question, opens func(token string)) (ask.Answer, error) {
 	c, err := bus()
 	if err != nil {
 		return ask.None, err
@@ -142,15 +173,19 @@ func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	if q.Other != "" {
 		buttonsOf = []string{"yes", q.Yes, "other", q.Other, "no", q.No}
 	}
+	if opens != nil {
+		buttonsOf = append(buttonsOf, "default", "Open") // desktops have no button for this one
+	}
 	// Only with its id can it be taken away again, so this waits for that also when the question is over meanwhile
 	shows, shown := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer shown()
 	var id uint32
 	err = server.CallWithContext(shows, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
-		buttonsOf, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical)}, int32(0)).Store(&id)
+		buttonsOf, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical), "desktop-entry": dbus.MakeVariant(apps.ID)}, int32(0)).Store(&id)
 	if err != nil {
 		return ask.None, err
 	}
+	token := ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -166,8 +201,15 @@ func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
 				continue
 			}
 			switch s.Name {
+			case service + ".ActivationToken": // comes before the press that it is for
+				token, _ = s.Body[1].(string)
 			case service + ".ActionInvoked":
 				switch s.Body[1] {
+				case "default":
+					if opens != nil {
+						opens(token)
+					}
+					return ask.None, nil
 				case "yes":
 					return ask.Yes, nil
 				case "no":
@@ -281,6 +323,56 @@ func dialogs(ctx context.Context, all ...[]string) (said string, asked bool) {
 	return "", false
 }
 
+// message is a dialog with one button, or a notification where nothing shows those.
+func message(ctx context.Context, title, text string) error {
+	if _, asked := dialogs(ctx,
+		[]string{"zenity", "--error", "--no-markup", "--width=460", "--title=" + name, "--text=" + title + "\n\n" + text},
+		[]string{"kdialog", "--title", name, "--error", title + "\n\n" + text},
+	); asked || ctx.Err() != nil {
+		return nil
+	}
+	return tell(ctx, title, text)
+}
+
+// lacks says what isn't installed, from why the window didn't start, and how to get it. It gives nothing when it is something else.
+func lacks(why string) (p sandbox.Problem) {
+	switch {
+	case strings.Contains(why, "libwebkit2gtk-4.1.so") || strings.Contains(why, "libgtk-3.so"):
+		release, _ := os.ReadFile("/etc/os-release")
+		p.What, p.Fix = "WebKitGTK 4.1 is missing, which the window of Outpost needs", getWebKit(string(release))
+	case strings.Contains(why, window.Program+": no such file"):
+		p.What = "The file outpost-window is missing. It belongs beside outpost, and comes from the same release. Install both again"
+	}
+	return p
+}
+
+// getWebKit gives the command for the package that the window needs, where that is known.
+func getWebKit(release string) string {
+	install := sandbox.Installer(release)
+	for _, one := range [][2]string{{"apt", "libwebkit2gtk-4.1-0"}, {"dnf", "webkit2gtk4.1"}, {"pacman", "webkit2gtk-4.1"}} {
+		if strings.Contains(install, one[0]) {
+			return install + " " + one[1]
+		}
+	}
+	return ""
+}
+
+// WindowProblems says what the window lacks on this computer. That needs no screen.
+func (d *Desktop) WindowProblems() []sandbox.Problem {
+	ctx, done := context.WithTimeout(context.Background(), 10*time.Second)
+	defer done()
+	said, err := exec.CommandContext(ctx, window.Beside(d.Program), "check").CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	why := err.Error() + " " + strings.TrimSpace(string(said))
+	p := lacks(why)
+	if p.What == "" {
+		p.What = "The window doesn’t start: " + why
+	}
+	return []sandbox.Problem{p}
+}
+
 // tell shows a notification without buttons.
 func tell(ctx context.Context, title, text string) error {
 	c, err := bus()
@@ -299,7 +391,7 @@ func tell(ctx context.Context, title, text string) error {
 		text = html.EscapeString(text)
 	}
 	return c.Object(service, path).CallWithContext(ctx, service+".Notify", 0, name, uint32(0), "dialog-information", title, text,
-		[]string{}, map[string]dbus.Variant{}, int32(-1)).Err
+		[]string{}, map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant(apps.ID)}, int32(-1)).Err
 }
 
 // screen gives the variables for a program that shows something, or nil when there is no screen. Outpost can have started before the desktop,

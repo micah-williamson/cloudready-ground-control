@@ -16,6 +16,8 @@ type Question struct {
 	Other string
 	// Listed says that it is about an agent, so the window of Outpost has it among what needs the person, with the same answers. It doesn't come up for it.
 	Listed bool
+	// ID is that of the question in the list, so that the window can open at it.
+	ID string
 	// Folder is there for a question about one: the same that is in Text, by its parts, for the window. Other is the way to another folder then.
 	Folder *Folder
 	// Items is a list to choose from, such as the projects that move. Yes counts for what is chosen in it then.
