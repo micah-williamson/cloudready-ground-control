@@ -152,8 +152,9 @@ func question(q view.Question) []Item {
 	}
 	lines("title", wrap(q.Title))
 	lines("text", wrap(q.Text))
-	command := wrap(q.Exact)
-	whole := q.Exact == "" || ask.Fits(q.Exact) && len(command) <= most
+	exact := ask.Visible(q.Exact)
+	command := wrap(exact)
+	whole := q.Exact == "" || ask.Fits(exact) && len(command) <= most
 	if whole {
 		if q.Exact != "" {
 			lines("exact", command)

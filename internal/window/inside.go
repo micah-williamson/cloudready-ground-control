@@ -115,6 +115,16 @@ func (w *inside) Open(o Open) error {
 	}
 }
 
+// Close closes the window, when it is open.
+func (w *inside) Close() {
+	w.mu.Lock()
+	p := w.runs
+	w.mu.Unlock()
+	if p != nil {
+		w.system.later(p.close)
+	}
+}
+
 // End takes the window away. It doesn't open any more. On macOS, call it on the main thread, or while that still runs.
 func (w *inside) End() {
 	w.mu.Lock()
@@ -225,6 +235,7 @@ type held struct {
 	size   Size
 	open   *Open // what it is open with, or opens with as soon as the page has its size
 	shown  bool
+	told   bool // Outpost knows that it is open
 	left   time.Time     // when something else took the keyboard, and it closed for that
 	answer chan struct{} // closes when it is open, or closed again
 	idle   *time.Timer
@@ -280,6 +291,7 @@ func (p *held) end(err error) {
 	}
 	often := err != nil && w.deaths > 1
 	w.mu.Unlock()
+	p.tell(false)
 	close(p.over)
 	if err != nil && p.loaded {
 		w.config.Log("The window ended by itself: %v", err)
@@ -352,7 +364,11 @@ func (p *held) do(o Open, answer chan struct{}) {
 		return
 	}
 	p.rest(0)
+	anew := p.shown && (p.open.At == nil) != (o.At == nil)
 	p.shown, p.open, p.size = false, &o, Size{}
+	if anew { // it goes to the icon and loses its frame, or the other way round
+		p.view.hide()
+	}
 	p.run("open", o)
 }
 
@@ -361,6 +377,7 @@ func (p *held) show() {
 	p.shown = true
 	p.view.place(*p.open, p.size, first)
 	if first {
+		p.tell(true)
 		p.answered()
 	}
 }
@@ -373,8 +390,17 @@ func (p *held) close() {
 		p.open, p.shown = nil, false // first, because the system says that it lost the keyboard while it is hidden
 		p.view.hide()
 		p.rest(p.in.config.Times.Idle)
+		p.tell(false)
 	}
 	p.answered()
+}
+
+// tell says whether it is open, when that is new.
+func (p *held) tell(open bool) {
+	if p.told != open {
+		p.told = open
+		p.in.config.Shown(open)
+	}
 }
 
 func (p *held) answered() {

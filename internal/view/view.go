@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -102,7 +101,8 @@ type Question struct {
 	Title string
 	// Text says what it is about, such as the product and the folder.
 	Text string
-	// Exact is the command that is asked about, as ask.Visible writes it. Whoever offers Yes has to show all of it.
+	// Exact is the command that is asked about, as the agent wrote it. Whoever offers Yes has to show all of it, also the characters that nobody sees:
+	// ask.Visible does that.
 	Exact   string
 	Yes, No string // what the answers are called
 }
@@ -253,7 +253,7 @@ func agent(a control.Agent) (Agent, bool) {
 
 // yours is something that an agent of someone else wants to do with the logins of this computer.
 func yours(y control.Yours) Question {
-	q := Question{ID: y.Request, Title: y.By + "’s agent wants to push to main, or merge", Text: y.About(), Exact: ask.Visible(y.Exact), Yes: "Allow once", No: "Don’t allow"}
+	q := Question{ID: y.Request, Title: y.By + "’s agent wants to push to main, or merge", Text: y.About(), Exact: y.Exact, Yes: "Allow once", No: "Don’t allow"}
 	if y.Permission == protocol.AskedDeploy {
 		q.Title = y.By + "’s agent wants to deploy"
 	}

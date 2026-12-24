@@ -41,9 +41,10 @@ func pretending(t *testing.T, change func(*pretend, *Config)) (*inside, *pretend
 	v := &pretend{do: make(chan func(), 1000)}
 	told := make(chan string, 100)
 	c := Config{Times: Times{Start: 200 * time.Millisecond, Open: 200 * time.Millisecond, Idle: time.Minute},
-		Act:  func(a Action) { told <- fmt.Sprint("act ", a.Do, " ", a.ID) },
-		Lost: func(err error) { told <- "lost " + err.Error() },
-		Log:  func(f string, a ...any) { told <- "log " + fmt.Sprintf(f, a...) },
+		Act:   func(a Action) { told <- fmt.Sprint("act ", a.Do, " ", a.ID) },
+		Shown: func(open bool) { v.did = append(v.did, fmt.Sprint("shown ", open)) },
+		Lost:  func(err error) { told <- "lost " + err.Error() },
+		Log:   func(f string, a ...any) { told <- "log " + fmt.Sprintf(f, a...) },
 	}
 	if change != nil {
 		change(v, &c)
@@ -119,7 +120,7 @@ func TestInside(t *testing.T) {
 	if err := w.Open(icon); err != nil {
 		t.Fatal(err)
 	}
-	v.saw(t, "outpost.open", "place 400 300 true")
+	v.saw(t, "outpost.open", "place 400 300 true", "shown true")
 	v.on(func() { v.said(`{"size":{"w":400,"h":500}}`) })
 	v.on(func() { v.moved() })
 	v.saw(t, "place 400 500 false", "place 400 500 false")
@@ -130,22 +131,28 @@ func TestInside(t *testing.T) {
 	v.saw(t, "outpost.state")
 
 	w.Open(icon) // it is open, so a press closes it
-	v.saw(t, "hide")
+	v.saw(t, "hide", "shown false")
 	w.Open(icon)
 	v.on(func() { v.left() }) // the press took the keyboard first
 	w.Open(icon)
-	v.saw(t, "outpost.open", "place 400 300 true", "hide")
+	v.saw(t, "outpost.open", "place 400 300 true", "shown true", "hide", "shown false")
 	time.Sleep(again)
 	w.Open(icon)
 	v.on(func() { v.said(`{"close":true}`) }) // Escape
 	w.Open(icon)
-	v.saw(t, "outpost.open", "place 400 300 true", "hide", "outpost.open", "place 400 300 true")
+	v.saw(t, "outpost.open", "place 400 300 true", "shown true", "hide", "shown false", "outpost.open", "place 400 300 true", "shown true")
 
-	w.Open(Open{}) // a question by itself stays when something else is pressed
+	w.Open(Open{}) // a question by itself has a frame, and stays when something else is pressed
 	v.on(func() { v.left() })
-	v.saw(t, "outpost.open", "place 400 300 true")
+	v.saw(t, "hide", "outpost.open", "place 400 300 true")
+	w.Open(Open{At: &Point{X: 1, Y: 2}}) // it goes to the icon
+	v.saw(t, "hide", "outpost.open", "place 400 300 true")
 	v.on(func() { v.close() })
-	v.saw(t, "hide")
+	v.saw(t, "hide", "shown false")
+	w.Close()
+	w.Open(icon)
+	w.Close()
+	v.saw(t, "outpost.open", "place 400 300 true", "shown true", "hide", "shown false")
 	w.End()
 	v.saw(t, "end")
 	if w.Open(icon) == nil || v.made != 1 {
@@ -201,7 +208,7 @@ func TestInsideWithAnotherPage(t *testing.T) {
 	w.Open(Open{})
 	v.on(func() { v.said(`{"act":{"do":"run","value":"ls"}}`) })
 	next(t, told, "log The window ended by itself")
-	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "end")
+	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "shown true", "end", "shown false")
 }
 
 // It goes away some time after it was closed, and not while it is open.
@@ -209,10 +216,10 @@ func TestInsideRests(t *testing.T) {
 	w, v, told := pretending(t, func(_ *pretend, c *Config) { c.Times.Idle = 50 * time.Millisecond })
 	w.Open(Open{})
 	time.Sleep(150 * time.Millisecond)
-	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true")
+	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "shown true")
 	v.on(func() { v.close() })
 	time.Sleep(150 * time.Millisecond)
-	v.saw(t, "hide", "end")
+	v.saw(t, "hide", "shown false", "end")
 	if err := w.Open(Open{}); err != nil || v.made != 2 {
 		t.Error(err, v.made)
 	}

@@ -212,14 +212,16 @@ func PlaceQuestion(s settings.Settings, name string, p Place, trouble error, noS
 	if noSandbox || s.Sandbox == protocol.SandboxOff {
 		text = "Its agents work in this folder. Without the sandbox, they can open whatever you can."
 	}
+	folder := &ask.Folder{Text: text, Path: settings.Show(p.Path), Says: strings.TrimSpace(p.Says + opened(s, p.Path, noSandbox))}
 	if trouble != nil {
-		text += "\n\n" + Sentence(trouble)
+		folder.Wrong = Sentence(trouble)
+		text += "\n\n" + folder.Wrong
 	}
-	text += "\n\n" + settings.Show(p.Path)
-	if p.Says != "" {
-		text += "\n" + p.Says
+	text += "\n\n" + folder.Path
+	if folder.Says != "" {
+		text += "\n" + folder.Says
 	}
-	return ask.Question{Title: fmt.Sprintf("Where are the projects of %s?", name), Text: text + opened(s, p.Path, noSandbox),
+	return ask.Question{Title: fmt.Sprintf("Where are the projects of %s?", name), Text: text, Folder: folder,
 		Yes: "Use this folder", Other: "Choose another folder", No: "Later"}
 }
 
@@ -337,7 +339,7 @@ func (c *Control) ChooseFolder(id string) {
 		if folder == "" {
 			return
 		}
-		err := c.Change(fmt.Sprintf("%s has the folder %s, in the menu", name, settings.Show(folder)), func(s *settings.Settings) error {
+		err := c.Change(fmt.Sprintf("%s has the folder %s", name, settings.Show(folder)), func(s *settings.Settings) error {
 			return c.folders().Give(s, id, folder)
 		})
 		if err != nil { // it is in the log

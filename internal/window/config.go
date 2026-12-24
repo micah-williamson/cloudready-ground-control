@@ -30,6 +30,8 @@ type Config struct {
 	Folder string
 	// Act does what was pressed. It only gets what State.Allows, one at a time. Nothing else is heard until it returns, and it must not call End.
 	Act func(Action)
+	// Shown is called when the window opened and when it closed, however that came. It must not call End or Open.
+	Shown func(open bool)
 	// Lost is called once when the window can't open any more. Then the menu takes over.
 	Lost func(error)
 	Log  func(string, ...any)

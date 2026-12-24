@@ -19,7 +19,7 @@ func TestRealWindow(t *testing.T) {
 	}
 	acts, lost := make(chan Action, 10), make(chan error, 1)
 	w := New(Config{Folder: folder, Times: Times{Start: time.Minute, Open: 20 * time.Second, Idle: time.Minute},
-		Act: func(a Action) { acts <- a }, Lost: func(err error) { lost <- err }, Log: t.Logf})
+		Act: func(a Action) { acts <- a }, Shown: func(bool) {}, Lost: func(err error) { lost <- err }, Log: t.Logf})
 	defer w.End()
 	w.Show(State{Name: "sam-desktop", Products: []Product{{Name: "Orchard", Agents: []Agent{{ID: "start_1", Name: "Console agent, Orchard", Chat: true}}}}})
 	if err := w.Try(); err != nil {

@@ -112,12 +112,12 @@ const notes, notesPath = "org.freedesktop.Notifications", "/org/freedesktop/Noti
 func TestNotification(t *testing.T) {
 	c := ownBus(t)
 	q := ask.Question{Title: "Start an agent for a new chat?", Text: "<b>Shop</b>, in ~/shop", Yes: "Start", No: "Not now"}
-	if got, err := (Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
+	if got, err := (&Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
 		t.Errorf("without a desktop: %v, %v", got, err)
 	}
 	n := &notifications{can: []string{"body", "body-markup"}}
 	own(t, c, notes, notesPath, n)
-	if got, err := (Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
+	if got, err := (&Desktop{}).Ask(t.Context(), q); got != ask.None || err == nil {
 		t.Errorf("without buttons: %v, %v", got, err)
 	}
 	n.mu.Lock()
@@ -136,7 +136,7 @@ func TestNotification(t *testing.T) {
 	}{{"ActionInvoked", "yes", ask.Yes}, {"ActionInvoked", "no", ask.No}, {"NotificationClosed", uint32(2), ask.None}} {
 		answer := make(chan ask.Answer, 1)
 		go func() {
-			got, err := (Desktop{}).Ask(t.Context(), q)
+			got, err := (&Desktop{}).Ask(t.Context(), q)
 			if err != nil {
 				t.Error(err)
 			}
@@ -165,7 +165,7 @@ func TestNotification(t *testing.T) {
 	third.Other = "Later"
 	got := make(chan ask.Answer, 1)
 	go func() {
-		answer, _ := (Desktop{}).Ask(t.Context(), third)
+		answer, _ := (&Desktop{}).Ask(t.Context(), third)
 		got <- answer
 	}()
 	fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == 4 })
@@ -183,7 +183,7 @@ func TestNotification(t *testing.T) {
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
-		if got, err := (Desktop{}).Ask(ctx, q); got != ask.None || err != nil {
+		if got, err := (&Desktop{}).Ask(ctx, q); got != ask.None || err != nil {
 			t.Errorf("%v, %v", got, err)
 		}
 	}()
@@ -234,7 +234,7 @@ func TestChooseFolder(t *testing.T) {
 		t.Helper()
 		os.Remove(asked)
 		before, _ := n.count()
-		got, err := (Desktop{}).ChooseFolder(t.Context(), prompt, "/home/sam/dev")
+		got, err := (&Desktop{}).ChooseFolder(t.Context(), prompt, "/home/sam/dev")
 		if err != nil || got != want {
 			t.Errorf("%q, %v", got, err)
 		}
@@ -296,7 +296,7 @@ func TestChooseLimit(t *testing.T) {
 		t.Helper()
 		os.Remove(asked)
 		before, _ := n.count()
-		got, err := (Desktop{}).ChooseLimit(t.Context(), 12, []int{1, 12, 50})
+		got, err := (&Desktop{}).ChooseLimit(t.Context(), 12, []int{1, 12, 50})
 		if err != nil || got != want {
 			t.Errorf("%d, %v", got, err)
 		}
@@ -349,11 +349,11 @@ func TestTray(t *testing.T) {
 	}
 	trayWasThere = true
 	c := ownBus(t)
-	if (Desktop{}).Missing() == "" {
+	if (&Desktop{}).Missing() == "" {
 		t.Error("there is an icon without a tray")
 	}
 	own(t, c, "org.gnome.Shell", "/org/gnome/Shell", properties{})
-	if why := (Desktop{}).Missing(); !strings.Contains(why, "AppIndicator") {
+	if why := (&Desktop{}).Missing(); !strings.Contains(why, "AppIndicator") {
 		t.Errorf("on GNOME it says %q", why)
 	}
 	server := fake.NewServer(t)
@@ -382,7 +382,7 @@ func TestTray(t *testing.T) {
 	ctx, quit := context.WithCancel(t.Context())
 	over, gone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(over); g.Run(ctx) }()
-	go func() { defer close(gone); (Desktop{}).Show(over, g, quit) }()
+	go func() { defer close(gone); (&Desktop{}).Show(over, g, quit) }()
 	server.Connected(1)
 
 	// The tray comes after Outpost, as it can at a login.
@@ -399,7 +399,7 @@ func TestTray(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the icon never came")
 	}
-	if why := (Desktop{}).Missing(); why != "" {
+	if why := (&Desktop{}).Missing(); why != "" {
 		t.Error(why)
 	}
 	sender, path, _ := strings.Cut(icon, " ")
