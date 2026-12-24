@@ -29,7 +29,7 @@ Fetches, forms, links, redirects, popups, WebSocket, WebRTC, DNS prefetching, do
 
 - One window per agent. Showing a page again loads it again, at most every five seconds.
 - It opens without taking the keyboard.
-- After it was closed, an agent can open it again only when the person has written in the chat. "Open page" in the menu always opens it.
+- After it was closed, an agent can open it again only when the person has written in the chat. "Page" in the window of Outpost, or "Open page" in its menu, always opens it.
 - It closes with its agent. The profile is deleted when it closes. On Linux it is only kept in memory.
 - Its frame is blue, so that it can be told apart. Edge and Brave may ignore that.
 
