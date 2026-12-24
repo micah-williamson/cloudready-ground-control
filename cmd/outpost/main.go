@@ -12,6 +12,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/claude"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/desktop"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/hold"
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/newest"
@@ -28,6 +29,7 @@ var version = "0.2.0-dev"
 func main() {
 	// These have to be first: this program is also what runs in the sandbox of an agent and of a window, and what holds an agent.
 	sandbox.Hook()
+	docker.Hook()
 	browser.Hook()
 	hold.Hook()
 	if err := run(); err != nil {
