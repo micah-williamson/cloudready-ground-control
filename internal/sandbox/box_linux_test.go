@@ -917,6 +917,13 @@ func TestSandboxIsTriedAgain(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	before := fuse
+	t.Cleanup(func() { fuse = before })
+	fuse = dir + "/none"
+	if p := problems(t.Context(), "", false); len(p) != 1 || !strings.HasPrefix(p[0].What, "/dev/fuse is missing") || exists(tries) {
+		t.Error("without the file system:", p)
+	}
+	fuse = os.DevNull // only has to open
 	write(t, dir+"/fails", "1")
 	if p := problems(t.Context(), "", false); len(p) > 0 {
 		t.Error(p)

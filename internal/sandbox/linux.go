@@ -887,7 +887,7 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 		}
 		return list
 	}
-	if f, err := os.OpenFile("/dev/fuse", os.O_RDWR, 0); err == nil {
+	if f, err := os.OpenFile(fuse, os.O_RDWR, 0); err == nil {
 		f.Close()
 	} else if errors.Is(err, os.ErrPermission) {
 		return append(list, Problem{What: "Only the administrator can use /dev/fuse, which protects the Git folders", Fix: "echo 'KERNEL==\"fuse\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-cloudready-outpost.rules && sudo chmod 666 /dev/fuse"})
@@ -962,6 +962,9 @@ func setting(name string) string {
 
 // ownProfile is what newer versions of Ubuntu have for bwrap. It allows a box, but not a second one in it, also when the setting is off.
 const ownProfile = "/etc/apparmor.d/bwrap-userns-restrict"
+
+// fuse is a variable for the tests, which also run where it is missing, such as in a container.
+var fuse = "/dev/fuse"
 
 // ownInstalled is where the command that refused suggests puts the profile.
 var ownInstalled = "/etc/apparmor.d/cloudready-outpost"
