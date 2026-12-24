@@ -108,8 +108,10 @@ func (t *tray) update() {
 }
 
 const (
-	// longestOpen is for how long the entries of an open menu stay in their places. Not every desktop says when it closes.
-	longestOpen = 30 * time.Second
+	// longestOpen is for how long the entries of an open menu stay in their places. Not every desktop says when it closes. Cinnamon only says when it opens,
+	// so there a new entry can come this much later. It has to: when a menu grows while it is open, GTK shows it with an arrow to scroll, and the program
+	// that has the icons of Cinnamon can crash.
+	longestOpen = 15 * time.Second
 	// afterwards is how much longer they stay when it closed: what was pressed in it can come after that.
 	afterwards = time.Second / 2
 )

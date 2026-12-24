@@ -5,6 +5,7 @@ package systray
 import (
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -41,37 +42,35 @@ func (item *MenuItem) SetIconFromFilePath(iconFilePath string) error {
 	return nil
 }
 
-// copyLayout makes full copy of layout
-func copyLayout(in *menuLayout, depth int32) *menuLayout {
-	out := menuLayout{
-		V0: in.V0,
-		V1: make(map[string]dbus.Variant, len(in.V1)),
+// copyLayout makes a copy of the layout for a desktop. `more` says that something was left out that it has to ask for again.
+func copyLayout(in *menuLayout, depth int32) (out *menuLayout, more bool) {
+	out = &menuLayout{V0: in.V0, V1: maps.Clone(in.V1), V2: []dbus.Variant{}}
+	if depth == 0 {
+		return out, false
 	}
-	for k, v := range in.V1 {
-		out.V1[k] = v
-	}
-	if depth != 0 {
-		depth--
-		out.V2 = make([]dbus.Variant, len(in.V2))
-		for i, v := range in.V2 {
-			out.V2[i] = dbus.MakeVariant(copyLayout(v.Value().(*menuLayout), depth))
+	for _, v := range in.V2 {
+		child, below := v.Value().(*menuLayout), depth-1
+		if !told[child.V0] {
+			told[child.V0], below = true, 0
+			more = more || len(child.V2) > 0
 		}
-	} else {
-		out.V2 = []dbus.Variant{}
+		one, left := copyLayout(child, below)
+		out.V2, more = append(out.V2, dbus.MakeVariant(one)), more || left
 	}
-	return &out
+	return out, more
 }
 
-// firstGetLayoutDone tracks whether the initial GetLayout response has been served
-// since the last menu reset. libdbusmenu-gtk3 (used by Cinnamon/Xfce/GNOME) requests
-// GetGroupProperties for grandchildren before parents in the first call, causing children
-// to be silently dropped (blank submenus) because parent GtkMenu containers don't exist
-// yet. Returning depth=1 on the first call ensures parents get their GtkMenu containers
-// before grandchildren are introduced in subsequent calls, where the order is correct.
-// After serving depth=1, a goroutine automatically triggers a second GetLayout cycle so
-// submenus populate without requiring user interaction. Multiple goroutines from rapid
-// resets are harmless — they just emit extra LayoutUpdated signals.
-var firstGetLayoutDone bool
+// told has the entries that the desktop has. libdbusmenu-gtk3 (used by Cinnamon, Xfce and GNOME) drops the entries of a submenu when they come together with
+// the entry that opens it, because that has no GtkMenu yet, and the submenu stays blank. So a new entry goes alone at first, and what is in it follows with
+// the next layout, which is announced a moment later. It is read and written under menuLock.
+var told = map[int32]bool{}
+
+// tellAnew is for a desktop that has nothing of the menu.
+func tellAnew() {
+	instance.menuLock.Lock()
+	defer instance.menuLock.Unlock()
+	clear(told)
+}
 
 // GetLayout is com.canonical.dbusmenu.GetLayout method.
 func (t *tray) GetLayout(parentID int32, recursionDepth int32, propertyNames []string) (revision uint32, layout menuLayout, err *dbus.Error) {
@@ -79,20 +78,14 @@ func (t *tray) GetLayout(parentID int32, recursionDepth int32, propertyNames []s
 	instance.menuLock.Lock()
 	defer instance.menuLock.Unlock()
 	if m, ok := findLayout(parentID); ok {
-		depth := recursionDepth
-		if !firstGetLayoutDone {
-			firstGetLayoutDone = true
-			depth = 1
-			go func() {
-				time.Sleep(150 * time.Millisecond)
-				refresh()
-			}()
+		copied, more := copyLayout(m, recursionDepth)
+		if more {
+			time.AfterFunc(100*time.Millisecond, refresh)
 		}
-		// return copy of menu layout to prevent panic from cuncurrent access to layout
 		instance.lock.Lock() // refresh writes it under this lock
 		version := instance.menuVersion
 		instance.lock.Unlock()
-		return version, *copyLayout(m, depth), nil
+		return version, *copied, nil
 	}
 	return
 }
@@ -136,13 +129,8 @@ func (t *tray) GetProperty(id int32, name string) (value dbus.Variant, err *dbus
 
 // Event is com.canonical.dbusmenu.Event method.
 func (t *tray) Event(id int32, eventID string, data dbus.Variant, timestamp uint32) (err *dbus.Error) {
-	if id == 0 && (eventID == "opened" || eventID == "closed") {
-		opened(eventID == "opened")
-	}
-	switch eventID {
-	case "clicked":
-		systrayMenuItemSelected(uint32(id))
-	case "opened":
+	happened(id, eventID)
+	if eventID == "opened" {
 		t.menuLock.RLock()
 		rootMenuID := t.menu.V0
 		t.menuLock.RUnlock()
@@ -165,22 +153,34 @@ func (t *tray) EventGroup(events []struct {
 	V3 uint32
 }) (idErrors []int32, err *dbus.Error) {
 	for _, event := range events {
-		if event.V1 == "clicked" {
-			systrayMenuItemSelected(uint32(event.V0))
-		} else if event.V0 == 0 && (event.V1 == "opened" || event.V1 == "closed") {
-			opened(event.V1 == "opened")
-		}
+		happened(event.V0, event.V1)
 	}
 	return
 }
 
+func happened(id int32, what string) {
+	switch {
+	case what == "clicked":
+		systrayMenuItemSelected(uint32(id))
+		opened(false) // a menu closes with a click, and not every desktop says so
+	case id == 0 && (what == "opened" || what == "closed"):
+		opened(what == "opened")
+	}
+}
+
 // AboutToShow is com.canonical.dbusmenu.AboutToShow method.
 func (t *tray) AboutToShow(id int32) (needUpdate bool, err *dbus.Error) {
+	if id == 0 {
+		opened(true)
+	}
 	return
 }
 
 // AboutToShowGroup is com.canonical.dbusmenu.AboutToShowGroup method.
 func (t *tray) AboutToShowGroup(ids []int32) (updatesNeeded []int32, idErrors []int32, err *dbus.Error) {
+	if slices.Contains(ids, 0) { // this is all that Cinnamon says. When the menu closes, it says nothing
+		opened(true)
+	}
 	instance.menuLock.RLock()
 	defer instance.menuLock.RUnlock()
 	for _, id := range ids {
@@ -378,6 +378,7 @@ func removeMenuItem(item *MenuItem) {
 
 	if items, removed := removeSubLayout(int32(item.id), parent.V2); removed {
 		parent.V2 = items
+		delete(told, int32(item.id))
 		refresh()
 	}
 }
@@ -479,6 +480,6 @@ func resetMenu() {
 	defer instance.menuLock.Unlock()
 	instance.menu = &menuLayout{}
 	instance.menuVersion++
-	firstGetLayoutDone = false
+	clear(told)
 	refresh()
 }

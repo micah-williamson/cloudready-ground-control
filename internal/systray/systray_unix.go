@@ -272,6 +272,7 @@ func nativeStart() {
 }
 
 func register() bool {
+	tellAnew()
 	obj := instance.conn.Object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
 	call := obj.Call("org.kde.StatusNotifierWatcher.RegisterStatusNotifierItem", 0, path)
 	if call.Err != nil {

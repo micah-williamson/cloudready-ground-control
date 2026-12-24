@@ -14,7 +14,10 @@ What was changed:
 | | A desktop that goes away doesn't end the program |
 | | It listens for a tray before it looks for one, so that none is missed that comes at that moment |
 | `systray_menu_unix.go` | The menu and its version are only read under their locks |
+| | What is in a new entry follows a moment after the entry. Otherwise its submenu stays blank on Cinnamon, and not only in the first menu |
+| All `systray*` | `Insert` adds an entry before another one, also a line, and `Remove` takes it away for good. `Together` makes several changes that a desktop on Linux hears about at once |
+| | `SetOnOpen` hears when the menu opens and closes, where the system says that |
 | `systray_windows.go` | The files of the icons are deleted from the temp folder as soon as Windows has read them |
 | | Without a window, the loop ends instead of waiting for ever |
 
-Entries can only be added at the end of a menu. So `internal/menu` always has the same ones, and hides what isn't there.
+On Linux, the entries of a menu shouldn't change while it is open: GTK shows it with an arrow to scroll, and `xapp-sn-watcher`, which has the icons of Cinnamon, crashed once after that. Cinnamon only says when a menu opens, and not when it closes. `internal/desktop/tray.go` takes care of that.

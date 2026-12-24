@@ -505,6 +505,30 @@ func TestTray(t *testing.T) {
 		t.Errorf("start_2: %s, start_3: %s", server.States("start_2"), server.States("start_3"))
 	}
 
+	// Cinnamon only says that the menu is about to come up, and never that it went away
+	cinnamon := func() {
+		t.Helper()
+		if err := menu.Call(about+".AboutToShowGroup", 0, []int32{0}).Err; err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cinnamon()
+	before = len(order())
+	server.Send(agent(4, "Texts"))
+	see("office-desktop: 2 of 10 agents, 1 working")
+	if now := order(); len(now) != before {
+		t.Errorf("the open menu has others: %q", now)
+	}
+	cinnamon() // also when it comes up once more
+	see("Prices (working)")
+	if now := order(); len(now) != before {
+		t.Errorf("the open menu has others: %q", now)
+	}
+	press("Prices (working) > Open chat") // a click closes it
+	press("Texts (waiting) > Stop this agent")
+	see("office-desktop: 1 of 10 agents, 1 working")
+
 	press("Permissions > Sandbox: On > Off")
 	see("Permissions > Sandbox: Off > *Off")
 	see("Permissions > 1 agent that runs keeps its earlier ones")

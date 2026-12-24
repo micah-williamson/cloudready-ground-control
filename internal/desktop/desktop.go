@@ -17,7 +17,7 @@ const folderPrompt = "Choose the folder that agents of all your products work in
 // What the question about the agent limit says.
 const (
 	limitTitle = "Agent limit"
-	limitText  = "How many agents run at a time on this computer, those of others with them. None is stopped when there are more."
+	limitText  = "How many agents run at a time on this computer, also those of others. Agents that run already aren’t stopped."
 )
 
 // Desktop is the one of the person who is logged in to this computer.
