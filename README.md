@@ -111,6 +111,8 @@ Outpost tells CloudReady, so that you see it in the chat and not only in a log:
 - **A turn failed.** The last message may not be done.
 - **Something else.** Outpost doesn't know what Claude Code waits for.
 
+**After a restart, an update or a crash,** the agents that ran come back by themselves, one after the other. Each is a new agent in the same chat: it hears what was said there, and looks at how far the one before got. An agent that you stopped stays stopped, also with "Stop all agents" right before.
+
 What Claude Code says about it stays in the log on your computer. This needs a CloudReady that knows it. With an older one, a flagged message isn't done, and no other model gets it.
 
 ## Messages while an agent works

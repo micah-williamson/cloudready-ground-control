@@ -295,7 +295,7 @@ Without `gh`, only the checksum can be checked, which doesn't show who made the 
 
 Outpost doesn't update by itself. `outpost status` says when there is a newer version. For that, it asks github.com for the number of the latest release, without any data about you or your computer.
 
-To update, run `outpost stop`, then step 3 of your system above, then `outpost start`. Stopping ends the agents that run.
+To update, run `outpost stop`, then step 3 of your system above, then `outpost start`. Stopping ends the agents that run. They start again by themselves in their chats after `outpost start`, one after the other. What was said there is kept, and an agent that you stopped yourself stays stopped.
 
 ## Uninstall
 

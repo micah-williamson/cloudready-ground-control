@@ -134,6 +134,11 @@
   {
     "type": "agent",
     "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "state": "cut-off"
+  },
+  {
+    "type": "agent",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
     "state": "failed",
     "reason": "not-logged-in"
   },
