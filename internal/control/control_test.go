@@ -43,7 +43,6 @@ type trial struct {
 	open      func(address string) error // in the browser
 	show      func(protocol.Shown)
 	pick      control.Picker
-	move      control.MoveAsker
 	together  func(ctx context.Context, folder, path string) ([]string, error)
 }
 
@@ -112,7 +111,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show, Move: r.move})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -316,7 +315,7 @@ func TestANewChatWaitsForThePerson(t *testing.T) {
 	r.server.Send(start(1))
 	r.states("start_1", "waiting")
 	fake.Eventually(t, "a question", func() bool { return r.person.Open() == 1 })
-	want := ask.Question{Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
+	want := ask.Question{Listed: true, Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
 	if got := r.person.Asked()[0]; got != want {
 		t.Errorf("%+v", got)
 	}

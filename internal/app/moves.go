@@ -43,8 +43,7 @@ func (a App) moveBack(ctx context.Context, m control.Moved) error {
 	do, done := local.UndoMove, fmt.Sprintf("Moved back to %s: %s", m.From, strings.Join(m.Projects, ", "))
 	if m.ID == "" {
 		do, done = local.FinishMove, "All projects are in one place again."
-	} else if answer, err := a.Terminal.Ask(ctx, ask.Question{Title: fmt.Sprintf("Move the projects of %s back?", m.Name),
-		Text: fmt.Sprintf("From %s to %s: %s. What came into the folder since then stays there.", m.To, m.From, strings.Join(m.Projects, ", ")), Yes: "Move back", No: "Cancel"}); err != nil || answer != ask.Yes {
+	} else if answer, err := a.Terminal.Ask(ctx, m.Question()); err != nil || answer != ask.Yes {
 		return err
 	}
 	moved, err := a.moves(ctx, do, m.ID, nil)
@@ -68,7 +67,7 @@ func (a App) moves(ctx context.Context, do, id string, projects []string) (bool,
 		if len(said.Reasons) == 0 {
 			return false, errors.New(said.Failed)
 		}
-		answer, err := a.Terminal.Ask(ctx, ask.Question{Title: "Nothing was moved", Text: strings.Join(said.Reasons, "\n"), Yes: "Try again", No: "Close"})
+		answer, err := a.Terminal.Ask(ctx, control.MoveTrouble(said.Reasons))
 		if err != nil || answer != ask.Yes {
 			return false, err
 		}
@@ -91,7 +90,7 @@ func (a App) comesAlong(ctx context.Context, p settings.Product, place control.P
 		return false, false, err
 	}
 	if m.Cant != "" {
-		answer, err := a.Terminal.Ask(ctx, ask.Question{Title: "No projects can move along", Text: m.Cant, Yes: "Start empty", No: "Cancel"})
+		answer, err := a.Terminal.Ask(ctx, m.Question())
 		return false, answer != ask.Yes, err
 	}
 	var chosen []string
@@ -123,7 +122,7 @@ func (a App) comesAlong(ctx context.Context, p settings.Product, place control.P
 		if stay := m.Stays(); stay != "" {
 			text += stay + "\n"
 		}
-		text += control.MoveNote
+		text += m.Note()
 		does := ""
 		if err := a.Terminal.Line(ctx, text, "Type \"move\", a number to choose a project or leave it out, \"empty\" to start with an empty folder, or \"later\": ", func(said string) bool {
 			said = strings.ToLower(said)

@@ -253,48 +253,52 @@ func TestAMoveThatWasStopped(t *testing.T) {
 
 func TestMoveFromTheMenu(t *testing.T) {
 	r, _ := shares(t)
-	type asked struct {
-		m       control.Moving
-		trouble []string
-	}
-	questions, answers := make(chan asked), make(chan control.MoveAnswer)
-	r.move = func(_ context.Context, m control.Moving, trouble []string) (control.MoveAnswer, []string, error) {
-		questions <- asked{m, trouble}
-		return <-answers, []string{"web"}, nil
-	}
 	r.together = repositories.Together
 	r.again(2)
-	choose := func() asked {
+	// answered chooses the folder that is suggested, and gives the last question once all of the answers were given
+	answered := func(do func(), answers ...ask.Answer) ask.Question {
 		t.Helper()
-		r.person.Answers <- ask.Yes // "Use this folder"
-		r.ChooseFolder(fake.Product.ID)
-		return <-questions
+		before := len(r.person.Asked())
+		fake.Eventually(t, "it asks", func() bool { do(); return len(r.person.Asked()) > before })
+		for i, one := range answers {
+			fake.Eventually(t, "the next question", func() bool { return len(r.person.Asked()) == before+i+1 })
+			r.person.Answers <- one
+		}
+		fake.Eventually(t, "no question is open", func() bool { return r.person.Open() == 0 && !r.Look().Moving })
+		all := r.person.Asked()
+		return all[len(all)-1]
 	}
-	q := choose()
-	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
-	fresh := filepath.Join(home, strings.TrimPrefix(q.m.To, "~"))
-	if len(q.trouble) > 0 || !strings.HasPrefix(q.m.To, "~") {
-		t.Errorf("%+v", q)
-	}
-	answers <- control.MoveNone
-	fake.Eventually(t, "the new folder is gone again", func() bool { _, err := os.Stat(fresh); return err != nil })
-	r.isIn(r.folder, "")
+	folder := func() { r.ChooseFolder(fake.Product.ID) }
 
-	fake.Eventually(t, "it can be chosen again", func() bool {
-		r.ChooseFolder(fake.Product.ID)
-		return len(r.person.Asked()) > 1
-	})
-	r.person.Answers <- ask.Yes
-	<-questions
-	if err := os.WriteFile(filepath.Join(fresh, "web"), nil, 0o600); err != nil {
+	q := answered(folder, ask.Yes, ask.None)
+	if q.Title != "Move the projects of "+fake.Product.Name+"?" || q.Yes != "Move" || q.No != "Start empty" || len(q.Items.List) != 3 ||
+		q.Items.List[0] != (ask.Item{Name: "web", About: "with 1 worktree", Chosen: true}) || q.Items.List[1].Chosen || !strings.Contains(q.Text, "These would move: web with 1 worktree.") {
+		t.Errorf("%+v %+v", q, q.Items)
+	}
+	r.isIn(r.folder, "")
+	home, _ := filepath.EvalSymlinks(os.Getenv("HOME"))
+	fresh := filepath.Join(home, "products", "shop")
+	fake.Eventually(t, "the new folder is gone again", func() bool { _, err := os.Stat(fresh); return err != nil })
+
+	// Something is in the way, and then it isn't
+	r.server.Send(start(1))
+	a := r.runner.Agent(t, 3)
+	if err := a.Host.Project(r.at("web")); err != nil {
 		t.Fatal(err)
 	}
-	answers <- control.MoveThese
-	if q := <-questions; len(q.trouble) != 1 || !strings.Contains(q.trouble[0], "already") {
-		t.Errorf("%+v", q.trouble)
+	if q := answered(folder, ask.Yes, ask.Yes, ask.Yes, ask.No); q.Title != "Nothing was moved" || !strings.HasPrefix(q.Text, "An agent works in web now.") {
+		t.Errorf("%+v", q)
 	}
-	os.Remove(filepath.Join(fresh, "web"))
-	answers <- control.MoveThese
-	fake.Eventually(t, "they moved", func() bool { return len(r.Look().Moves) == 1 && !r.Look().Moving })
+	r.isIn(r.folder, "")
+	r.stops(1)
+	answered(folder, ask.Yes, ask.Yes)
+	fake.Eventually(t, "they moved", func() bool { return len(r.Look().Moves) == 1 })
 	r.isIn(fresh, fresh)
+
+	undo := func() { r.AskUndoMove(r.Look().Moves[0].ID) }
+	answered(undo, ask.No)
+	r.isIn(fresh, fresh)
+	answered(undo, ask.Yes)
+	fake.Eventually(t, "they are back", func() bool { return len(r.Look().Moves) == 0 })
+	r.isIn(r.folder, "")
 }

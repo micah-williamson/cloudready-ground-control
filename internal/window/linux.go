@@ -7,41 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
-
-// Program is the file with the window. It is in the same folder as Outpost, and from the same release.
-const Program = "outpost-window"
-
-// Times are how long things can take.
-type Times struct {
-	Start time.Duration // until the window could open, after its program was started
-	Open  time.Duration // until it is open
-	Idle  time.Duration // for how long the program stays after the window was closed, so that it opens at once the next time
-}
-
-// Usual are the times outside of tests.
-var Usual = Times{Start: 20 * time.Second, Open: 5 * time.Second, Idle: 5 * time.Minute}
-
-// Config is what a Window works with.
-type Config struct {
-	Program string // the full path of outpost-window
-	Version string // of Outpost
-	Times   Times
-	// Environment gives the variables for a program that shows something, or nil when there is no screen.
-	Environment func() []string
-	// Act does what was pressed. It only gets what State.Allows, one at a time. Nothing else is heard until it returns, and it must not call End.
-	Act func(Action)
-	// Lost is called once when the window can't open any more. Then the menu takes over.
-	Lost func(error)
-	Log  func(string, ...any)
-}
-
-// Beside gives the path of the window for the program of Outpost.
-func Beside(outpost string) string { return filepath.Join(filepath.Dir(outpost), Program) }
 
 // Window is the window of Outpost, for the rest of the program. Its own program only runs while it is open, and for a while after that.
 type Window struct {
@@ -100,6 +69,15 @@ func (w *Window) Open(o Open) error {
 		case <-time.After(w.config.Times.Open):
 			return w.lose(errors.New("the window didn't open in time"))
 		}
+	}
+}
+
+// Close closes the window, when it is open.
+func (w *Window) Close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.runs != nil {
+		w.runs.push(Order{Close: true})
 	}
 }
 
@@ -164,6 +142,7 @@ type process struct {
 	mu     sync.Mutex
 	orders []Order
 	ending bool // Outpost wants it to end
+	shown  bool // the window is open
 	idle   *time.Timer
 }
 
@@ -236,6 +215,7 @@ func (w *Window) heard(p *process, e Event) {
 		} else {
 			p.rest(w.config.Times.Idle)
 		}
+		w.shows(p, *e.Open)
 		offer(p.open, *e.Open)
 	default:
 		w.mu.Lock()
@@ -255,6 +235,17 @@ func (w *Window) heard(p *process, e Event) {
 	}
 }
 
+// shows tells Outpost when that is new.
+func (w *Window) shows(p *process, open bool) {
+	p.mu.Lock()
+	same := p.shown == open
+	p.shown = open
+	p.mu.Unlock()
+	if !same {
+		w.config.Shown(open)
+	}
+}
+
 // over is after the program has ended. Once can happen, such as when the memory was full: then the next press starts it again.
 func (w *Window) over(p *process, err error) {
 	wanted := p.wanted()
@@ -268,6 +259,7 @@ func (w *Window) over(p *process, err error) {
 	}
 	often := w.deaths > 1
 	w.mu.Unlock()
+	defer w.shows(p, false)
 	close(p.over)
 	if !was || wanted {
 		return

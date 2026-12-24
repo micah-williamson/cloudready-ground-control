@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/moves"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
@@ -37,16 +38,41 @@ func (m Moving) Asks() bool { return len(m.Projects) > 0 }
 
 func (m Moving) Title() string { return fmt.Sprintf("Move the projects of %s?", m.Name) }
 
-// Texts are the paragraphs below the title. Without a list to choose from, they say why.
-func (m Moving) Texts() []string {
+// Question asks what comes along: Yes moves what is chosen, and No starts with an empty folder. Without a window nobody can choose, so the text names what is
+// suggested.
+func (m Moving) Question() ask.Question {
+	const empty = "Start empty"
 	if m.Cant != "" {
-		return []string{m.Cant}
+		return ask.Question{Title: "No projects can move along", Text: m.Cant, Yes: empty, No: "Cancel"}
 	}
-	texts := []string{fmt.Sprintf("From %s to %s. Nothing moves before you press Move.", m.From, m.To)}
+	list := &ask.Items{Text: fmt.Sprintf("From %s to %s. Nothing moves before you press Move.", m.From, m.To), Yes: "Move", Note: moveNote}
 	if stay := m.Stays(); stay != "" {
-		texts = append(texts, stay)
+		list.Note = stay + " " + list.Note
 	}
-	return texts
+	var chosen []string
+	for _, one := range m.Projects {
+		item := ask.Item{Name: protocol.Line(one.ID, 200), About: one.About(), Chosen: one.Chosen}
+		list.List = append(list.List, item)
+		if one.Chosen {
+			chosen = append(chosen, strings.TrimSpace(item.Name+" "+item.About))
+		}
+	}
+	names := "These would move: " + strings.Join(chosen, ", ") + ". To choose others, run: outpost folders"
+	if len(chosen) == 0 {
+		names = "Outpost isn't sure whose the projects there are. To choose some, run: outpost folders"
+	}
+	return ask.Question{Title: m.Title(), Text: list.Text + "\n\n" + names + "\n\n" + list.Note, Yes: "Move", No: empty, Items: list}
+}
+
+// MoveTrouble says why nothing was moved, and asks whether to try it again.
+func MoveTrouble(reasons []string) ask.Question {
+	return ask.Question{Title: "Nothing was moved", Text: strings.Join(reasons, " "), Yes: "Try again", No: "Close"}
+}
+
+// Question asks whether to undo it.
+func (m Moved) Question() ask.Question {
+	return ask.Question{Title: fmt.Sprintf("Move the projects of %s back?", m.Name), Yes: "Move back", No: "Cancel",
+		Text: fmt.Sprintf("From %s to %s: %s. What came into the folder since then stays there.", m.To, m.From, strings.Join(m.Projects, ", "))}
 }
 
 // Stays names those that can't move, or gives nothing.
@@ -65,8 +91,11 @@ func (m Moving) Stays() string {
 	return "Can’t move: " + strings.Join(stay, ", ") + "."
 }
 
-// MoveNote is what the person has to know before they press Move.
-const MoveNote = "Terminals, editors and scripts that have the old paths need the new ones. You can undo it later in Outpost."
+// moveNote is what the person has to know before they press Move.
+const moveNote = "Terminals, editors and scripts that have the old paths need the new ones. You can undo it later in Outpost."
+
+// Note is what the person has to know before they say yes.
+func (m Moving) Note() string { return moveNote }
 
 // Moved is a move that can be undone.
 type Moved struct {
@@ -77,19 +106,6 @@ type Moved struct {
 	Projects []string  `json:"projects"`
 	At       time.Time `json:"at"`
 }
-
-// MoveAnswer is what the person said to a Moving.
-type MoveAnswer int
-
-const (
-	MoveNone   MoveAnswer = iota // it was closed. The product keeps the folder that it has
-	StartEmpty                   // the product gets the new folder, and nothing moves
-	MoveThese                    // the chosen ones move, and then the product gets the folder
-)
-
-// MoveAsker asks the person at this computer what comes along. After `trouble` nothing was moved, and that is why: each is a sentence. Then the question
-// is only whether to try the same again, as MoveThese, or MoveNone.
-type MoveAsker func(ctx context.Context, m Moving, trouble []string) (answer MoveAnswer, projects []string, err error)
 
 // planned is the last PlanMove. Only what the person saw can move.
 type planned struct {
@@ -410,12 +426,9 @@ func (c *Control) moved() []Moved {
 	return list
 }
 
-// comesAlong asks what moves into the new folder of a product, and moves it. It says whether the product has the folder then, and whether the question was
-// closed, so that nothing should change.
+// comesAlong asks on the desktop what moves into the new folder of a product, and moves it. It says whether the product has the folder then, and whether the
+// question was closed, so that nothing should change.
 func (c *Control) comesAlong(ctx context.Context, product, folder string) (given, closed bool) {
-	if c.config.Move == nil {
-		return false, false
-	}
 	m, err := c.PlanMove(ctx, product, folder)
 	if err != nil {
 		c.log("Outpost couldn't look for projects to move: %v", err)
@@ -423,23 +436,76 @@ func (c *Control) comesAlong(ctx context.Context, product, folder string) (given
 	if err != nil || !m.Asks() {
 		return false, false
 	}
-	var trouble []string
-	for {
-		answer, projects, err := c.config.Move(ctx, m, trouble)
-		if err != nil && ctx.Err() == nil {
-			c.log("The question what to move can't be shown: %v. Run \"outpost folders\"", err)
-		}
-		switch {
-		case err != nil || answer == MoveNone:
-			return false, true
-		case answer == StartEmpty:
-			return false, false
-		}
-		if err = c.Move(ctx, m.ID, projects); err == nil {
-			return true, false
-		}
-		if trouble = moves.Reasons(err); trouble == nil {
-			trouble = []string{Sentence(err)}
+	q := m.Question()
+	answer := c.asksToMove(ctx, q)
+	if q.Items == nil {
+		return false, answer != ask.Yes
+	}
+	if answer == ask.No {
+		return false, false
+	}
+	var projects []string
+	for i, one := range q.Items.List {
+		if one.Chosen {
+			projects = append(projects, m.Projects[i].ID)
 		}
 	}
+	if answer != ask.Yes || len(projects) == 0 {
+		return false, true
+	}
+	moved := c.tries(ctx, func() error { return c.Move(ctx, m.ID, projects) })
+	return moved, !moved
+}
+
+func (c *Control) asksToMove(ctx context.Context, q ask.Question) ask.Answer {
+	answer, err := c.config.Desktop.Ask(ctx, q)
+	if err != nil && ctx.Err() == nil {
+		c.log("The question can't be shown on the desktop: %v. Run \"outpost folders\"", err)
+	}
+	if err != nil {
+		return ask.None
+	}
+	return answer
+}
+
+// tries does something until it worked, or until the person has enough.
+func (c *Control) tries(ctx context.Context, do func() error) bool {
+	for {
+		err := do()
+		if err == nil {
+			return true
+		}
+		reasons := moves.Reasons(err)
+		if reasons == nil {
+			reasons = []string{Sentence(err)}
+		}
+		if ctx.Err() != nil || c.asksToMove(ctx, MoveTrouble(reasons)) != ask.Yes {
+			return false
+		}
+	}
+}
+
+// AskUndoMove asks on the desktop whether one of State.Moves should be undone, and does it. With an empty id it finishes what State.HalfMoved is about,
+// without asking first. While it is at that already, it does nothing.
+func (c *Control) AskUndoMove(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list := c.moved()
+	i := slices.IndexFunc(list, func(m Moved) bool { return m.ID == id })
+	if c.ending || c.undoing || i < 0 && (id != "" || c.halfWhy == nil) {
+		return
+	}
+	c.undoing = true
+	c.working.Go(func() {
+		defer func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.undoing = false
+		}()
+		if id == "" {
+			c.tries(c.life, func() error { return c.FinishMove(c.life) })
+		} else if c.asksToMove(c.life, list[i].Question()) == ask.Yes {
+			c.tries(c.life, func() error { return c.UndoMove(c.life, id) })
+		}
+	})
 }

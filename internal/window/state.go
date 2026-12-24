@@ -19,6 +19,8 @@ type State struct {
 	Trouble *Trouble `json:"trouble,omitempty"`
 	// Asks are answered in the window: a push of the agent of someone else, or whether an agent may start.
 	Asks []Question `json:"asks,omitempty"`
+	// Joining are questions about products that the person closed, such as "Connect this computer to Shop?". AskProducts brings them back.
+	Joining []Joining `json:"joining,omitempty"`
 	// Needs are agents that wait for the person, of all products. They aren't in Products.
 	Needs []Agent `json:"needs,omitempty"`
 	// Products have all other agents. One without agents isn't there.
@@ -80,12 +82,18 @@ type Agent struct {
 	Page bool `json:"page,omitempty"`
 }
 
-// Terminal is an agent of the person in a terminal.
+// Joining is a product that the person has to answer something about.
+type Joining struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// Terminal is an agent of the person in a terminal. Only the site knows which chat it is in.
 type Terminal struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// About is what tells it apart, such as its folder.
-	About string `json:"about,omitempty"`
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+	// Asked says that it moves once it has finished its task, because the person pressed that.
+	Asked bool `json:"asked,omitempty"`
 }
 
 // Question is something that the person answers in the window.
@@ -157,6 +165,8 @@ type Settings struct {
 	Shared  string   `json:"shared,omitempty"`
 	// Refused are websites that agents couldn't open. The person can add each to the list.
 	Refused []string `json:"refused,omitempty"`
+	// Account is the one that LogOut leaves.
+	Account string `json:"account,omitempty"`
 	// Locked says that nothing here can be changed now, such as when the settings file is broken.
 	Locked bool `json:"locked,omitempty"`
 	// Off says that nobody is logged in, so there is nothing to stop and to log out from.

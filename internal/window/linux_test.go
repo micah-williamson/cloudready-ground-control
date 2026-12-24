@@ -73,6 +73,7 @@ func stand(what string) {
 type watch struct {
 	mu   sync.Mutex
 	acts []window.Action
+	open []bool
 	lost []error
 	logs []string
 }
@@ -107,8 +108,9 @@ func with(t *testing.T, what string) (*window.Window, *watch) {
 			}
 			return []string{does + "=" + what}
 		},
-		Act:  func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
-		Lost: func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
+		Act:   func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
+		Shown: func(open bool) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.open = append(saw.open, open) },
+		Lost:  func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
 		Log: func(f string, v ...any) {
 			saw.mu.Lock()
 			defer saw.mu.Unlock()
@@ -170,8 +172,8 @@ func TestWindowThatFails(t *testing.T) {
 			if err := w.Open(window.Open{}); err != nil {
 				t.Fatal(i, err)
 			}
-			if !saw.saw(func() bool { return len(saw.logs) > i }) {
-				t.Fatal("nobody noticed that it ended")
+			if !saw.saw(func() bool { return len(saw.logs) > i && len(saw.open) == 2*i+2 && !saw.open[2*i+1] }) {
+				t.Fatal("nobody noticed that it ended", saw.open)
 			}
 		}
 		if !saw.saw(func() bool { return len(saw.lost) == 1 }) {
@@ -265,8 +267,9 @@ func TestRealWindow(t *testing.T) {
 			return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + home, "DISPLAY=:" + fmt.Sprint(display), "GDK_BACKEND=x11", "NO_AT_BRIDGE=1",
 				"DBUS_SESSION_BUS_ADDRESS=unix:path=" + home + "/none", "__EGL_VENDOR_LIBRARY_FILENAMES=" + os.Getenv("__EGL_VENDOR_LIBRARY_FILENAMES")}
 		},
-		Act:  func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
-		Lost: func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
+		Act:   func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
+		Shown: func(open bool) {},
+		Lost:  func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
 		Log: func(f string, v ...any) {
 			saw.mu.Lock()
 			defer saw.mu.Unlock()

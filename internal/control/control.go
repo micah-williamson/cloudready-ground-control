@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -46,8 +47,6 @@ type Config struct {
 	Together func(ctx context.Context, folder, path string) ([]string, error)
 	// Pick is the folder question of the system.
 	Pick Picker
-	// Move asks what comes along into a new folder. Without it, nothing is moved from the menu.
-	Move MoveAsker
 	// Terminals gives what finds agents in terminals that are connected to this server. Without it, none are found, and none can be ended.
 	Terminals func(server string) Terminals
 	// Open shows an address in the browser of the person.
@@ -73,6 +72,7 @@ type Control struct {
 	projects *projects
 	choosing bool // a folder is being asked for, from the menu
 	limiting bool // and so is the agent limit
+	undoing  bool // and so is whether projects move back
 	// Projects that move into the folder of their product.
 	plan    *planned
 	moving  chan struct{}  // not nil while they move, and closes when that is over
@@ -327,6 +327,8 @@ type State struct {
 	Moving bool `json:"moving"`
 	// HalfMoved says why projects are only partly moved, or is empty. FinishMove tries it again.
 	HalfMoved string `json:"halfMoved"`
+	// Worked is where the agents of a product worked last, for each one that is in the folder of all, and from there.
+	Worked map[string]string `json:"worked"`
 	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
 	// what is under the mouse must not become another name. An empty one is a free place.
 	Refused [Refused]string `json:"refused"`
@@ -369,12 +371,17 @@ func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: cmp.Or(c.called, c.config.Computer),
-		Terminals: c.terminals(), Open: c.open(), Moves: c.moved(), Moving: c.moving != nil}
+		Terminals: c.terminals(), Open: c.open(), Worked: map[string]string{}, Moves: c.moved(), Moving: c.moving != nil}
 	if c.halfWhy != nil {
 		s.HalfMoved = c.halfWhy.Error()
 	}
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
+	}
+	for _, p := range c.settings.Common() {
+		if at, err := filepath.Rel(c.settings.CommonFolder, c.projects.of(p.ID)); err == nil && at != "." && filepath.IsLocal(at) {
+			s.Worked[p.ID] = at
+		}
 	}
 	for i, r := range c.refused {
 		if r.by != nil && !filter.On(c.settings.Websites, r.name) {
@@ -1033,6 +1040,7 @@ func (c *Control) once(ctx context.Context, again <-chan struct{}, q ask.Questio
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
+		q.Listed = true // see view.Agent.Questions
 		answer, err := c.config.Desktop.Ask(shown, q)
 		if err != nil && shown.Err() == nil {
 			c.log("The question can't be shown on the desktop: %v. Run \"outpost approve\" to answer it", err)

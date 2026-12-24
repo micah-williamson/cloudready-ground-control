@@ -31,6 +31,8 @@ const (
 	Set          Do = "set"           // ID is the setting, and Value what it is from now on
 	Limit        Do = "limit"         // Value is the number
 	AddSite      Do = "add-site"      // ID is one of the refused websites
+	Rename       Do = "rename"        // opens where CloudReady has the name of this computer
+	KeepFolders  Do = "keep-folders"  // products go on sharing a folder, and nobody is asked about that again
 )
 
 // The two answers to a Question.
@@ -65,7 +67,7 @@ var (
 // Do does it. What can take a while goes on after that. An error is in the log already, and says that nothing was done.
 func (h Hands) Do(a Action) error {
 	err := h.do(a)
-	if err != nil && a.Do != Set && a.Do != Limit && a.Do != AddSite { // Control wrote those down
+	if err != nil && a.Do != Set && a.Do != Limit && a.Do != AddSite && a.Do != KeepFolders { // Control wrote those down
 		h.Control.Log("%q was pressed %s, but %v", a.Do, h.Where, err)
 	}
 	return err
@@ -141,6 +143,13 @@ func (h Hands) do(a Action) error {
 			return err
 		}
 		return c.SetLimit(limit, h.Where)
+	case Rename: // on the page of any product: the name is the same in all
+		if len(now.Settings.Products) == 0 {
+			return h.Browse(now.Settings.Server + "/app")
+		}
+		return h.Browse(now.Settings.Server + "/app/" + now.Settings.Products[0].ID + "/outposts")
+	case KeepFolders:
+		return c.Change("products go on sharing a folder, "+h.Where, func(s *settings.Settings) error { s.KeepFolders = true; return nil })
 	case AddSite:
 		return c.AddWebsite(a.ID)
 	default:
