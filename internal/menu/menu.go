@@ -136,9 +136,7 @@ func agent(a view.Agent, ending bool) Item {
 	if a.Page {
 		in.add(Item{Key: "page", Text: "Open page", Press: view.Action{Do: view.OpenPage, ID: a.ID}})
 	}
-	if a.Lost {
-		in.add(Item{Key: "seen", Text: "Don’t show this any more", Press: view.Action{Do: view.Seen, ID: a.ID}})
-	} else if !a.Waits {
+	if !a.Waits {
 		in.add(Item{Key: "stop", Text: "Stop this agent", Press: view.Action{Do: view.Stop, ID: a.ID}})
 	}
 	return Item{Key: "agent " + a.ID, Text: fmt.Sprintf("%s (%s)", short(a.Name), a.Short), Gray: ending, Items: in}
@@ -218,10 +216,6 @@ func permissions(s view.Settings) []Item {
 	in.gray("about sandbox", "Sandbox")
 	in.add(choices(s.Sandbox)...)
 	in.line("notes")
-	if r := s.Restart; r != nil {
-		in.gray("earlier", r.Title)
-		in.add(Item{Key: "restart", Text: r.Label, Press: view.Action{Do: view.Restarts}})
-	}
 	return append(in, notes(slices.Concat(s.Permissions.Notes, s.Sandbox.Notes))...)
 }
 

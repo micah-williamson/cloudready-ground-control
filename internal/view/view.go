@@ -166,7 +166,7 @@ func Of(s control.State) State {
 func count(s control.State) string {
 	working := 0
 	for _, a := range s.Agents {
-		if a.Working {
+		if a.Working && !a.Restarting {
 			working++
 		}
 	}
