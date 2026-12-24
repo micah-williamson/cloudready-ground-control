@@ -49,7 +49,7 @@ CloudReady can only send a small, fixed set of messages. None of them can contai
 
 ## The folder of a product
 
-Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, on its Outposts page in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
+Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, under Outposts in its settings in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
 - **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
 - **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
@@ -73,7 +73,7 @@ When products share a folder and you give one of them another, Outpost lists the
 
 ## Who can use it
 
-You choose on the Outposts page of a product whether others in it can use your computer for their agents. Nobody can before you also said yes on the computer itself. "Only for me" there counts, whatever CloudReady says.
+You choose under Outposts in the settings of a product whether others in it can use your computer for their agents. Nobody can before you also said yes on the computer itself. "Only for me" there counts, whatever CloudReady says.
 
 - **Their agents run on your computer.** They use your logins for Claude Code and Git, and for deploying when you allow it. Pushes and commits have your name. They can open everything in the folder of that product.
 - **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
