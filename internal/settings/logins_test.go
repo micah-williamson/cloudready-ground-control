@@ -247,8 +247,8 @@ func TestLoginsByTheirNames(t *testing.T) {
 	if err := errors.Join(os.Rename(at(".aws"), at("dotfiles/aws")), os.Symlink(at("dotfiles/aws"), at(".aws"))); err != nil {
 		t.Fatal(err)
 	}
-	real, _ := filepath.EvalSymlinks(at("dotfiles/aws")) // on a Mac, the temporary folder is behind a link itself
-	if got := of("AWS"); got != real+" "+at(".aws") {
+	named, _ := os.UserHomeDir() // on a Mac, the temporary folder is behind a link itself
+	if got := of("AWS"); got != at("dotfiles/aws")+" "+filepath.Join(named, ".aws") {
 		t.Error(got)
 	}
 }
