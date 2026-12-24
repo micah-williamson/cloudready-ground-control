@@ -214,7 +214,9 @@ func (t *tray) press(p menu.Press) {
 			t.c.Log("Chat %s couldn't be opened in the browser: %v", p.Chat, err)
 		}
 	case menu.ChooseFolder:
-		t.c.ChooseFolder(Desktop{}.ChooseFolder)
+		t.c.ChooseFolder(p.Product)
+	case menu.AskProducts:
+		t.c.AskProducts()
 	case menu.AskAgain:
 		t.c.AskAgain(p.Start)
 	case menu.OpenPage:

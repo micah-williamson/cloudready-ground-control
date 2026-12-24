@@ -42,19 +42,32 @@ Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandb
 
 1. Outpost opens an outgoing connection to CloudReady. It doesn't open any ports.
 2. When you start a chat, CloudReady asks Outpost for an agent.
-3. Outpost checks your settings and starts the agent in your folder, in the project that the chat is about if it finds it.
+3. Outpost checks your settings and starts the agent in the folder of the product, in the project that the chat is about if it finds it.
 4. The agent connects to the chat.
 
 CloudReady can only send a small, fixed set of messages. None of them can contain a command, a path or a setting, and anything unknown is rejected. The [protocol](PROTOCOL.md) describes every message.
 
-## The folder
+## The folder of a product
 
-Outpost has one folder on each computer, for all of your products in CloudReady. `outpost install` takes the folder that you run it in, or the one after `--folder`. `outpost folder <path>` changes it, for agents that start afterwards.
+Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, on its Outposts page in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
-- **Every agent can open everything in the folder**, including the other projects and keys in files such as `.env`. If projects have to be kept apart, choose a smaller folder.
+- **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
+- **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It never moves, copies or deletes your files.
+- **To change it**, choose "Folders" in the menu, or run `outpost folders`. Your agents that run keep what they started with, and those of others stop.
+- **After an update from Outpost 0.3**, your products go on in the one folder that they share, for your own agents only. Their agents can open each other's projects until you give each product its own. When a product worked in one project there, and all worktrees of that are in it, Outpost suggests that project.
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
 - **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Outpost or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
+
+## Who can use it
+
+You choose on the Outposts page of a product whether others in it can use your computer for their agents. Nobody can before you also said yes on the computer itself. "Only for me" there counts, whatever CloudReady says.
+
+- **Their agents run on your computer.** They use your logins for Claude Code and Git, and for deploying when you allow it. Pushes and commits have your name. They can open everything in the folder of that product.
+- **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
+- **You see whose agents are there**, and can stop them. You don't see what their chats are about. But whoever runs a computer could read what agents did on it.
+- **They get no window on your desktop**, and can't take over agents in your terminals.
+- **The agent limit** counts yours and theirs together. `outpost permissions --agent-limit <number>` changes it.
 
 ## When an agent can't continue
 
@@ -79,7 +92,7 @@ When a chat is connected to Claude Code in a terminal on the same computer, Clou
 
 After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
-The new agent starts in the folder of the old one when that is inside [your folder](#the-folder), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
+The new agent starts in the folder of the old one when that is inside [your folder](#the-folder-of-a-product), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
 
 - Outpost looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
 - When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. If you move one that waits, it moves at once: it can't write a handover, and its open question is lost.
@@ -140,7 +153,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 - A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
 - Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder.
 - Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created in the folder.
-- With the internet set to Allow, an agent can send out anything in the folder, from all projects. Keep production secrets out of it, or use "Only these websites".
+- With the internet set to Allow, an agent can send out anything in the folder of its product, from all projects there. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
 - On macOS, devices in your local network can reach a server of an agent that listens on all addresses (`0.0.0.0`), whatever the internet is set to.
 - Use a login for deploying that has no other rights.
@@ -151,7 +164,9 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | Command | Description |
 | --- | --- |
 | `outpost install` | Connect this computer to CloudReady |
-| `outpost folder` | Show the folder that agents work in, or change it |
+| `outpost connect` | Answer whether this computer is connected to a product, who can use it, and where its folder is |
+| `outpost folders` | Show the folder of each product, and choose others |
+| `outpost folder` | Change the folder of one product with a command |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions |
 | `outpost approve` | Answer what waits for you |

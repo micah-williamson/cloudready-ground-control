@@ -73,6 +73,7 @@ type Server struct {
 	account    string          // who said yes to that
 	products   []protocol.ForProduct
 	runner     string
+	keyFor     *protocol.ForProduct
 }
 
 // Product is one of the account.
@@ -138,6 +139,13 @@ func (s *Server) Has(products ...protocol.ForProduct) {
 	if there {
 		s.Send(protocol.Products{Products: products})
 	}
+}
+
+// KeyFor makes the setup key one for this product.
+func (s *Server) KeyFor(product protocol.ForProduct) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyFor, s.products = &product, []protocol.ForProduct{product}
 }
 
 // RunBy makes it say that someone else runs the computer, from the next connection on.
@@ -310,7 +318,7 @@ func (s *Server) Connected(n int) protocol.Hello {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	refuse, known, newest := s.refuse, s.credential, s.newest
+	refuse, known, newest, keyFor := s.refuse, s.credential, s.newest, s.keyFor
 	s.mu.Unlock()
 	if refuse != nil {
 		if status := refuse(r); status != 0 {
@@ -332,7 +340,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if m.Protocol > newest {
 			err = errors.New("another version")
 		}
-		reply(w, protocol.Looked{Account: "sam@example.com"}, err, m.Key == Key)
+		reply(w, protocol.Looked{Account: "sam@example.com", Product: keyFor}, err, m.Key == Key)
 		return
 	case "/setup":
 		m, err := protocol.ReadPlain[protocol.Connect](body)

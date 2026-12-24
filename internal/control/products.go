@@ -3,6 +3,7 @@ package control
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -34,12 +35,32 @@ func (c *Control) has(all []protocol.ForProduct) {
 	if now.Runner == "" {
 		now.Runner = c.runner
 	}
+	c.wanted = all
 	for _, one := range all {
+		if c.left[one.ID] { // it was said while there was no connection, or it is on its way
+			c.out.Put(protocol.Leave{Product: one.ID})
+		}
 		if p := now.Product(one.ID); p != nil {
-			p.Name = one.Name
+			p.Name, p.Refused = one.Name, p.Refused && one.Others != protocol.Nobody
 		} else if before {
 			now.Products = append(now.Products, settings.Product{ID: one.ID, Name: one.Name, Others: protocol.No})
 		}
+	}
+	gone := func(id string) bool {
+		return !slices.ContainsFunc(all, func(one protocol.ForProduct) bool { return one.ID == id })
+	}
+	for _, forget := range []map[string]bool{c.left, c.closed} {
+		maps.DeleteFunc(forget, func(id string, _ bool) bool { return gone(id) })
+	}
+	var over []string
+	for _, p := range now.Products {
+		if gone(p.ID) {
+			over = append(over, p.ID)
+			c.log("CloudReady disconnected %s from this computer", p.Name)
+		}
+	}
+	if c.forget(over...) == nil {
+		now.Products = slices.DeleteFunc(now.Products, func(p settings.Product) bool { return gone(p.ID) })
 	}
 	if !reflect.DeepEqual(now, c.settings) {
 		found, err := c.config.Store.Change(func(s *settings.Settings) error {
@@ -52,6 +73,11 @@ func (c *Control) has(all []protocol.ForProduct) {
 		}
 		c.settings = found
 	}
+	// A question is over when its product is gone, and another one when it says something else about others
+	if i := slices.IndexFunc(all, func(one protocol.ForProduct) bool { return one.ID == c.asked }); c.asked != "" && (i < 0 || all[i].Others != c.askedOthers) {
+		c.unask()
+	}
+	c.askOpen()
 	c.tellProducts()
 	c.tell()
 }
@@ -71,7 +97,14 @@ func (c *Control) products() []protocol.ToldProduct {
 		}
 		list = append(list, one)
 	}
-	return list
+	for _, j := range c.open() {
+		if i := slices.IndexFunc(list, func(one protocol.ToldProduct) bool { return one.Product == j.Product }); i < 0 {
+			list = append(list, protocol.ToldProduct{Product: j.Product, Others: protocol.StillAsked})
+		} else if !j.Refused {
+			list[i].Others = protocol.StillAsked
+		}
+	}
+	return list[:min(len(list), protocol.MaxProducts)]
 }
 
 // tellProducts says it when that is different.
@@ -82,12 +115,12 @@ func (c *Control) tellProducts() {
 	}
 }
 
-// onlyProducts says whether nothing else is different.
+// onlyProducts says whether nothing is different but the products and their folders.
 func onlyProducts(a, b settings.Settings) bool {
 	if reflect.DeepEqual(a, b) {
 		return false
 	}
-	a.Products, b.Products = nil, nil
+	a.Products, b.Products, a.CommonFolder, b.CommonFolder = nil, nil, "", ""
 	return reflect.DeepEqual(a, b)
 }
 

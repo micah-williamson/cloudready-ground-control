@@ -141,7 +141,9 @@ Permissions
     Allow
   ---
   (Changes count for agents that start from now on)
-Folder: ~/dev
+Folders
+  (Press one to choose another folder)
+  All products: ~/dev
 Stop all agents
 Log out sam@example.com
 Quit Outpost`)
@@ -162,16 +164,16 @@ func TestWhatIsGoingOn(t *testing.T) {
 	asks := runs("Deploy it", true)
 	asks.Asks = 1
 	s := state(waits, starts, asks)
-	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
-	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
-	same(t, top(state()), "(No agents)\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nFolders\nStop all agents\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nFolders\nStop all agents\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(state()), "(No agents)\n---\nPermissions\nFolders\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 
 	for at, line := range map[link.State]string{
 		link.Pausing: "Not connected, trying again", link.Connecting: "Connecting", link.TooOld: "Not connected: there is a newer version",
 	} {
 		s := state()
 		s.Link.State = at
-		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
+		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\nFolders\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 	}
 	s = state()
 	s.Link.State = link.LoggedOut
@@ -183,24 +185,24 @@ func TestWhatIsGoingOn(t *testing.T) {
 	}
 	s = state()
 	s.Broken = "a comma is missing"
-	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Folders)\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 	s = state(runs("a", true))
 	s.Ending = true
-	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
+	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Folders)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
 }
 
 func TestPress(t *testing.T) {
 	s := state(control.Agent{Start: "start_1", Chat: "chat_1", Name: "Waits", State: protocol.Waiting}, runs("Works", true))
 	menu := Of(s)
 	for text, want := range map[string]Press{
-		"Waits (waits for you)":                {Do: AskAgain, Start: "start_1"},
-		"Works (working)":                      {Do: OpenChat, Chat: "chat_Works"},
-		"Stop all agents":                      {Do: StopAll},
-		"Folder: " + filepath.Join("~", "dev"): {Do: ChooseFolder},
-		"Quit Outpost":                         {Do: Quit},
-		"Log out sam@example.com":              {Do: LogOut},
-		"Restricted ports":                     {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
-		"Off":                                  {Do: Set, Flag: "sandbox", Value: "off"},
+		"Waits (waits for you)":                      {Do: AskAgain, Start: "start_1"},
+		"Works (working)":                            {Do: OpenChat, Chat: "chat_Works"},
+		"Stop all agents":                            {Do: StopAll},
+		"All products: " + filepath.Join("~", "dev"): {Do: ChooseFolder},
+		"Quit Outpost":                               {Do: Quit},
+		"Log out sam@example.com":                    {Do: LogOut},
+		"Restricted ports":                           {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
+		"Off":                                        {Do: Set, Flag: "sandbox", Value: "off"},
 	} {
 		if got := find(t, menu, text).Press; got != want {
 			t.Errorf("%s: %+v", text, got)
@@ -310,24 +312,54 @@ func TestAlwaysTheSameEntries(t *testing.T) {
 
 func TestLongNames(t *testing.T) {
 	name := strings.Repeat("ä", 200)
-	if got := Of(state(runs(name, false)))[3].Text; got != strings.Repeat("ä", 39)+"… (listening)" {
+	if got := Of(state(runs(name, false)))[4].Text; got != strings.Repeat("ä", 39)+"… (listening)" {
 		t.Error(got)
 	}
 }
 
-func TestFolderEntry(t *testing.T) {
+func TestFolders(t *testing.T) {
 	s := state()
-	s.Settings.CommonFolder = ""
-	if got := find(t, Of(s), "Folder: none yet"); got.Gray || got.Press != (Press{Do: ChooseFolder}) {
+	entries := func() string {
+		for _, item := range Of(s) {
+			if item.Text == "Folders" {
+				return text(item.Items)
+			}
+		}
+		return ""
+	}
+	same(t, entries(), "(Press one to choose another folder)\nAll products: ~/dev") // a CloudReady from before
+	if got := find(t, Of(s), "All products: "+filepath.Join("~", "dev")); got.Press != (Press{Do: ChooseFolder}) {
+		t.Errorf("%+v", got)
+	}
+	home, _ := os.UserHomeDir()
+	s.Settings.Products = []settings.Product{{ID: "prod_shop", Name: "Shop"}, {ID: "prod_blog", Name: "Blog"}, {ID: "prod_notes", Name: "Notes", Folder: filepath.Join(home, "notes")}}
+	same(t, entries(), "(Press one to choose another folder)\nShop: ~/dev, with 1 other product\nBlog: ~/dev, with 1 other product\nNotes: "+filepath.Join("~", "notes"))
+	if got := find(t, Of(s), "Notes: "+filepath.Join("~", "notes")); got.Press != (Press{Do: ChooseFolder, Product: "prod_notes"}) {
 		t.Errorf("%+v", got)
 	}
 	// The end of a long one says the most.
-	home, _ := os.UserHomeDir()
-	s.Settings.CommonFolder = filepath.Join(home, strings.Repeat("a", 90), "projects")
-	at := slices.IndexFunc(Of(s), func(item Item) bool { return item.Press.Do == ChooseFolder })
-	got := []rune(strings.TrimPrefix(Of(s)[at].Text, "Folder: "))
+	got := []rune(path(filepath.Join(home, strings.Repeat("a", 90), "projects")))
 	if len(got) != longestFolder || got[0] != '…' || !strings.HasSuffix(string(got), filepath.Join("a", "projects")) {
 		t.Errorf("%d: %s", len(got), string(got))
+	}
+}
+
+func TestProductsThatWait(t *testing.T) {
+	s := state()
+	s.Open = []control.Joining{{Product: "prod_shop", Name: "Shop", Connected: true, Others: protocol.Everyone, Refused: true}}
+	if line := products(s, false); !line.Hidden {
+		t.Errorf("%+v", line)
+	}
+	s.Open = append(s.Open, control.Joining{Product: "prod_blog", Name: "Blog"})
+	if got := find(t, Of(s), "Connect this computer to Blog?"); got.Hidden || got.Press != (Press{Do: AskProducts}) {
+		t.Errorf("%+v", got)
+	}
+	s.Open[0].Refused = false
+	find(t, Of(s), "2 products wait for your answer")
+	s.Open = s.Open[:1]
+	find(t, Of(s), "Let others use this computer for Shop?")
+	if !products(s, true).Hidden {
+		t.Error("it is there without a login")
 	}
 }
 

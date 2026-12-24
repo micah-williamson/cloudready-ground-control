@@ -20,8 +20,16 @@ type Terminal struct {
 
 func (t Terminal) Ask(ctx context.Context, q Question) (Answer, error) {
 	answer := None
-	err := t.talk(ctx, fmt.Sprintf("\n%s\n%s\n", q.Title, q.Text), fmt.Sprintf("Type %q or %q: ", q.Yes, q.No), func(said string) bool {
+	q.Yes, q.No, q.Other = keyed(q.Yes), keyed(q.No), keyed(q.Other)
+	prompt := fmt.Sprintf("Type %q or %q: ", q.Yes, q.No)
+	if q.Other != "" {
+		prompt = fmt.Sprintf("Type %q, %q or %q: ", q.Yes, q.Other, q.No)
+	}
+	err := t.talk(ctx, fmt.Sprintf("\n%s\n%s\n", q.Title, q.Text), prompt, func(said string) bool {
+		said = keyed(said)
 		switch {
+		case q.Other != "" && strings.EqualFold(said, q.Other):
+			answer = Other
 		case strings.EqualFold(said, q.Yes), strings.EqualFold(said, "yes"), strings.EqualFold(said, "y"):
 			answer = Yes
 		case strings.EqualFold(said, q.No), strings.EqualFold(said, "no"), strings.EqualFold(said, "n"):
@@ -30,6 +38,14 @@ func (t Terminal) Ask(ctx context.Context, q Question) (Answer, error) {
 		return answer != None
 	})
 	return answer, err
+}
+
+// keyed is a text with the apostrophe that keyboards have.
+func keyed(text string) string { return strings.ReplaceAll(text, "’", "'") }
+
+// Line lets the person type something, until `understood` takes it. It gives no error when they didn't.
+func (t Terminal) Line(ctx context.Context, title, prompt string, understood func(said string) bool) error {
+	return t.talk(ctx, "\n"+title+"\n", prompt, understood)
 }
 
 // Choose lets the person pick one of several, and gives its index, or -1 without an answer.

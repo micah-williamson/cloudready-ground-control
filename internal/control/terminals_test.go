@@ -374,8 +374,10 @@ func TestSaysWhoIsInTerminals(t *testing.T) {
 	r.says(r.named, "[bb] []")
 	f.are(terminals.Terminal{Hash: hashA, Folder: project})
 	r.says(r.named, "[bb] [] [aa]")
-	// With another folder, the hello names them all the same.
-	r.change(func(s *settings.Settings) { s.CommonFolder = within(t, filepath.Dir(shop), "other") })
+	// With another folder and other permissions, the hello names them all the same.
+	r.change(func(s *settings.Settings) {
+		s.CommonFolder, s.Permissions.Deploy = within(t, filepath.Dir(shop), "other"), protocol.Never
+	})
 	r.Reload()
 	if hello := r.server.Connected(2); !slices.Equal(hello.Terminals, []string{hashA}) {
 		t.Errorf("%q", hello.Terminals)

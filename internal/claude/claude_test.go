@@ -1346,6 +1346,22 @@ func TestInstructionsForAnAgentOfSomeoneElse(t *testing.T) {
 	}
 }
 
+func TestInstructionsInANewFolder(t *testing.T) {
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	const empty = "Nothing is in your folder yet"
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); !strings.Contains(got, empty) || !strings.Contains(got, "the person can clone it there themselves") {
+		t.Error(got)
+	}
+	job.By = "Nora Lindqvist"
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); !strings.Contains(got, "only who runs this computer can clone it there") {
+		t.Error(got)
+	}
+	os.WriteFile(filepath.Join(job.Folder, "notes.txt"), nil, 0o600)
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); strings.Contains(got, empty) {
+		t.Error(got)
+	}
+}
+
 func TestNoWindowForAnAgentOfSomeoneElse(t *testing.T) {
 	r := &Runner{Screen: func() []string { return nil }}
 	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn} // not even with these settings

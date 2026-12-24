@@ -88,7 +88,7 @@ Outpost writes in its log that it refused something, and of what type, but not w
 | A message from CloudReady | At most 64 KB |
 | A message from the computer | At most 128 KB |
 
-Lengths are in characters (Unicode code points), not in bytes. **A name is only ever shown.** It is never part of a command, a path or an address.
+Lengths are in characters (Unicode code points), not in bytes. **A name is only ever shown.** It is never part of a command, a path or an address, with one exception: Outpost suggests a new folder for a product, such as `~/products/lumen-shop`. It takes only the letters and digits of the name for that, and makes the folder only when the person at the computer agrees to it.
 
 ## From CloudReady
 
@@ -134,7 +134,7 @@ All products that this computer is connected to. It comes after each `connected`
 | `others` | Who else should be able to use the computer for it, as the person who runs it chose in CloudReady: `none`, `people` for single people, or `everyone` in the product, also who joins later |
 | `people` | How many that are now, 0 to 100,000. It is only for the question |
 
-At most 50. **Being in this list opens nothing.** For a new product, and when `others` isn't `none` any more, Outpost asks the person at this computer. Only their yes there counts, and closing the question isn't a yes. They can also agree to the product and not to agents of others: that counts, whatever CloudReady says. Then they choose the folder of the product. Until then no agent starts for it.
+At most 50. **Being in this list opens nothing.** For a new product, and when `others` isn't `none` any more, Outpost asks the person at this computer. Only their yes there counts, and closing the question isn't a yes. They can also agree to the product and not to agents of others: that counts, whatever CloudReady says. Then they choose the folder of the product: a new, empty one, or one that is there and has no other product in it or around it. Until then no agent starts for it.
 
 A product that isn't in the list any more is disconnected. Its agents here stop, and what was agreed to about it is forgotten. Its folder stays as it is.
 

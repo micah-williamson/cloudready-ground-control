@@ -1,4 +1,4 @@
-// Package ask puts a question with two buttons to the person who is at this computer.
+// Package ask puts a question with two or three buttons to the person who is at this computer.
 package ask
 
 import (
@@ -12,6 +12,8 @@ type Question struct {
 	Text  string
 	Yes   string // what the button says that goes on, such as "Connect"
 	No    string
+	// Other is a third button, such as "Only for me". Without it there are two.
+	Other string
 }
 
 type Answer int
@@ -21,6 +23,7 @@ const (
 	None Answer = iota
 	Yes
 	No
+	Other
 )
 
 // Person can be asked.

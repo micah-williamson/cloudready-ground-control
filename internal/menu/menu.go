@@ -38,16 +38,19 @@ const (
 	LogIn    Do = "log-in"
 	LogOut   Do = "log-out"
 	Quit     Do = "quit"
-	// ChooseFolder asks for another folder, or says how to change it where the system has no question for that.
+	// ChooseFolder asks for the folder of a product.
 	ChooseFolder Do = "choose-folder"
+	// AskProducts brings the questions about connecting to a product back.
+	AskProducts Do = "ask-products"
 )
 
 // Press is what an entry does, and with what.
 type Press struct {
-	Do    Do
-	Chat  string // for OpenChat
-	Start string // for AskAgain and OpenPage
-	Site  string // for AddSite
+	Do      Do
+	Chat    string // for OpenChat
+	Start   string // for AskAgain and OpenPage
+	Site    string // for AddSite
+	Product string // for ChooseFolder
 	// For Set: the flag of a permission, or "sandbox".
 	Flag, Value string
 }
@@ -62,7 +65,7 @@ const longest = 40
 // the middle.
 func Of(s control.State) []Item {
 	off := s.Link.State == link.LoggedOut
-	menu := []Item{{Text: Head(s), Gray: true}, trouble(s), {Text: "Log in", Gray: s.Ending, Hidden: !off, Press: Press{Do: LogIn}}}
+	menu := []Item{{Text: Head(s), Gray: true}, trouble(s), {Text: "Log in", Gray: s.Ending, Hidden: !off, Press: Press{Do: LogIn}}, products(s, off)}
 	for i := range Chats {
 		if i < len(s.Agents) {
 			menu = append(menu, chat(s.Agents[i]), page(s.Agents[i], s.Ending))
@@ -73,7 +76,7 @@ func Of(s control.State) []Item {
 	return append(menu,
 		Item{Line: true},
 		Item{Text: "Permissions", Gray: s.Broken != "" || s.Ending, Items: permissions(s)},
-		folder(s, off),
+		folders(s, off),
 		refused(s),
 		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
 		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
@@ -193,20 +196,55 @@ func page(a control.Agent, ending bool) Item {
 // longestFolder is how many characters of the folder are in the menu.
 const longestFolder = 60
 
-// folder is the one that agents work in, or how many there are. What is too long loses its start, because the end of a path says more.
-func folder(s control.State, off bool) Item {
-	path := "none yet"
-	switch all := s.Settings.Folders(); len(all) {
-	case 0:
-	case 1:
-		path = settings.Show(all[0])
+// products is there while the person has to decide about one.
+func products(s control.State, off bool) Item {
+	open := slices.DeleteFunc(slices.Clone(s.Open), func(j control.Joining) bool { return j.Refused })
+	item := Item{Gray: s.Ending, Hidden: off || len(open) == 0, Press: Press{Do: AskProducts}}
+	switch {
+	case len(open) == 0:
+	case len(open) > 1:
+		item.Text = fmt.Sprintf("%d products wait for your answer", len(open))
+	case open[0].Connected:
+		item.Text = fmt.Sprintf("Let others use this computer for %s?", short(open[0].Name))
 	default:
-		path = count(len(all), "folder")
+		item.Text = fmt.Sprintf("Connect this computer to %s?", short(open[0].Name))
 	}
-	if all := []rune(path); len(all) > longestFolder {
-		path = "…" + string(all[len(all)-longestFolder+1:])
+	return item
+}
+
+// folders has the one of each product. Pressing one asks for another.
+func folders(s control.State, off bool) Item {
+	menu := Item{Text: "Folders", Gray: s.Broken != "" || s.Ending, Hidden: off || len(s.Settings.Products) == 0 && s.Settings.CommonFolder == "",
+		Items: []Item{
+			{Text: "Press one to choose another folder", Gray: true},
+			// A CloudReady from before there were folders for products
+			{Text: "All products: " + path(s.Settings.CommonFolder), Hidden: len(s.Settings.Products) > 0, Press: Press{Do: ChooseFolder}},
+		}}
+	for i := range protocol.MaxProducts {
+		item := Item{Hidden: true}
+		if i < len(s.Settings.Products) {
+			p := s.Settings.Products[i]
+			folder, own := s.Settings.FolderOf(p.ID)
+			item = Item{Text: short(p.Name) + ": " + path(folder), Press: Press{Do: ChooseFolder, Product: p.ID}}
+			if others := len(s.Settings.Common()) - 1; !own && others > 0 {
+				item.Text += ", with " + count(others, "other product")
+			}
+		}
+		menu.Items = append(menu.Items, item)
 	}
-	return Item{Text: "Folder: " + path, Gray: s.Broken != "" || s.Ending, Hidden: off, Press: Press{Do: ChooseFolder}}
+	return menu
+}
+
+// path is a folder. What is too long loses its start, because the end of a path says more.
+func path(folder string) string {
+	if folder == "" {
+		return "none yet"
+	}
+	text := settings.Show(folder)
+	if all := []rune(text); len(all) > longestFolder {
+		text = "…" + string(all[len(all)-longestFolder+1:])
+	}
+	return text
 }
 
 // refused has the websites that agents couldn't open. A name is always there in full: the start of one says nothing about whose it is.

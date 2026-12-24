@@ -11,9 +11,6 @@ import (
 
 const name = "Outpost"
 
-// folderPrompt is what the folder question of the system says.
-const folderPrompt = "Choose the folder that agents of all your products work in"
-
 // Desktop is the one of the person who is logged in to this computer.
 type Desktop struct{}
 
@@ -35,13 +32,13 @@ func (Desktop) Ask(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	return answer, nil
 }
 
-// ChooseFolder has the person choose a folder, starting at `from`. It gives nothing when they closed it, and when the system has no such question,
+// ChooseFolder has the person choose a folder, starting at `from`. `prompt` says what it is for. It gives nothing when they closed it, and when the system has no such question,
 // after it said how to change the folder instead.
-func (Desktop) ChooseFolder(ctx context.Context, from string) (string, error) {
+func (Desktop) ChooseFolder(ctx context.Context, prompt, from string) (string, error) {
 	if from == "" {
 		from, _ = os.UserHomeDir()
 	}
-	chosen, err := chooseFolder(ctx, from)
+	chosen, err := chooseFolder(ctx, prompt, from)
 	if ctx.Err() != nil {
 		return "", nil
 	}

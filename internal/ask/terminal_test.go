@@ -34,6 +34,16 @@ func TestTerminal(t *testing.T) {
 			t.Errorf("shown: %s", s.String())
 		}
 	}
+	q.Other, q.No = "Only for me", "Don’t connect"
+	for text, want := range map[string]Answer{"only for me\n": Other, "don't connect\n": No, "Don’t connect\n": No, "Connect\n": Yes, "other\n": None} {
+		terminal, s := typed(text)
+		if got, err := terminal.Ask(context.Background(), q); got != want || err != nil {
+			t.Errorf("%q: %v, %v", text, got, err)
+		}
+		if !strings.Contains(s.String(), `Type "Connect", "Only for me" or "Don't connect": `) {
+			t.Errorf("shown: %s", s.String())
+		}
+	}
 	for text, want := range map[string]int{"2\n": 1, "0\n3\nx\n1\n": 0, "": -1} {
 		terminal, _ := typed(text)
 		if got, err := terminal.Choose(context.Background(), "Which?", []string{"a", "b"}); got != want || err != nil {

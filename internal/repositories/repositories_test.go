@@ -215,3 +215,48 @@ func TestOnlyWhatIsInTheFolder(t *testing.T) {
 		t.Errorf("%+v", only.Places)
 	}
 }
+
+func TestTogether(t *testing.T) {
+	_, dev := folder(t)
+	shop := repository(t, filepath.Join(dev, "shop"))
+	beside, inside := filepath.Join(dev, "shop-fix"), filepath.Join(shop, "trees", "one")
+	git(t, shop, "worktree", "add", "-q", beside)
+	git(t, shop, "worktree", "add", "-q", inside)
+	blog := repository(t, filepath.Join(dev, "blog"))
+	plain := filepath.Join(dev, "plain", "deep")
+	os.MkdirAll(plain, 0o755)
+	os.Mkdir(filepath.Join(blog, "posts"), 0o755)
+	broken := filepath.Join(dev, "broken")
+	os.Mkdir(broken, 0o755)
+	os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: "+filepath.Join(shop, ".git", "worktrees", "shop-fix")+"\n"), 0o644)
+	// A project that runs a program as soon as Git looks at it
+	ran := filepath.Join(dev, "ran")
+	for _, setting := range []string{"core.fsmonitor", "core.sshCommand", "core.pager"} {
+		git(t, blog, "config", setting, "touch '"+ran+"'")
+	}
+	os.WriteFile(filepath.Join(blog, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755)
+	for path, want := range map[string][]string{
+		shop: {shop, beside, inside}, inside: {shop, beside, inside}, beside: {shop, beside, inside}, filepath.Join(blog, "posts"): {blog}, plain: nil,
+	} {
+		if got, err := Together(t.Context(), dev, path); err != nil || !slices.Equal(got, sorted(want)) {
+			t.Errorf("%s: %q, %v", path, got, err)
+		}
+	}
+	for _, path := range []string{broken} {
+		if got, err := Together(t.Context(), dev, path); err == nil {
+			t.Errorf("%s: %q", path, got)
+		}
+	}
+	// A worktree whose repository is elsewhere isn't sure
+	if got, err := Together(t.Context(), beside, beside); err == nil {
+		t.Errorf("%q", got)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("a program of a project ran")
+	}
+}
+
+func sorted(all []string) []string {
+	slices.Sort(all)
+	return all
+}

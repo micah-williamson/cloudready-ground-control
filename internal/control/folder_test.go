@@ -3,15 +3,16 @@ package control_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/private"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -145,86 +146,154 @@ func TestWhenTheRepositoriesCannotBeListed(t *testing.T) {
 	}
 }
 
+// picks has the folder question of the system give each of these in turn, and keeps where it started.
+func (r *trial) picks(chosen ...string) *[]string {
+	var from []string
+	r.pick = func(_ context.Context, prompt, start string) (string, error) {
+		from = append(from, start)
+		if prompt != "Choose the folder of Shop" || len(from) > len(chosen) {
+			r.t.Errorf("asked %q the %d. time", prompt, len(from))
+			return "", nil
+		}
+		return chosen[len(from)-1], nil
+	}
+	return &from
+}
+
+// asks waits until this many questions were on the screen, and gives the last one.
+func (r *trial) asks(n int) ask.Question {
+	r.t.Helper()
+	fake.Eventually(r.t, fmt.Sprintf("question %d", n), func() bool { return len(r.person.Asked()) >= n })
+	return r.person.Asked()[n-1]
+}
+
+func (r *trial) product(id string) settings.Product {
+	r.t.Helper()
+	now, err := r.store.Load()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if p := now.Product(id); p != nil {
+		return *p
+	}
+	return settings.Product{}
+}
+
 func TestTheMenuChoosesAFolder(t *testing.T) {
-	r := set(t, nil)
+	r := &trial{}
+	home := ""
+	dirs := func(name string) string { return filepath.Join(home, name) }
+	from := new([]string)
+	r.pick = func(ctx context.Context, prompt, start string) (string, error) { return "", nil }
+	r.set(t, func(s *settings.Settings) {
+		home = filepath.Dir(r.folder)
+		os.MkdirAll(filepath.Join(home, "blog", "posts"), 0o700)
+		os.Mkdir(filepath.Join(home, "work"), 0o700)
+		s.Products = append(s.Products, settings.Product{ID: "prod_blog", Name: "Blog", Folder: dirs("blog"), Others: protocol.No})
+		from = r.picks(home, dirs("blog/posts"), "", dirs("work"))
+	})
 	r.server.Connected(1)
-	home := filepath.Dir(r.folder)
+	r.ChooseFolder("prod_nothing")
+	r.ChooseFolder(fake.Product.ID)
+	r.ChooseFolder("prod_blog") // one at a time
+	show := func(name string) string { return filepath.Join("~", filepath.FromSlash(name)) }
+	if q := r.asks(1); q.Title != "Where are the projects of Shop?" || q.Yes != "Use this folder" || q.Other != "Choose another folder" || q.No != "Later" ||
+		!strings.HasPrefix(q.Text, "Its agents see only this folder. No other product can be in it.\n\n"+show("shop")) {
+		t.Errorf("%+v", q) // nobody else is in the folder of all, so that is the best one
+	}
+	// What can't be used is said, and the one before is offered again
+	r.person.Answers <- ask.Other
+	if q := r.asks(2); !strings.Contains(q.Text, "logins and settings") || !strings.Contains(q.Text, show("shop")) {
+		t.Errorf("%+v", q)
+	}
+	r.person.Answers <- ask.Other
+	if q := r.asks(3); !strings.Contains(q.Text, show("blog/posts")+" can’t be the folder of Shop: it is in "+show("blog")+", where Blog is. Choose one that is only for Shop.") {
+		t.Errorf("%+v", q)
+	}
+	r.person.Answers <- ask.Other // closes the folder question
+	r.asks(4)
+	r.person.Answers <- ask.Other
+	if q := r.asks(5); !strings.HasSuffix(q.Text, "\n\n"+show("work")) {
+		t.Errorf("%+v", q)
+	}
+	r.person.Answers <- ask.No
+	fake.Eventually(t, "it is over", func() bool { return r.person.Open() == 0 })
+	if p := r.product(fake.Product.ID); p.Folder != "" {
+		t.Errorf("changed without a yes: %+v", p)
+	}
+	if !slices.Equal(*from, []string{r.folder, r.folder, r.folder, r.folder}) {
+		t.Error(from)
+	}
+	r.person.Answers <- ask.Yes
+	fake.Eventually(t, "the folder", func() bool { r.ChooseFolder(fake.Product.ID); return r.product(fake.Product.ID).Folder == r.folder })
+	if s, _ := r.store.Load(); s.CommonFolder != "" {
+		t.Error("the folder of all is still there, with nobody in it")
+	}
+	fake.Eventually(t, "it says so", func() bool {
+		return count(r, protocol.ProductsHere{Products: []protocol.ToldProduct{{Product: fake.Product.ID, Folder: show("shop"), Alone: true, Others: protocol.No},
+			{Product: "prod_blog", Folder: show("blog"), Alone: true, Others: protocol.No}}}) == 1
+	})
+}
+
+func TestWhichFoldersAreSuggested(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	home, _ = filepath.EvalSymlinks(home)
 	dev := filepath.Join(home, "dev")
-	os.Mkdir(dev, 0o700)
-	want, err := filepath.EvalSymlinks(dev)
+	for _, name := range []string{"shop", "shop-fix", "blog/posts", "notes"} {
+		os.MkdirAll(filepath.Join(dev, filepath.FromSlash(name)), 0o700)
+	}
+	store := settings.Store{Folder: filepath.Join(home, "settings")}
+	private.Folder(store.Folder)
+	at := func(name string) string { return filepath.Join(dev, filepath.FromSlash(name)) }
+	private.Write(store.Projects(), []byte(`[{"product":"a","path":`+quoted(at("shop"))+`},{"product":"b","path":`+quoted(at("blog/posts"))+`},{"product":"d","path":`+quoted(home)+`}]`))
+	together := map[string][]string{at("shop"): {at("shop"), at("shop-fix")}, at("blog/posts"): {at("blog")}}
+	f := control.Folders{Store: store, Together: func(_ context.Context, folder, path string) ([]string, error) { return together[path], nil }}
+	s := settings.Settings{CommonFolder: dev, Products: []settings.Product{{ID: "a", Name: "Shop"}, {ID: "b", Name: "Blog"}, {ID: "c", Name: "../Ünsere Notes!"}, {ID: "d", Name: "CON"}}}
+	suggests := func(id string, alone bool) (paths []string) {
+		t.Helper()
+		for _, one := range f.Suggest(t.Context(), s, id, s.Product(id).Name, alone) {
+			if one.New == (one.Says == "") {
+				t.Errorf("%+v", one)
+			}
+			path, _ := filepath.Rel(home, one.Path)
+			paths = append(paths, filepath.ToSlash(path))
+		}
+		return paths
+	}
+	for id, want := range map[string]string{
+		"a": "products/shop",          // it has a worktree beside it, so no folder has all of it
+		"b": "dev/blog products/blog", // the repository, and not the folder in it where it worked
+		"c": "products/ünsere-notes",  // nobody knows where it worked. Nothing of the name leads anywhere
+		"d": "products/con-product",   // what it wrote down is outside of the folder
+	} {
+		if got := strings.Join(suggests(id, false), " "); got != want {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+	if got := strings.Join(suggests("b", true), " "); got != "products/blog" { // others can't use it while more products are around it
+		t.Error(got)
+	}
+	// Something has that name already
+	os.MkdirAll(filepath.Join(home, "products", "shop", "old"), 0o700)
+	os.MkdirAll(filepath.Join(home, "products", "blog"), 0o700)
+	if got := strings.Join(suggests("a", false), " "); got != "products/shop-2" {
+		t.Error(got)
+	}
+	if list := f.Suggest(t.Context(), s, "b", "Blog", true); len(list) != 1 || list[0].New || list[0].Path != filepath.Join(home, "products", "blog") {
+		t.Errorf("%+v", list)
+	}
+	// What is made is empty and goes away again
+	undo, err := f.Make(control.Place{Path: filepath.Join(home, "more", "deep"), New: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var from []string
-	// choose lets the dialog of the system give each of these in turn, and waits until it was closed for the last one.
-	choose := func(chosen ...string) {
-		t.Helper()
-		called, done := make(chan struct{}, 1), make(chan struct{})
-		n := 0
-		pick := func(_ context.Context, start string) (string, error) {
-			from = append(from, start)
-			if n == len(chosen) {
-				t.Error("asked once more")
-				return "", nil
-			}
-			n++
-			if n == 1 {
-				called <- struct{}{}
-			}
-			if n == len(chosen) {
-				defer close(done)
-			}
-			return chosen[n-1], nil
-		}
-		// The one before may not be quite over, and then this one does nothing.
-		for range 500 {
-			r.ChooseFolder(pick)
-			select {
-			case <-called:
-				<-done
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-		t.Fatal("never asked")
+	undo()
+	if _, err := os.Stat(filepath.Join(home, "more")); err == nil {
+		t.Error("the new folder is still there")
 	}
-	folder := func() string {
-		now, err := r.store.Load()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return now.CommonFolder
-	}
-	asked := func() int { return len(r.person.Asked()) }
-
-	choose(r.folder)                                 // the one that it is
-	choose(filepath.Join(os.Getenv("HOME"), "shop")) // the same one, by a way with a link or a short name in it
-	choose("")                                       // closed. It only opens once the ones before are over, so nothing was asked about them
-	if asked() != 0 || !slices.Equal(from, []string{r.folder, r.folder, r.folder}) {
-		t.Error("asked", r.person.Asked(), from)
-	}
-	r.person.Answers <- ask.No
-	choose(dev)
-	fake.Eventually(t, "the question", func() bool { return asked() == 1 && r.person.Open() == 0 })
-	if q := r.person.Asked()[0]; q.Title != "Change the folder?" || !strings.Contains(q.Text, "everything in "+filepath.Join("~", "dev")) {
-		t.Errorf("%+v", q)
-	}
-	if folder() != r.folder {
-		t.Error("changed after a no")
-	}
-
-	// One that can't be used is said, and another can be chosen.
-	r.person.Answers <- ask.No
-	choose(home)
-	fake.Eventually(t, "it is said", func() bool { return asked() == 2 && r.person.Open() == 0 })
-	if q := r.person.Asked()[1]; q.Title != "That folder can't be used" || !strings.Contains(q.Text, "logins and settings") || folder() != r.folder {
-		t.Errorf("%+v, %s", q, folder())
-	}
-	r.person.Answers <- ask.Yes // choose another
-	r.person.Answers <- ask.Yes // change
-	choose(home, dev)
-	fake.Eventually(t, "changed", func() bool { return folder() == want })
-	if hello := r.server.Connected(2); folderIn(hello) != settings.Show(want) {
-		t.Errorf("%q", folderIn(hello))
+	if _, err := f.Make(control.Place{Path: filepath.Join(home, ".ssh", "x"), New: true}); err == nil {
+		t.Error("it made one where logins are")
 	}
 }

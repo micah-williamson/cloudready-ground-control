@@ -17,6 +17,8 @@ type Product struct {
 	Folder string `json:"folder"`
 	// Others is Yes when the person at this computer agreed to agents of others.
 	Others protocol.Agreed `json:"others"`
+	// Refused is about No: they were asked, and said "Only for me". They are asked again once CloudReady called it private in between.
+	Refused bool `json:"refused"`
 }
 
 // Product gives the one with this id, or nil.
@@ -66,6 +68,66 @@ func (s Settings) Beside(id string) *Product {
 		theirs, theirOwn := s.FolderOf(other.ID)
 		if theirs != "" && (!own && !theirOwn || holds(folder, theirs) || holds(theirs, folder)) {
 			return &s.Products[i]
+		}
+	}
+	return nil
+}
+
+// Common are the products that work in CommonFolder.
+func (s Settings) Common() (list []Product) {
+	for _, p := range s.Products {
+		if p.Folder == "" && s.CommonFolder != "" {
+			list = append(list, p)
+		}
+	}
+	return list
+}
+
+// Give makes a folder the one of a product, which comes in with that when it wasn't there. The folder of all goes once nobody is in it any more.
+func (s *Settings) Give(id, name, folder string) *Product {
+	p := s.Product(id)
+	if p == nil {
+		s.Products = append(s.Products, Product{ID: id, Others: protocol.No})
+		p = &s.Products[len(s.Products)-1]
+	}
+	p.Name, p.Folder = name, folder
+	if len(s.Common()) == 0 {
+		s.CommonFolder = ""
+	}
+	return p
+}
+
+// InTheWay says why a folder, as Store.Usable gives it, can't be the one of a product, or nothing. The folder of another product can't be the same, in it, or
+// around it.
+//
+// Products that share the folder of all can each get one in that, or the last of them could never leave. Then it isn't alone until the others left too. With
+// `alone` that is refused as well. `worked` is where the agents of a product worked last, or empty: what is known to be of another product isn't given away.
+func (s Settings) InTheWay(id, name, folder string, alone bool, worked func(product string) string) error {
+	cant := func(why string, values ...any) error {
+		return fmt.Errorf("%s can’t be the folder of %s: %s. Choose one that is only for %s", Show(folder), name, fmt.Sprintf(why, values...), name)
+	}
+	for _, p := range s.Products {
+		if p.ID == id {
+			continue
+		}
+		theirs, own := s.FolderOf(p.ID)
+		if theirs == "" {
+			continue
+		}
+		at := worked(p.ID)
+		if own || at == "" || !holds(theirs, at) {
+			at = theirs
+		}
+		switch {
+		case holds(folder, theirs) && holds(theirs, folder):
+			if at != theirs {
+				return cant("%s is in it, in %s", p.Name, Show(at))
+			}
+			return cant("it is the one of %s", p.Name)
+		case holds(folder, theirs) || !own && at != theirs && holds(folder, at):
+			return cant("%s is in it, in %s", p.Name, Show(at))
+		case (own || alone) && holds(theirs, folder):
+			return cant("it is in %s, where %s is", Show(theirs), p.Name)
 		}
 	}
 	return nil

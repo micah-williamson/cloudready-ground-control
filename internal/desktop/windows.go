@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -51,8 +52,9 @@ var (
 
 // Which button was pressed. Esc and the cross give another number.
 const (
-	yes = 101
-	no  = 102
+	yes   = 101
+	no    = 102
+	other = 103
 )
 
 // Those that are on the screen, by a number that the system passes on. There is one callback for all, because Go can't free one.
@@ -108,11 +110,19 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	}
 	// Both structures are packed (commctrl.h), so they are laid out by hand. Only for 64 bits.
 	le := binary.LittleEndian
-	buttons := make([]byte, 24)
-	le.PutUint32(buttons[0:], yes)
-	le.PutUint64(buttons[4:], text(q.Yes))
-	le.PutUint32(buttons[12:], no)
-	le.PutUint64(buttons[16:], text(q.No))
+	all := []struct {
+		id   uint32
+		text string
+	}{{yes, q.Yes}, {no, q.No}}
+	if q.Other != "" {
+		all = slices.Insert(all, 1, all[0])
+		all[1].id, all[1].text = other, q.Other
+	}
+	buttons := make([]byte, 12*len(all))
+	for i, one := range all {
+		le.PutUint32(buttons[12*i:], one.id)
+		le.PutUint64(buttons[12*i+4:], text(one.text))
+	}
 	pin.Pin(&buttons[0])
 	config := make([]byte, 160)
 	le.PutUint32(config[0:], uint32(len(config)))
@@ -120,7 +130,7 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	le.PutUint64(config[28:], text(name))
 	le.PutUint64(config[44:], text(q.Title))
 	le.PutUint64(config[52:], text(q.Text))
-	le.PutUint32(config[60:], 2)
+	le.PutUint32(config[60:], uint32(len(all)))
 	le.PutUint64(config[64:], uint64(uintptr(unsafe.Pointer(&buttons[0]))))
 	le.PutUint32(config[72:], no) // the one that Enter presses
 	le.PutUint64(config[140:], uint64(onDialog()))
@@ -140,6 +150,8 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 		return ask.Yes, nil
 	case pressed == no:
 		return ask.No, nil
+	case pressed == other:
+		return ask.Other, nil
 	}
 	return ask.None, nil
 }
@@ -163,11 +175,11 @@ type browseInfo struct {
 
 // chooseFolder shows the folder dialog of the shell. It can't be taken away from outside, so when ctx ends, nobody waits for it any more, and it
 // goes with the program. It always starts at the top, and not at `from`.
-func chooseFolder(ctx context.Context, _ string) (string, error) {
+func chooseFolder(ctx context.Context, prompt, _ string) (string, error) {
 	if err := browseForFolder.Find(); err != nil {
 		return "", err
 	}
-	title, err := windows.UTF16PtrFromString(folderPrompt)
+	title, err := windows.UTF16PtrFromString(prompt)
 	if err != nil {
 		return "", err
 	}

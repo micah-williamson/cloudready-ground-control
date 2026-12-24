@@ -40,6 +40,10 @@ type Config struct {
 	Programs []string
 	// Repositories gives the repositories in a folder, as full paths, or why the folder can't be used. Without it, none are looked for.
 	Repositories func(ctx context.Context, folder string) ([]string, error)
+	// Together is for Folders.
+	Together func(ctx context.Context, folder, path string) ([]string, error)
+	// Pick is the folder question of the system.
+	Pick Picker
 	// Terminals gives what finds agents in terminals that are connected to this server. Without it, none are found, and none can be ended.
 	Terminals func(server string) Terminals
 	// Open shows an address in the browser of the person.
@@ -63,8 +67,17 @@ type Control struct {
 	told     []protocol.ToldProduct
 	starts   *memory
 	projects *projects
-	choosing bool     // the folder is being asked for
-	live     []*agent // in the order in which they came
+	choosing bool // a folder is being asked for, from the menu
+	// What CloudReady wants this computer to be connected to, and what became of the questions about that.
+	wanted      []protocol.ForProduct
+	left        map[string]bool // the person said "Don't connect", and CloudReady may not know it yet
+	closed      map[string]bool // the question was closed, so it doesn't come up again by itself
+	asks        bool            // askOpen is at work
+	asked       string          // the product that it asks about now
+	askedOthers protocol.Wanted // and what that question says about others
+	unask       context.CancelFunc
+	limiting    bool     // askLimit is at work
+	live        []*agent // in the order in which they came
 	// The agents in terminals: what finds them, those that it found last, and the hashes that CloudReady was told.
 	finder  Terminals
 	found   []terminals.Terminal
@@ -95,7 +108,7 @@ const goodbye = 3 * time.Second
 func New(config Config) (*Control, error) {
 	c := &Control{
 		config: config, out: link.NewOutbox(), screen: make(chan struct{}, 1), reload: make(chan struct{}, 1), back: make(chan struct{}), changed: make(chan struct{}),
-		status: link.Status{State: link.Connecting},
+		status: link.Status{State: link.Connecting}, left: map[string]bool{}, closed: map[string]bool{},
 	}
 	c.life, c.over = context.WithCancel(context.Background())
 	var err error
@@ -215,6 +228,7 @@ func (c *Control) loggedOut(credential string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.saved(c.starts.told(c.starts.untold()...)) // the next account has nothing to do with them
+	c.nothingOpen()
 }
 
 func (c *Control) now() settings.Settings {
@@ -287,6 +301,8 @@ type State struct {
 	// Sandbox is SandboxNone on a system that has none.
 	Sandbox protocol.Sandbox `json:"sandbox"`
 	Agents  []Agent          `json:"agents"`
+	// Open are the products that the person has to decide about here.
+	Open []Joining `json:"open"`
 	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
 	// what is under the mouse must not become another name. An empty one is a free place.
 	Refused [Refused]string `json:"refused"`
@@ -328,7 +344,7 @@ type Agent struct {
 func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: c.called}
+	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: c.called, Open: c.open()}
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
 	}
@@ -525,6 +541,8 @@ func (c *Control) Opened(h protocol.Hello, as protocol.Connected) {
 	defer c.mu.Unlock()
 	if h.Protocol >= protocol.Sharing {
 		c.meet(as)
+	} else { // it says nothing about products
+		c.nothingOpen()
 	}
 	c.saved(c.starts.told(h.Agents...))
 	close(c.back)
@@ -571,6 +589,8 @@ func (c *Control) Received(m protocol.FromServer) {
 	case protocol.Show:
 		if c.config.Show != nil {
 			c.config.Show(m.What)
+		} else {
+			c.askLimit()
 		}
 	case protocol.Start:
 		c.begin(m)
@@ -837,7 +857,7 @@ func (c *Control) place(product protocol.Product, by string) (string, bool, *age
 	folder, only := c.folderOf(product.ID)
 	if folder == "" {
 		return "", false, &agents.Failure{Reason: protocol.NoFolder,
-			Err: fmt.Errorf("no folder is chosen for %s on this computer. Run \"outpost folder <path>\"", product.Name)}
+			Err: fmt.Errorf("no folder is chosen for %s on this computer. Run \"outpost connect\"", product.Name)}
 	}
 	return folder, only, nil
 }

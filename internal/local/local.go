@@ -21,13 +21,18 @@ const (
 	Reload = "reload"
 	Decide = "decide"
 	Answer = "answer"
-	Quit   = "quit"
+	// Connect and Leave are the answers to one of State.Open.
+	Connect = "connect"
+	Leave   = "leave"
+	Quit    = "quit"
 )
 
 type asks struct {
 	Do    string `json:"do"`
-	About string `json:"about"` // the start for Decide, and the request for Answer
+	About string `json:"about"` // the start for Decide, the request for Answer, and the product for Leave
 	Yes   bool   `json:"yes"`
+	// Agreed is for Connect.
+	Agreed control.Agreed `json:"agreed"`
 }
 
 // Said is the answer.
@@ -35,6 +40,8 @@ type Said struct {
 	State control.State `json:"state"`
 	// Done says that it still waited for the decision.
 	Done bool `json:"done"`
+	// Failed is why it didn't work, for Connect and Leave.
+	Failed string `json:"failed"`
 	// NoIcon says why there is no icon in the taskbar. It is empty when there is one.
 	NoIcon string `json:"noIcon"`
 }
@@ -78,7 +85,7 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 	defer line.Close()
 	line.SetDeadline(time.Now().Add(patience))
 	var asked asks
-	if json.UnmarshalRead(io.LimitReader(line, 4096), &asked, json.RejectUnknownMembers(true)) != nil {
+	if json.UnmarshalRead(io.LimitReader(line, 64<<10), &asked, json.RejectUnknownMembers(true)) != nil {
 		return
 	}
 	var said Said
@@ -90,6 +97,10 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 		said.Done = c.Decide(asked.About, asked.Yes)
 	case Answer:
 		said.Done = c.Answer(asked.About, asked.Yes)
+	case Connect:
+		said.Failed = failed(c.Connect(asked.Agreed))
+	case Leave:
+		said.Failed = failed(c.Leave(asked.About))
 	case Quit:
 		defer quit()
 	default:
@@ -102,8 +113,24 @@ func serve(line net.Conn, c *control.Control, noIcon func() string, quit func())
 	json.MarshalWrite(line, said)
 }
 
-// Ask asks the one that runs. about and yes are only for Decide and Answer.
+func failed(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// Ask asks the one that runs. about and yes are only for Decide, Answer and Leave.
 func Ask(path, do, about string, yes bool) (Said, error) {
+	return send(path, asks{Do: do, About: about, Yes: yes})
+}
+
+// Agree is Connect.
+func Agree(path string, agreed control.Agreed) (Said, error) {
+	return send(path, asks{Do: Connect, Agreed: agreed})
+}
+
+func send(path string, what asks) (Said, error) {
 	var said Said
 	line, err := net.DialTimeout("unix", path, patience)
 	if err != nil {
@@ -111,7 +138,7 @@ func Ask(path, do, about string, yes bool) (Said, error) {
 	}
 	defer line.Close()
 	line.SetDeadline(time.Now().Add(patience))
-	if err := json.MarshalWrite(line, asks{do, about, yes}); err != nil {
+	if err := json.MarshalWrite(line, what); err != nil {
 		return said, err
 	}
 	if half, ok := line.(*net.UnixConn); ok {

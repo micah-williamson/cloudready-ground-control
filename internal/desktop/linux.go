@@ -137,12 +137,16 @@ func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	if ctx.Err() != nil {
 		return ask.None, nil
 	}
+	buttonsOf := []string{"yes", q.Yes, "no", q.No}
+	if q.Other != "" {
+		buttonsOf = []string{"yes", q.Yes, "other", q.Other, "no", q.No}
+	}
 	// Only with its id can it be taken away again, so this waits for that also when the question is over meanwhile
 	shows, shown := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer shown()
 	var id uint32
 	err = server.CallWithContext(shows, service+".Notify", 0, name, uint32(0), "dialog-question", q.Title, text,
-		[]string{"yes", q.Yes, "no", q.No}, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical)}, int32(0)).Store(&id)
+		buttonsOf, map[string]dbus.Variant{"urgency": dbus.MakeVariant(critical)}, int32(0)).Store(&id)
 	if err != nil {
 		return ask.None, err
 	}
@@ -167,6 +171,8 @@ func notification(ctx context.Context, q ask.Question) (ask.Answer, error) {
 					return ask.Yes, nil
 				case "no":
 					return ask.No, nil
+				case "other":
+					return ask.Other, nil
 				}
 			case service + ".NotificationClosed":
 				return ask.None, nil
@@ -185,9 +191,15 @@ func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	if here == nil {
 		return ask.None, errors.New("there is no screen for a dialog")
 	}
-	command := exec.CommandContext(ctx, program, "--question", "--no-markup", "--default-cancel", "--title="+name, "--text="+q.Title+"\n\n"+q.Text,
-		"--ok-label="+q.Yes, "--cancel-label="+q.No)
+	arguments := []string{"--question", "--no-markup", "--default-cancel", "--title=" + name, "--text=" + q.Title + "\n\n" + q.Text,
+		"--ok-label=" + q.Yes, "--cancel-label=" + q.No}
+	if q.Other != "" {
+		arguments = append(arguments, "--extra-button="+q.Other)
+	}
+	command := exec.CommandContext(ctx, program, arguments...)
 	command.Env = here
+	var pressed strings.Builder // only the extra button is said here. It ends with 1 too
+	command.Stdout = &pressed
 	var failed strings.Builder
 	command.Stderr = &failed
 	err = command.Run()
@@ -199,6 +211,8 @@ func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
 		return ask.Yes, nil
 	case strings.Contains(failed.String(), "cannot open display"): // also ends with 1
 		return ask.None, errors.New("the screen can't be reached")
+	case errors.As(err, &exit) && exit.ExitCode() == 1 && q.Other != "" && strings.TrimSpace(pressed.String()) == q.Other:
+		return ask.Other, nil
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		return ask.No, nil // also when it was closed: it doesn't say which
 	}
@@ -206,11 +220,11 @@ func zenity(ctx context.Context, q ask.Question) (ask.Answer, error) {
 }
 
 // chooseFolder asks with the folder dialog of zenity or kdialog. Without them, a notification says how to change the folder instead.
-func chooseFolder(ctx context.Context, from string) (string, error) {
+func chooseFolder(ctx context.Context, prompt, from string) (string, error) {
 	if here := screen(); here != nil {
 		for _, dialog := range [][]string{
-			{"zenity", "--file-selection", "--directory", "--title=" + folderPrompt, "--filename=" + from + "/"},
-			{"kdialog", "--title", folderPrompt, "--getexistingdirectory", from},
+			{"zenity", "--file-selection", "--directory", "--title=" + prompt, "--filename=" + from + "/"},
+			{"kdialog", "--title", prompt, "--getexistingdirectory", from},
 		} {
 			program, err := exec.LookPath(dialog[0])
 			if err != nil {
@@ -232,7 +246,7 @@ func chooseFolder(ctx context.Context, from string) (string, error) {
 			}
 		}
 	}
-	return "", tell(ctx, "To change the folder", "Run: outpost folder <path>")
+	return "", tell(ctx, prompt, "Run in a terminal: outpost connect, or: outpost folders")
 }
 
 // tell shows a notification without buttons.

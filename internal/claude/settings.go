@@ -183,6 +183,13 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	case !alone:
 		say("- It isn't known which project belongs to it, so you are in the folder of all of them. Before you work on something, find the project that it is about, and call the tool %s of %s with its folder. If you can't tell, ask in the chat. The next agent for this product starts there.", projectTool.Name, own)
 	}
+	if all, err := os.ReadDir(job.Folder); err == nil && len(all) == 0 {
+		whose := "the person can clone it there themselves"
+		if job.By != "" {
+			whose = "only who runs this computer can clone it there"
+		}
+		say("- Nothing is in your folder yet. When the work is about a repository, clone it into a folder of its own there. That works without a login, so only for a public one: for all others, say in the chat that %s. The tools of %s work in a new clone for agents that start afterwards.", whose, own)
+	}
 	if !alone {
 		say("- You can work in all projects in your folder. The repositories in it: %s%s.", strings.Join(list, ", "), more)
 	}
