@@ -235,6 +235,10 @@
     "terminals": []
   },
   {
+    "type": "migrate",
+    "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"
+  },
+  {
     "type": "blocked",
     "terminals": [
       {

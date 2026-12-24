@@ -621,6 +621,16 @@ Each is the SHA-256 of the key in the address that the agent is connected to, `/
 - **Which are in the list:** all of those, also the ones that work outside of the folders of the products. While no product has a folder, the list is empty.
 - **Not in the list:** agents of Outpost itself, and those that were connected in another way than with the command from CloudReady.
 
+### `migrate`
+
+The person pressed "Migrate terminal agents" in Outpost, for one of the agents in [`terminals`](#terminals).
+
+```json
+{ "type": "migrate", "terminal": "a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04" }
+```
+
+It is the same as "Migrate" in the chat of that agent: CloudReady waits until the agent has finished its task, has it write a handover, and sends a [`start`](#start) with `takes`. Nothing is started or ended before that. CloudReady ignores it when that agent isn't in a chat of the person who runs this computer. Sent again while that agent is on its way, it changes nothing.
+
 ### `blocked`
 
 The agents in terminals that wait for something which can only be answered there. It is always the whole list, each time that it changes, and once on each new connection.
@@ -691,6 +701,7 @@ Outpost tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a m
 | `terminals`, `products` of the computer | They are in the `hello` |
 | `products` of CloudReady, `called` | They come after each `connected`, which has the name |
 | `show` | It doesn't. The person can press it again |
+| `migrate` | It doesn't. The person can press it again |
 | `leave` | The computer sends it again when the product is still in the `products` of CloudReady |
 | `answered` | The computer sends it again when an `answer` comes. An `ask` that isn't sent again after a `hello` is over |
 | `blocked` | The computer sends it again after each `connected` |
@@ -709,7 +720,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 | `protocol` | |
 | --- | --- |
-| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered` and `leave`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to` and `logins` in `ask`; the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
+| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to` and `logins` in `ask`; the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
 | 4 | New: `interrupt`, `notify` and `wake` |
 | 3 | New: `needs`, `blocked` and `choose` |
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |

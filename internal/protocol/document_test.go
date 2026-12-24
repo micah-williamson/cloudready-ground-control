@@ -51,7 +51,7 @@ func TestTheDocumentHasTheExamples(t *testing.T) {
 		}
 	}
 	for _, m := range []Message{Connected{}, Products{}, Called{}, Show{}, Start{}, Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{},
-		Hello{}, Agent{}, AskPerson{}, Answered{}, ProductsHere{}, Leave{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{}} {
+		Hello{}, Agent{}, AskPerson{}, Answered{}, ProductsHere{}, Leave{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Migrate{}, Blocked{}, Ended{}, Alive{}} {
 		side := "from the computer"
 		if _, ok := m.(FromServer); ok {
 			side = "from CloudReady"

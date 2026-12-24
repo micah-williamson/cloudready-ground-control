@@ -450,6 +450,13 @@ type Terminals struct {
 	Terminals []string `json:"terminals"`
 }
 
+// Migrate asks CloudReady to move the chat of one of those to Outpost: the person pressed that in Outpost. It starts nothing here. When the agent in the
+// terminal is ready for it, CloudReady sends a Start that Takes over from it, as after "Migrate" in the chat.
+type Migrate struct {
+	// The hash, as in Terminals.
+	Terminal string `json:"terminal"`
+}
+
 // Blocked are the agents in terminals that wait for something which can only be answered there. It is always all of them, each time that they change and
 // on each new connection. One that is in here and not in Terminals can't be taken over from.
 type Blocked struct {
@@ -584,6 +591,7 @@ func (Withdraw) kind() string     { return "withdraw" }
 func (NewKey) kind() string       { return "new-key" }
 func (Wake) kind() string         { return "wake" }
 func (Terminals) kind() string    { return "terminals" }
+func (Migrate) kind() string      { return "migrate" }
 func (Blocked) kind() string      { return "blocked" }
 func (Ended) kind() string        { return "ended" }
 func (Alive) kind() string        { return "alive" }
@@ -599,6 +607,7 @@ func (Withdraw) fromComputer()     {}
 func (NewKey) fromComputer()       {}
 func (Wake) fromComputer()         {}
 func (Terminals) fromComputer()    {}
+func (Migrate) fromComputer()      {}
 func (Blocked) fromComputer()      {}
 func (Ended) fromComputer()        {}
 func (Alive) fromComputer()        {}
@@ -759,7 +768,8 @@ func (m ProductsHere) check() error {
 		return first(id("product", p.Product), line("folder", p.Folder, 0, maxFolder), oneOf("others", p.Others, Yes, No, StillAsked))
 	})
 }
-func (m Leave) check() error { return id("product", m.Product) }
+func (m Leave) check() error   { return id("product", m.Product) }
+func (m Migrate) check() error { return hash("terminal", m.Terminal) }
 func (m OthersMay) check() error {
 	return first(m.PushMain.check("pushMain"), m.Deploy.check("deploy"))
 }

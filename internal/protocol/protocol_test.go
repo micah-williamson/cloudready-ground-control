@@ -273,7 +273,7 @@ func TestSpeaksWithAnOlderCloudReady(t *testing.T) {
 	}
 	same(t, []byte(`{"type":"ask","request":"request_a","start":"start_a","permission":"commands","exact":"make","folder":"~/a"}`), data)
 	ask.To = ToRunner
-	for _, m := range []Message{ask, Answered{Request: "request_a", Allow: true}, ProductsHere{Products: []ToldProduct{}}, Leave{Product: "prod_a"}} {
+	for _, m := range []Message{ask, Answered{Request: "request_a", Allow: true}, ProductsHere{Products: []ToldProduct{}}, Leave{Product: "prod_a"}, Migrate{Terminal: strings.Repeat("a5", 32)}} {
 		if data, err := Write(m, Waking); err == nil {
 			t.Errorf("wrote %s", data)
 		}

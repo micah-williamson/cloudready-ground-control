@@ -1667,6 +1667,13 @@
       "message": {
         "type": "leave"
       }
+    },
+    {
+      "why": "Migrating an agent by its key, and not the hash of that",
+      "message": {
+        "type": "migrate",
+        "terminal": "0123456789abcdef0123456789abcdef"
+      }
     }
   ]
 }

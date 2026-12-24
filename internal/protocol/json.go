@@ -33,7 +33,7 @@ func ReadFromComputer(data []byte, version int) (FromComputer, error) {
 	if version < Sharing {
 		return read(data, MaxFromComputer, append(known, hello4{}, ask4{})...)
 	}
-	return read(data, MaxFromComputer, append(known, Hello{}, AskPerson{}, Answered{}, ProductsHere{}, Leave{})...)
+	return read(data, MaxFromComputer, append(known, Hello{}, AskPerson{}, Answered{}, ProductsHere{}, Leave{}, Migrate{})...)
 }
 
 // Write gives a message as JSON on one line, for a connection of this version. An error means that the other side would refuse it.
