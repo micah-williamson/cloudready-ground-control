@@ -262,7 +262,7 @@ To choose another folder than the one you are in, add `--folder <path>`. Outpost
 
 If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `& "$env:LOCALAPPDATA\Programs\cloudready-outpost\outpost.exe"` in PowerShell on Windows.
 
-The key works once, for 10 minutes. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
+The key works once, for 1 hour. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
 
 The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
 

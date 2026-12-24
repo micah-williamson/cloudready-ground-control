@@ -62,7 +62,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 
 var (
 	// ErrKey says that the setup key is unknown, used or over.
-	ErrKey = errors.New("the setup key doesn't work any more. It works once, for 10 minutes: copy a new command in CloudReady")
+	ErrKey = errors.New("the setup key doesn't work any more. It works once and for a short time: copy a new command in CloudReady")
 	// ErrOver says that a login was cancelled, or that nobody said yes in time.
 	ErrOver = errors.New("the login was cancelled, or it took too long")
 	// ErrBusy says that CloudReady wants to be left alone for a moment.

@@ -192,7 +192,7 @@ func (a App) install(ctx context.Context, arguments []string) error {
 			wanted = settings.Typed(a.Folder, path)
 			return nil
 		})
-		set.StringVar(&key, "key", "", "The key from CloudReady. It works once, for 10 minutes")
+		set.StringVar(&key, "key", "", "The key from CloudReady. It works once and for a short time")
 		set.StringVar(&server, "server", settings.Server, "The address of CloudReady, for one of your own")
 		choices(set, &changes)
 	})
