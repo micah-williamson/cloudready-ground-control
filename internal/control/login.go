@@ -25,7 +25,7 @@ func (c *Control) LogOut(open func(string) error) {
 	if c.ending {
 		return
 	}
-	c.log("Logging out, from the menu")
+	c.log("Logging out")
 	c.working.Go(func() {
 		ctx, done := context.WithTimeout(context.Background(), telling)
 		defer done()

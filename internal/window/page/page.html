@@ -237,7 +237,7 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
   // ---- Its views
   const views = {
     home() {
-      const s = state, t = s.trouble, some = s.needs?.length || s.products?.length;
+      const s = state, t = s.trouble, some = s.needs?.length || s.products?.length || s.asks?.length;
       return [
         el('header', { key: 'header' }, el('div', {}, el('h1', {}, s.name), el('small', {}, s.line)),
           el('div', { class: `status ${s.status.tone ?? ''}`, role: 'status' }, s.status.tone && el('i', { 'aria-hidden': 'true' }), el('span', {}, s.status.text))),

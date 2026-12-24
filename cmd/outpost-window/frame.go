@@ -19,6 +19,8 @@ const (
 	name = "CloudReady Outpost"
 	// again is how long a press on the icon still belongs to the window that it closed: some desktops take the keyboard from the window first.
 	again = 400 * time.Millisecond
+	// title is room for what the desktop puts around a window that isn't at the icon.
+	title = 60
 )
 
 // frame is what holds the page.
@@ -36,6 +38,7 @@ type frame struct {
 	state   []byte
 	open    *window.Open // what it is open with, or opens with as soon as the page has its size
 	shown   bool
+	focused bool      // it had the keyboard since it opened, so it can lose it
 	closed  time.Time // when it lost the keyboard and closed for that
 }
 
@@ -61,8 +64,9 @@ func newFrame(tell func(window.Event)) (*frame, error) {
 	f.on(f.view, "context-menu", func(_, _ uintptr) uintptr { return 1 })
 	f.on(f.view, "web-process-terminated", func(_, _ uintptr) uintptr { f.fail(errors.New("the web view ended")); return 0 })
 	f.on(f.window, "delete-event", func(_, _ uintptr) uintptr { f.close(); return 1 })
+	f.on(f.window, "focus-in-event", func(_, _ uintptr) uintptr { f.focused = true; return 0 })
 	f.on(f.window, "focus-out-event", func(_, _ uintptr) uintptr {
-		if f.shown && f.open.At != nil {
+		if f.shown && f.focused && f.open.At != nil {
 			f.closed = time.Now()
 			f.close()
 		}
@@ -121,6 +125,9 @@ func (f *frame) do(o window.Order) {
 	case o.Open.Toggle && (f.shown || time.Since(f.closed) < again):
 		f.close()
 	default:
+		if f.shown && (f.open.At == nil) != (o.Open.At == nil) {
+			f.hide() // it goes to the icon and loses its frame, or the other way round
+		}
 		f.shown = false
 		f.open = o.Open
 		f.size = window.Size{}
@@ -140,7 +147,12 @@ func (f *frame) run(function string, value any) {
 
 func (f *frame) close() {
 	f.tell(window.Event{Open: new(bool)}) // also when it was closed already: Outpost waits for this after each press on the icon
-	f.open, f.shown = nil, false
+	f.open = nil
+	f.hide()
+}
+
+func (f *frame) hide() {
+	f.shown, f.focused = false, false
 	widgetHide(f.window)
 }
 
@@ -160,7 +172,7 @@ func (f *frame) place() {
 	}
 	where := f.where()
 	fix(f.window, int32(where.W), int32(where.H))
-	if f.x11 && at != nil {
+	if f.x11 && (at != nil || first) { // one that isn't at the icon can have been moved by the person since
 		windowMove(f.window, int32(where.X), int32(where.Y))
 	}
 	if !first {
@@ -189,6 +201,9 @@ func (f *frame) where() rect {
 	var area [4]int32
 	monitorWorkarea(monitor, unsafe.Pointer(&area))
 	free := rect{int(area[0]), int(area[1]), int(area[2]), int(area[3])}
+	if at == nil {
+		free.H -= title
+	}
 	return beside(at, f.size, free)
 }
 

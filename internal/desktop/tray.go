@@ -57,7 +57,7 @@ func (t *tray) window(over <-chan struct{}) {
 	w := window.New(window.Config{
 		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
 		Lost: func(error) {
-			t.desktop.panel.Store(nil)
+			t.desktop.works(nil)
 			systray.SetOnPressed(nil)
 			close(p.lost)
 			t.again()
@@ -67,11 +67,11 @@ func (t *tray) window(over <-chan struct{}) {
 	p.window = w
 	p.show(view.Of(t.c.Look()))
 	if w.Try() == nil {
-		t.desktop.panel.Store(p)
+		t.desktop.works(p)
 		systray.SetOnPressed(p.pressed)
 		select {
 		case <-p.lost: // just now
-			t.desktop.panel.Store(nil)
+			t.desktop.works(nil)
 			systray.SetOnPressed(nil)
 		default:
 		}
@@ -145,7 +145,7 @@ func (t *tray) update() {
 		t.later = time.After(left)
 	}
 	items := menu.Of(v)
-	if p := t.desktop.panel.Load(); p != nil {
+	if p, _ := t.desktop.inWindow(); p != nil {
 		p.show(v)
 		items = append([]menu.Item{{Key: "window", Text: "Open Outpost", Press: view.Action{Do: openWindow}}, {Key: "line window", Line: true}}, items...)
 	}
@@ -281,7 +281,7 @@ func (t *tray) listen(e *entry) {
 		press, off := e.shown.Press, e.shown.Gray
 		e.pressed = true
 		e.mu.Unlock()
-		if p := t.desktop.panel.Load(); press.Do == openWindow {
+		if p, _ := t.desktop.inWindow(); press.Do == openWindow {
 			if p != nil {
 				go p.comes(window.Open{})
 			}

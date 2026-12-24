@@ -87,7 +87,7 @@ func TestWindow(t *testing.T) {
 func TestWaitingInTheWindow(t *testing.T) {
 	v := Of(state(runs("a", "Shop", func(a *control.Agent) { a.State = protocol.Waiting })))
 	w := v.Window()
-	if len(w.Asks) != 1 || len(w.Asks[0].Answers) != 3 || v.Pressed(window.Action{Do: window.Answer, ID: "start_a", Value: openChat}) != (Action{Do: OpenChat, ID: "start_a"}) {
+	if len(w.Asks) != 1 || len(w.Asks[0].Answers) != 3 || w.Asks[0].Texts[0] != "a" || v.Pressed(window.Action{Do: window.Answer, ID: "start_a", Value: openChat}) != (Action{Do: OpenChat, ID: "start_a"}) {
 		t.Errorf("%+v", w.Asks)
 	}
 }

@@ -339,7 +339,7 @@ func (c *Control) ChooseFolder(id string) {
 		if folder == "" {
 			return
 		}
-		err := c.Change(fmt.Sprintf("%s has the folder %s, in the menu", name, settings.Show(folder)), func(s *settings.Settings) error {
+		err := c.Change(fmt.Sprintf("%s has the folder %s", name, settings.Show(folder)), func(s *settings.Settings) error {
 			return c.folders().Give(s, id, folder)
 		})
 		if err != nil { // it is in the log

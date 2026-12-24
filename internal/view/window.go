@@ -43,6 +43,7 @@ func (s State) Window() window.State {
 			q := a.Questions[0] // the next one comes after its answer
 			one := window.Question{ID: q.ID, Title: q.Title, Exact: q.Exact, Note: q.Text, Answers: []window.Choice{{Value: Yes, Label: q.Yes, Main: true}, {Value: No, Label: q.No}}}
 			if a.Chat {
+				one.Texts = []string{a.Name}
 				one.Answers = append(one.Answers, window.Choice{Value: openChat, Label: "Open chat", Link: true})
 			}
 			if !a.Waits {
