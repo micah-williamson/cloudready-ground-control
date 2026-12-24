@@ -95,7 +95,7 @@ Programs mostly use WebView2 with a library around it and with Microsoft's `WebV
 
 WebView2 always wants a folder for its data. It gets `window` in the folder of Outpost, in private mode, and that is deleted when Outpost ends. It is started so that it finds no address on the internet, and without the tools for developers.
 
-So far, the window has only been tried in Wine, with WebView2 112 and 120 and without the sandbox of the browser, which Wine can't run. Nobody has looked at it on Windows itself.
+So far, the window has only been tried in Wine, with WebView2 112 and without the sandbox of the browser, which Wine can't run. Nobody has looked at it on Windows itself.
 
 To look at the window with made-up agents on Windows or macOS, without Outpost, run `go run ./internal/window/testdata/try needs-you`.
 
