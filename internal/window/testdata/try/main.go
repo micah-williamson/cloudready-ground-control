@@ -1,7 +1,9 @@
 // Try stands in for Outpost: an icon and the window, with a state that is made up. It is for looking at the window on a desktop, and starts nothing else.
 //
 //	try <outpost-window> <example>
+//	try <example>
 //
+// The first one is for Linux, where the window is a program of its own.
 // What is pressed in the window is printed. On its input it takes: the name of another example, "open" for the window without the icon, and "try".
 package main
 
@@ -10,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/oknormal/cloudready-outpost/internal/systray"
 	"github.com/oknormal/cloudready-outpost/internal/window"
@@ -21,14 +24,20 @@ func main() {
 	for _, e := range example.All() {
 		examples[e.Name] = e
 	}
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: try <outpost-window> <example>")
+	program, name := "", ""
+	switch {
+	case runtime.GOOS == "linux" && len(os.Args) == 3:
+		program, name = os.Args[1], os.Args[2]
+	case runtime.GOOS != "linux" && len(os.Args) == 2:
+		name = os.Args[1]
+	default:
+		fmt.Fprintln(os.Stderr, "usage: try <outpost-window> <example> on Linux, and try <example> on macOS and Windows")
 		os.Exit(2)
 	}
-	program, err := filepath.Abs(os.Args[1])
-	now, known := examples[os.Args[2]]
+	program, err := filepath.Abs(program)
+	now, known := examples[name]
 	if err != nil || !known {
-		fmt.Fprintln(os.Stderr, "there is no", os.Args[2], err)
+		fmt.Fprintln(os.Stderr, "there is no", name, err)
 		os.Exit(2)
 	}
 	version := "0.2.0-dev"
@@ -36,7 +45,7 @@ func main() {
 		version = v
 	}
 	w := window.New(window.Config{
-		Program: program, Version: version, Times: window.Usual, Environment: os.Environ,
+		Program: program, Version: version, Times: window.Usual, Environment: os.Environ, Folder: filepath.Join(os.TempDir(), "outpost-window-try"),
 		Act: func(a window.Action) {
 			fmt.Printf("act %+v\n", a)
 			if a.Do == window.Quit {
@@ -74,5 +83,6 @@ func main() {
 			}
 			systray.Quit()
 		}()
-	}, w.End)
+	}, nil)
+	w.End()
 }

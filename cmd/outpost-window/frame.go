@@ -119,6 +119,9 @@ func (f *frame) do(o window.Order) {
 	case o.Close:
 		f.close()
 	case o.Open.Toggle && (f.shown || time.Since(f.closed) < again):
+		if !f.shown {
+			f.tell(window.Event{Open: new(bool)}) // Outpost waits for an answer to each press
+		}
 		f.close()
 	default:
 		f.shown = false
@@ -179,7 +182,7 @@ func (f *frame) place() {
 	f.tell(window.Event{Open: &f.shown})
 }
 
-func (f *frame) where() rect {
+func (f *frame) where() window.Rect {
 	display := displayDefault()
 	at := f.open.At
 	var monitor uintptr
@@ -190,8 +193,8 @@ func (f *frame) where() rect {
 	}
 	var area [4]int32
 	monitorWorkarea(monitor, unsafe.Pointer(&area))
-	free := rect{int(area[0]), int(area[1]), int(area[2]), int(area[3])}
-	return beside(at, f.size, free)
+	free := window.Rect{X: int(area[0]), Y: int(area[1]), W: int(area[2]), H: int(area[3])}
+	return window.Place(at, f.size, free, window.Gap)
 }
 
 // later runs something on the thread of GTK.

@@ -20,6 +20,8 @@ What was changed:
 | All `systray*` | `Insert` adds an entry before another one, also a line, and `Remove` takes it away for good. `Together` makes several changes that a desktop on Linux hears about at once |
 | | `SetOnOpen` hears when the menu opens and closes, where the system says that |
 | `systray_windows.go` | The files of the icons are deleted from the temp folder as soon as Windows has read them |
+| | `SetOnPressed`, with the place that `Shell_NotifyIconGetRect` gives |
 | | Without a window, the loop ends instead of waiting for ever |
+| `systray_darwin.*` | `SetOnPressed`, with the place of the button in the menu bar |
 
 On Linux, the entries of a menu shouldn't change while it is open: GTK shows it with an arrow to scroll, and `xapp-sn-watcher`, which has the icons of Cinnamon, crashed once after that. Cinnamon only says when a menu opens, and not when it closes. `internal/desktop/tray.go` takes care of that.

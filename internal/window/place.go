@@ -1,18 +1,15 @@
-//go:build linux
+package window
 
-package main
+// Rect is a part of the screen, with y from the top.
+type Rect struct{ X, Y, W, H int }
 
-import "github.com/oknormal/cloudready-outpost/internal/window"
+// Gap is between the window and the panel with the icon, and the edges of the screen, on a screen without a scale.
+const Gap = 8
 
-type rect struct{ X, Y, W, H int }
-
-// gap is between the window and the panel with the icon, and the edges of the screen.
-const gap = 8
-
-// beside gives the place of a window of this size: at the icon, on the side where there is room, and completely in the part of the screen that is free.
+// Place gives the place of a window of this size: at the icon, on the side where there is room, and completely in the part of the screen that is free.
 // What is higher than that gets a scroll bar. Without an icon it is in the middle.
-func beside(at *window.Point, size window.Size, free rect) rect {
-	r := rect{W: min(size.W, free.W-2*gap), H: min(size.H, free.H-2*gap)}
+func Place(at *Point, size Size, free Rect, gap int) Rect {
+	r := Rect{W: min(size.W, free.W-2*gap), H: min(size.H, free.H-2*gap)}
 	if at == nil {
 		r.X, r.Y = free.X+(free.W-r.W)/2, free.Y+(free.H-r.H)/2
 		return r
