@@ -128,6 +128,14 @@ func addOrUpdateMenuItem(item *MenuItem) {
 	if item.isCheckable {
 		isCheckable = 1
 	}
+	var separator C.short
+	if item.separator {
+		separator = 1
+	}
+	var nextID C.int
+	if item.next != nil {
+		nextID = C.int(item.next.id)
+	}
 	var parentID uint32 = 0
 	if item.parent != nil {
 		parentID = item.parent.id
@@ -140,8 +148,12 @@ func addOrUpdateMenuItem(item *MenuItem) {
 		disabled,
 		checked,
 		isCheckable,
+		separator,
+		nextID,
 	)
 }
+
+func together(changes func()) { changes() }
 
 func addSeparator(id uint32, parent uint32) {
 	C.add_separator(C.int(id), C.int(parent))
@@ -210,4 +222,10 @@ func systray_menu_will_open() {
 	case TrayOpenedCh <- struct{}{}:
 	default:
 	}
+	opened(true)
+}
+
+//export systray_menu_did_close
+func systray_menu_did_close() {
+	opened(false)
 }

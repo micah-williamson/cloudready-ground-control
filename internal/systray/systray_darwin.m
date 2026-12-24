@@ -24,6 +24,8 @@
     NSString* tooltip;
     short disabled;
     short checked;
+    short separator;
+    NSInteger nextId;
 }
 -(id) initWithId: (int)theMenuId
 withParentMenuId: (int)theParentMenuId
@@ -214,10 +216,25 @@ withParentMenuId: (int)theParentMenuId
 
   NSMenuItem *menuItem = find_menu_item(theMenu, item->menuId);
   if (menuItem == NULL) {
-    menuItem = [theMenu addItemWithTitle:item->title
-                               action:@selector(menuHandler:)
-                        keyEquivalent:@""];
+    if (item->separator == 1) {
+      menuItem = [NSMenuItem separatorItem];
+    } else {
+      menuItem = [[NSMenuItem alloc] initWithTitle:item->title
+                                            action:@selector(menuHandler:)
+                                     keyEquivalent:@""];
+    }
     [menuItem setRepresentedObject:item->menuId];
+    [menuItem setTag:[item->menuId integerValue]];
+    // Before the item with this number, or at the end when there is none
+    NSInteger at = item->nextId > 0 ? [theMenu indexOfItemWithTag:item->nextId] : -1;
+    if (at >= 0) {
+      [theMenu insertItem:menuItem atIndex:at];
+    } else {
+      [theMenu addItem:menuItem];
+    }
+  }
+  if (item->separator == 1) {
+    return;
   }
   [menuItem setTitle:item->title];
   [menuItem setTag:[item->menuId integerValue]];
@@ -297,6 +314,7 @@ NSMenuItem *find_menu_item(NSMenu *ourMenu, NSNumber *menuId) {
 }
 
 - (void)menuDidClose:(NSMenu *)menu {
+  systray_menu_did_close();
   // Defer the detach so we don't pull the menu out from under AppKit
   // while it is still tearing the menu down.
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -438,8 +456,10 @@ void setRemovalAllowed(bool allowed) {
   }
 }
 
-void add_or_update_menu_item(int menuId, int parentMenuId, char* title, char* tooltip, short disabled, short checked, short isCheckable) {
+void add_or_update_menu_item(int menuId, int parentMenuId, char* title, char* tooltip, short disabled, short checked, short isCheckable, short separator, int nextId) {
   MenuItem* item = [[MenuItem alloc] initWithId: menuId withParentMenuId: parentMenuId withTitle: title withTooltip: tooltip withDisabled: disabled withChecked: checked];
+  item->separator = separator;
+  item->nextId = nextId;
   free(title);
   free(tooltip);
   runInMainThread(@selector(add_or_update_menu_item:), (id)item);

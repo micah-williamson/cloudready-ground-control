@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -229,6 +230,7 @@ type winTray struct {
 	muMenuItemIcons sync.RWMutex
 	visibleItems    map[uint32][]uint32
 	muVisibleItems  sync.RWMutex
+	order           map[uint32][]uint32 // all items of each menu in their order, also those that are hidden. Under muVisibleItems
 
 	nid   *notifyIconData
 	muNID sync.RWMutex
@@ -382,6 +384,7 @@ func (t *winTray) initInstance() error {
 
 	t.wmSystrayMessage = WM_USER + 1
 	t.visibleItems = make(map[uint32][]uint32)
+	t.order = make(map[uint32][]uint32)
 	t.menus = make(map[uint32]windows.Handle)
 	t.menuOf = make(map[uint32]windows.Handle)
 	t.menuItemIcons = make(map[uint32]windows.Handle)
@@ -700,8 +703,30 @@ func (t *winTray) removeMenuItem(menuItemId, parentId uint32) error {
 		return err
 	}
 	t.delFromVisibleItems(parentId, menuItemId)
+	t.muVisibleItems.Lock()
+	t.order[parentId] = slices.DeleteFunc(t.order[parentId], func(id uint32) bool { return id == menuItemId })
+	delete(t.order, menuItemId)
+	delete(t.visibleItems, menuItemId)
+	t.muVisibleItems.Unlock()
+	t.muMenus.Lock()
+	delete(t.menus, menuItemId) // Windows took it away with the item
+	t.muMenus.Unlock()
+	t.muMenuOf.Lock()
+	delete(t.menuOf, menuItemId)
+	t.muMenuOf.Unlock()
 
 	return nil
+}
+
+// place says where a new item goes: before next, or at the end when that is 0 or isn't there.
+func (t *winTray) place(parent, id, next uint32) {
+	t.muVisibleItems.Lock()
+	defer t.muVisibleItems.Unlock()
+	at := slices.Index(t.order[parent], next)
+	if at < 0 {
+		at = len(t.order[parent])
+	}
+	t.order[parent] = slices.Insert(t.order[parent], at, id)
 }
 
 func (t *winTray) hideMenuItem(menuItemId, parentId uint32) error {
@@ -744,6 +769,8 @@ func (t *winTray) showMenu() error {
 	}
 	pSetForegroundWindow.Call(uintptr(t.window))
 
+	opened(true) // the call only comes back when the menu is closed
+	defer opened(false)
 	res, _, err = pTrackPopupMenu.Call(
 		uintptr(t.menus[0]),
 		TPM_BOTTOMALIGN|TPM_LEFTALIGN,
@@ -778,8 +805,8 @@ func (t *winTray) addToVisibleItems(parent, val uint32) {
 	if visibleItems, exists := t.visibleItems[parent]; !exists {
 		t.visibleItems[parent] = []uint32{val}
 	} else {
-		newvisible := append(visibleItems, val)
-		sort.Slice(newvisible, func(i, j int) bool { return newvisible[i] < newvisible[j] })
+		newvisible, order := append(visibleItems, val), t.order[parent]
+		sort.Slice(newvisible, func(i, j int) bool { return slices.Index(order, newvisible[i]) < slices.Index(order, newvisible[j]) })
 		t.visibleItems[parent] = newvisible
 	}
 }
@@ -1079,7 +1106,27 @@ func SetTooltip(tooltip string) {
 	}
 }
 
+func together(changes func()) { changes() }
+
 func addOrUpdateMenuItem(item *MenuItem) {
+	wt.muVisibleItems.RLock()
+	known := slices.Contains(wt.order[item.parentId()], uint32(item.id))
+	wt.muVisibleItems.RUnlock()
+	if !known {
+		next := uint32(0)
+		if item.next != nil {
+			next = item.next.id
+		}
+		wt.place(item.parentId(), item.id, next)
+	}
+	if item.separator {
+		if !known {
+			if err := wt.addSeparatorMenuItem(item.id, item.parentId()); err != nil {
+				log.Printf("systray error: unable to addSeparator: %s\n", err)
+			}
+		}
+		return
+	}
 	err := wt.addOrUpdateMenuItem(uint32(item.id), item.parentId(), item.title, item.disabled, item.checked)
 	if err != nil {
 		log.Printf("systray error: unable to addOrUpdateMenuItem: %s\n", err)
@@ -1096,6 +1143,7 @@ func (item *MenuItem) SetTemplateIcon(templateIconBytes []byte, regularIconBytes
 }
 
 func addSeparator(id uint32, parent uint32) {
+	wt.place(parent, id, 0)
 	err := wt.addSeparatorMenuItem(id, parent)
 	if err != nil {
 		log.Printf("systray error: unable to addSeparator: %s\n", err)
@@ -1126,6 +1174,7 @@ func showMenuItem(item *MenuItem) {
 func resetMenu() {
 	_, _, _ = pDestroyMenu.Call(uintptr(wt.menus[0]))
 	wt.visibleItems = make(map[uint32][]uint32)
+	wt.order = make(map[uint32][]uint32)
 	wt.menus = make(map[uint32]windows.Handle)
 	wt.menuOf = make(map[uint32]windows.Handle)
 	wt.menuItemIcons = make(map[uint32]windows.Handle)

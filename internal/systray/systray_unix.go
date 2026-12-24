@@ -361,6 +361,7 @@ type tray struct {
 	menuLock         sync.RWMutex
 	props, menuProps *prop.Properties
 	menuVersion      uint32
+	holds, changed   bool // together is at work, and something is different since it began
 }
 
 func (t *tray) createPropSpec() map[string]map[string]*prop.Prop {

@@ -59,6 +59,42 @@ type MenuItem struct {
 	isCheckable bool
 	// parent item, for sub menus
 	parent *MenuItem
+	// a line between entries
+	separator bool
+	// next is the item that this one is put before when it is made. nil is for the end
+	next *MenuItem
+}
+
+// Entry is what a new item is. It has all of this from the start, so that it never changes in front of the person.
+type Entry struct {
+	Title string
+	// Separator is a line, which has nothing else of this.
+	Separator, Disabled bool
+	// Checkable says that it can have a check mark, and Checked that it has one.
+	Checkable, Checked bool
+}
+
+// Insert makes an item in the menu, or with a parent in the submenu of that. It comes before next, or at the end when that is nil.
+func Insert(parent, next *MenuItem, e Entry) *MenuItem {
+	item := newMenuItem(e.Title, "", parent)
+	item.next, item.separator, item.disabled, item.isCheckable, item.checked = next, e.Separator, e.Disabled, e.Checkable, e.Checked
+	item.update()
+	item.next = nil
+	return item
+}
+
+// Together makes several changes that a desktop hears about at once, where it is told about them.
+func Together(changes func()) { together(changes) }
+
+var onOpen func(open bool)
+
+// SetOnOpen says what to do when the menu opens and closes. It has to come back at once. Not every desktop on Linux says that. Call it before Run.
+func SetOnOpen(f func(open bool)) { onOpen = f }
+
+func opened(open bool) {
+	if onOpen != nil {
+		onOpen(open)
+	}
 }
 
 func (item *MenuItem) String() string {
@@ -319,8 +355,8 @@ func (item *MenuItem) update() {
 
 func systrayMenuItemSelected(id uint32) {
 	menuItemsLock.RLock()
+	defer menuItemsLock.RUnlock() // until it is sent, because Remove closes the channel
 	item, ok := menuItems[id]
-	menuItemsLock.RUnlock()
 	if !ok {
 		log.Printf("systray error: no menu item with ID %d\n", id)
 		return

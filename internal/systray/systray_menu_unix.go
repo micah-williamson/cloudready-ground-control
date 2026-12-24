@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -135,6 +136,9 @@ func (t *tray) GetProperty(id int32, name string) (value dbus.Variant, err *dbus
 
 // Event is com.canonical.dbusmenu.Event method.
 func (t *tray) Event(id int32, eventID string, data dbus.Variant, timestamp uint32) (err *dbus.Error) {
+	if id == 0 && (eventID == "opened" || eventID == "closed") {
+		opened(eventID == "opened")
+	}
 	switch eventID {
 	case "clicked":
 		systrayMenuItemSelected(uint32(id))
@@ -163,6 +167,8 @@ func (t *tray) EventGroup(events []struct {
 	for _, event := range events {
 		if event.V1 == "clicked" {
 			systrayMenuItemSelected(uint32(event.V0))
+		} else if event.V0 == 0 && (event.V1 == "opened" || event.V1 == "closed") {
+			opened(event.V1 == "opened")
 		}
 	}
 	return
@@ -253,7 +259,13 @@ func addOrUpdateMenuItem(item *MenuItem) {
 				}
 			}
 		}
-		parent.V2 = append(parent.V2, dbus.MakeVariant(layout))
+		at := len(parent.V2)
+		if item.next != nil {
+			if i := slices.IndexFunc(parent.V2, func(v dbus.Variant) bool { return v.Value().(*menuLayout).V0 == int32(item.next.id) }); i >= 0 {
+				at = i
+			}
+		}
+		parent.V2 = slices.Insert(parent.V2, at, dbus.MakeVariant(layout))
 	}
 
 	applyItemToLayout(item, layout)
@@ -289,6 +301,10 @@ func addSeparator(id uint32, parent uint32) {
 }
 
 func applyItemToLayout(in *MenuItem, out *menuLayout) {
+	if in.separator {
+		out.V1["type"] = dbus.MakeVariant("separator")
+		return
+	}
 	out.V1["enabled"] = dbus.MakeVariant(!in.disabled)
 	out.V1["label"] = dbus.MakeVariant(in.title)
 
@@ -416,9 +432,27 @@ func emitItemPropertiesUpdated(id int32, props map[string]dbus.Variant) {
 	}
 }
 
+func together(changes func()) {
+	instance.lock.Lock()
+	instance.holds = true
+	instance.lock.Unlock()
+	changes()
+	instance.lock.Lock()
+	changed := instance.changed
+	instance.holds, instance.changed = false, false
+	instance.lock.Unlock()
+	if changed {
+		refresh()
+	}
+}
+
 func refresh() {
 	instance.lock.Lock()
 	defer instance.lock.Unlock()
+	if instance.holds {
+		instance.changed = true
+		return
+	}
 	if instance.conn == nil || instance.menuProps == nil {
 		return
 	}
