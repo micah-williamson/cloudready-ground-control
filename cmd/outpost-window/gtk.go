@@ -41,7 +41,8 @@ var (
 	windowSkipPager         func(window uintptr, on bool)
 	windowKeepAbove         func(window uintptr, on bool)
 	windowFocusOnMap        func(window uintptr, on bool)
-	windowResizable         func(window uintptr, on bool)
+	windowResize            func(window uintptr, w, h int32)
+	windowLimits            func(window, widget uintptr, limits unsafe.Pointer, which int32)
 	windowKind              func(window uintptr, hint int32)
 	windowMove              func(window uintptr, x, y int32)
 	windowPosition          func(window uintptr, position int32)
@@ -52,7 +53,6 @@ var (
 	widgetHide              func(widget uintptr)
 	widgetVisible           func(widget uintptr) bool
 	widgetRealize           func(widget uintptr)
-	widgetSize              func(widget uintptr, w, h int32)
 	widgetFocus             func(widget uintptr)
 	widgetWindow            func(widget uintptr) uintptr
 	displayDefault          func() uintptr
@@ -97,10 +97,10 @@ var functions = []struct {
 	{gtk, "gtk_window_new", &windowNew}, {gtk, "gtk_window_set_title", &windowTitle}, {gtk, "gtk_window_set_decorated", &windowDecorated},
 	{gtk, "gtk_window_set_skip_taskbar_hint", &windowSkipTaskbar}, {gtk, "gtk_window_set_skip_pager_hint", &windowSkipPager},
 	{gtk, "gtk_window_set_keep_above", &windowKeepAbove}, {gtk, "gtk_window_set_focus_on_map", &windowFocusOnMap},
-	{gtk, "gtk_window_set_resizable", &windowResizable}, {gtk, "gtk_window_set_type_hint", &windowKind}, {gtk, "gtk_window_move", &windowMove},
+	{gtk, "gtk_window_resize", &windowResize}, {gtk, "gtk_window_set_geometry_hints", &windowLimits}, {gtk, "gtk_window_set_type_hint", &windowKind}, {gtk, "gtk_window_move", &windowMove},
 	{gtk, "gtk_window_set_position", &windowPosition}, {gtk, "gtk_window_present_with_time", &windowPresent}, {gtk, "gtk_window_is_active", &windowIsActive},
 	{gtk, "gtk_container_add", &containerAdd}, {gtk, "gtk_widget_show", &widgetShow}, {gtk, "gtk_widget_hide", &widgetHide},
-	{gtk, "gtk_widget_get_visible", &widgetVisible}, {gtk, "gtk_widget_realize", &widgetRealize}, {gtk, "gtk_widget_set_size_request", &widgetSize},
+	{gtk, "gtk_widget_get_visible", &widgetVisible}, {gtk, "gtk_widget_realize", &widgetRealize},
 	{gtk, "gtk_widget_grab_focus", &widgetFocus}, {gtk, "gtk_widget_get_window", &widgetWindow},
 	{gtk, "gdk_display_get_default", &displayDefault}, {gtk, "gdk_display_get_monitor_at_point", &displayMonitorAt},
 	{gtk, "gdk_display_get_primary_monitor", &displayPrimary}, {gtk, "gdk_display_get_monitor", &displayMonitor},
@@ -191,4 +191,18 @@ func quiet(settings uintptr) error {
 	purego.RegisterFunc(&policy, at)
 	policy(settings, 2) // never
 	return nil
+}
+
+// geometry is GdkGeometry.
+type geometry struct {
+	minW, minH, maxW, maxH, baseW, baseH, stepW, stepH int32
+	minAspect, maxAspect                               float64
+	gravity                                            int32
+}
+
+// fix gives a window exactly this size. One that can't be resized would keep the largest that it had, because the web view asks for that.
+func fix(window uintptr, w, h int32) {
+	const minimum, maximum = 1 << 1, 1 << 2
+	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: w, minH: h, maxW: w, maxH: h}), minimum|maximum)
+	windowResize(window, w, h)
 }

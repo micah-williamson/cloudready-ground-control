@@ -20,8 +20,9 @@
 }
 * { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; }
 html { background: var(--card); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 body { color: var(--ink); font: 400 16px/1.4 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; -webkit-user-select: none; user-select: none; overflow-wrap: anywhere; }
-main { outline: none; }
+main:focus-visible { outline: none; }
 main.framed { border: 1px solid var(--edge); }
 main[inert] { opacity: 0.6; }
 h1 { font-size: 20px; font-weight: 800; line-height: 1.25; }
@@ -35,7 +36,6 @@ small, .mute { color: var(--mute); }
 button { font: inherit; color: inherit; background: none; border: 0; text-align: start; cursor: pointer; transition: border-color 0.12s, background-color 0.12s, opacity 0.12s; }
 button:disabled { cursor: default; opacity: 0.55; }
 button > * { pointer-events: none; }
-:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .row:focus-visible, .agent:focus-visible { outline-offset: -3px; }
 header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 header > div:first-child, .grow { flex: 1; }
@@ -369,7 +369,10 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
   document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') e.target.change?.(e.target.checked); });
   document.addEventListener('submit', (e) => { e.preventDefault(); e.target.change?.(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') say({ close: true });
+    if (e.key === 'Escape') {
+      e.preventDefault(); // otherwise WebKit on Linux gives it to the window, which is closed by then, and swallows the next key instead
+      say({ close: true });
+    }
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], group = e.target.closest?.('[role=radiogroup]');
     if (step && group) {
       const all = [...group.children];

@@ -19,8 +19,6 @@ const (
 	name = "CloudReady Outpost"
 	// again is how long a press on the icon still belongs to the window that it closed: some desktops take the keyboard from the window first.
 	again = 400 * time.Millisecond
-	// patience is how long the window waits for the page to say how large it is.
-	patience = 1000
 )
 
 // frame is what holds the page.
@@ -54,7 +52,6 @@ func newFrame(tell func(window.Event)) (*frame, error) {
 	f.view = object(viewType(), []property{{"web-context", contextType(), context}, {"settings", settingsType(), settings}})
 	f.window = windowNew(0)
 	windowTitle(f.window, name)
-	windowResizable(f.window, false)
 	containerAdd(f.window, f.view)
 
 	// The page talks with alert(), and no dialog comes up for that. The other way that WebKit has would run JavaScript in this program, and that takes a
@@ -72,7 +69,7 @@ func newFrame(tell func(window.Event)) (*frame, error) {
 		return 0
 	})
 	f.follow()
-	widgetSize(f.view, 400, 400)
+	fix(f.window, 400, 400)
 	widgetShow(f.view)
 	widgetRealize(f.window)
 	viewLoad(f.view, page.HTML(), 0)
@@ -164,7 +161,7 @@ func (f *frame) place() {
 		}
 	}
 	where := f.where()
-	widgetSize(f.view, int32(where.W), int32(where.H))
+	fix(f.window, int32(where.W), int32(where.H))
 	if f.x11 && at != nil {
 		windowMove(f.window, int32(where.X), int32(where.Y))
 	}
