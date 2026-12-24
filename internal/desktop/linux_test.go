@@ -406,7 +406,7 @@ func TestTray(t *testing.T) {
 	menu := c.Object(sender, dbus.ObjectPath(path+"/Menu"))
 	const about = "com.canonical.dbusmenu"
 
-	// read gives what can be seen, such as "Permissions > Deploy: Never > *Never", and the number of each.
+	// read gives what can be seen, such as "Permissions > Deploy or publish: Never > *Never", and the number of each.
 	read := func() map[string]int32 {
 		found := map[string]int32{}
 		var into func(above string, l layout)
@@ -478,9 +478,9 @@ func TestTray(t *testing.T) {
 
 	see("office-desktop: No agents")
 	see("Folders > Shop: " + filepath.Join("~", "shop"))
-	see("Permissions > Deploy: Ask > *Ask")
-	press("Permissions > Deploy: Ask > Never")
-	see("Permissions > Deploy: Never > *Never")
+	see("Permissions > Deploy or publish: Ask > *Ask")
+	press("Permissions > Deploy or publish: Ask > Never")
+	see("Permissions > Deploy or publish: Never > *Never")
 	if saved, err := store.Load(); err != nil || saved.Permissions.Deploy != protocol.Never {
 		t.Errorf("%+v, %v", saved, err)
 	}
