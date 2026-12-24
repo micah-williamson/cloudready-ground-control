@@ -59,6 +59,7 @@ type Runner struct {
 	Grace, Again time.Duration
 
 	cleaned sync.Once
+	docker  dockers
 }
 
 // Folder has one folder for each agent that runs now. Nothing of them stays.
@@ -67,6 +68,7 @@ func (r *Runner) folder() string { return r.Store.Agents() }
 func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err error) {
 	// From before a crash. Outpost only runs once at a time, so none of them is in use
 	r.cleaned.Do(func() { removed(r.folder()) })
+	defer r.docker.use(r.Store)()
 	program, err := find()
 	if err != nil {
 		return err
@@ -341,6 +343,9 @@ func (s *session) makeBox(dir, self string) (sandbox.Box, error) {
 		c.Open.Read = s.job.Logins
 	case protocol.Ask:
 		c.Once.Read = s.job.Logins
+	}
+	if c.Docker, err = s.runner.docker.of(s.job); err != nil {
+		s.host.Log("The agent has no Docker: %v", err)
 	}
 	return sandbox.New(c)
 }

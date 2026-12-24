@@ -186,6 +186,7 @@ func TestFoldersForAgents(t *testing.T) {
 		os.MkdirAll(filepath.Join(home, filepath.FromSlash(folder)), 0o700)
 	}
 	os.MkdirAll(filepath.Join(s.Folder, "in"), 0o700)
+	os.MkdirAll(filepath.Join(s.Docker(), "images"), 0o700)
 	// Many projects in one folder, also one that is hidden in it
 	for _, good := range []string{dev, filepath.Join(dev, "shop"), filepath.Join(dev, ".hidden"), filepath.Join(home, "tools")} {
 		if _, err := s.Usable(good); err != nil {
@@ -196,7 +197,7 @@ func TestFoldersForAgents(t *testing.T) {
 	if want := filepath.Join("~", "dev"); Show(found) != want {
 		t.Errorf("shown as %s", Show(found))
 	}
-	bad := []string{home, filepath.Dir(home), filepath.VolumeName(home) + string(filepath.Separator), s.Folder, filepath.Join(s.Folder, "in"),
+	bad := []string{home, filepath.Dir(home), filepath.VolumeName(home) + string(filepath.Separator), s.Folder, filepath.Join(s.Folder, "in"), s.Docker(), filepath.Join(s.Docker(), "images"),
 		filepath.Join(home, "nowhere")}
 	for _, one := range []string{".ssh", ".config", ".config/app", ".local/bin", "Library", "Library/x", "AppData", "AppData/y"} {
 		bad = append(bad, filepath.Join(home, filepath.FromSlash(one)))
@@ -282,6 +283,7 @@ func TestCredentialAndRemove(t *testing.T) {
 	}
 	s.Change(func(*Settings) error { return nil })
 	os.WriteFile(filepath.Join(s.Folder, private.Unfinished+"1"), nil, 0o600)
+	os.MkdirAll(filepath.Join(s.Docker(), "images", "prod_shop"), 0o700)
 	mine := filepath.Join(s.Folder, "mine")
 	os.WriteFile(mine, nil, 0o600)
 	if err := s.Remove(); err == nil || !strings.Contains(err.Error(), "settings") {
@@ -294,8 +296,10 @@ func TestCredentialAndRemove(t *testing.T) {
 	if err := s.Remove(); err != nil {
 		t.Error(err)
 	}
-	if _, err := os.Stat(s.Folder); err == nil {
-		t.Error("the folder is still there")
+	for _, p := range []string{s.Folder, s.Docker()} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
 	}
 }
 

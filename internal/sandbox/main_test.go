@@ -15,6 +15,7 @@ import (
 //	OUTPOST_TEST_TOOLS        a folder with pasta, when it isn't installed
 //	OUTPOST_TEST_PLAYWRIGHT   a node_modules with playwright-core, for the test with a browser
 //	OUTPOST_TEST_CLAUDE       Windows: the program of Claude Code, for the test with it
+//	OUTPOST_TEST_DOCKER       Linux: a folder that keeps the programs of Docker, which are downloaded into it once, for the tests with it. These need the internet
 //	OUTPOST_TEST_HELPER       a build of testdata/helper to use, such as one that has an AppArmor profile
 //	OUTPOST_TEST_REQUIRE      fail instead of leaving a test out: "box" when boxes can't be made, "1" also without a browser or Claude Code
 var helper string
