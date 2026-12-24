@@ -285,7 +285,10 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
 
     folders() {
       return [back('Folders', 'settings'), el('section', { key: 'folders' }, el('div', { class: 'text' }, el('p', { class: 'small' }, state.settings.shared ? 'Your own agents go on in a folder that products share. Give a product a folder of its own, so that its agents see nothing else and others can use it.' : 'Agents see only the folder of their product.')),
-        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], false, state.settings.locked)))];
+        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], false, state.settings.locked))),
+        state.settings.moves?.length && el('section', { key: 'moves' }, el('h2', {}, 'Moved projects'), state.settings.moves.map((m) => el('div', { class: 'line', key: m.id },
+          el('div', { class: 'agent' }, el('b', { class: 'name' }, m.name), el('small', {}, m.about)),
+          button('btn', 'Undo', () => act('undo-move', m.id), { 'aria-label': `Undo moving the projects of ${m.name}`, disabled: state.settings.locked }))))];
     },
 
     sites() {

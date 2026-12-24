@@ -28,6 +28,8 @@ const (
 	Quit         Do = "quit"          //
 	ChooseFolder Do = "choose-folder" // ID is the product. Asks for its folder on the desktop
 	AskProducts  Do = "ask-products"  // brings the questions about products back to the desktop
+	UndoMove     Do = "undo-move"     // ID is one of the moves. Asks first
+	FinishMove   Do = "finish-move"   // for projects that are only partly moved
 	Set          Do = "set"           // ID is the setting, and Value what it is from now on
 	Limit        Do = "limit"         // Value is the number
 	AddSite      Do = "add-site"      // ID is one of the refused websites
@@ -135,6 +137,13 @@ func (h Hands) do(a Action) error {
 		c.ChooseFolder(a.ID)
 	case AskProducts:
 		c.AskProducts()
+	case UndoMove:
+		if !slices.ContainsFunc(now.Moves, func(m control.Moved) bool { return m.ID == a.ID }) {
+			return errGone
+		}
+		c.AskUndoMove(a.ID)
+	case FinishMove:
+		c.AskUndoMove("")
 	case Set:
 		return c.Change("--"+a.ID+" "+a.Value+", "+h.Where, func(s *settings.Settings) error { return change(s, a.ID, a.Value) })
 	case Limit:

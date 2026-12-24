@@ -68,7 +68,7 @@ When products share a folder and you give one of them another, Outpost lists the
 - **Moving is renaming**, so it only works on the same disk. Nothing is copied, deleted or replaced.
 - **Outpost first looks for what is in the way:** an agent, a file that is there already, a link or a Git setting that would lead nowhere, a locked worktree that isn't there, or a program of yours that has a file open or works there. Then it moves nothing and says why. On Windows, open files are only noticed while moving, and everything moves back.
 - **All of it moves, or nothing.** Each step is written down first. After a crash or a power cut, Outpost finishes the move or takes it back before any agent starts.
-- **To undo it**, run `outpost folders`. It works as long as nothing else is in the old places.
+- **To undo it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. It works as long as nothing else is in the old places.
 - **What has the old paths needs the new ones**, such as terminals, editors, scripts and Python environments. Claude Code keeps its sessions by path, so an agent whose project moved doesn't continue its old session, but starts with what its chat has.
 
 ## Who can use it

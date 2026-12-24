@@ -107,6 +107,9 @@ func (s Settings) window() window.Settings {
 		}
 		w.Folders = append(w.Folders, one)
 	}
+	for _, m := range s.Moves {
+		w.Moves = append(w.Moves, window.Moved{ID: m.ID, Name: m.Name, About: fmt.Sprintf("%s, from %s to %s", Number(len(m.Projects), "project"), m.From, m.To)})
+	}
 	return w
 }
 

@@ -120,6 +120,7 @@ func Settings() window.Settings {
 			}},
 		},
 		Folders: Split().Folders, Shared: "2 products share one", Account: "sam@example.com",
+		Moves: []window.Moved{{ID: "moved_1", Name: "Photo prints", About: "2 projects, from ~/dev to ~/products/photo-prints"}},
 		Refused: []string{"registry.npmjs.org", "fonts.example.com", "xn--80ak6aa92e.com"},
 	}
 }

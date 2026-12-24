@@ -147,6 +147,7 @@ func TestTrouble(t *testing.T) {
 		{at(func(s *control.State) { s.Link.State = link.TooOld }), "Not connected", "There is a newer version of Outpost", ""},
 		{at(func(s *control.State) { s.Link.State = link.LoggedOut }), "Logged out", "Logged out", LogIn},
 		{at(func(s *control.State) { s.Broken = "a comma is missing" }), "No agent can start", "The settings are broken, so no agent starts", ""},
+		{at(func(s *control.State) { s.HalfMoved, s.Agents = "it was stopped in the middle", nil }), "1 needs you", "Projects are only partly moved", FinishMove},
 	} {
 		if c.v.Trouble == nil || c.v.Status.Text != c.status || c.v.Trouble.Title != c.title || c.v.Trouble.Do != c.do || (c.do == "") != (c.v.Trouble.Label == "") {
 			t.Errorf("%+v: %+v", c.v.Status, c.v.Trouble)
@@ -154,6 +155,12 @@ func TestTrouble(t *testing.T) {
 	}
 	if v := at(func(s *control.State) { s.Link.State, s.Notice = link.LoggedOut, "The code is KDRT-4821" }); v.Trouble.Text != "The code is KDRT-4821" || !v.Off {
 		t.Errorf("%+v", v.Trouble)
+	}
+	if v := at(func(s *control.State) {
+		s.HalfMoved, s.Moving, s.Moves = "it was stopped in the middle", true, []control.Moved{{ID: "moved_1"}}
+	}); v.Status.Text != "Moving projects" ||
+		v.Trouble != nil || v.Settings.Moves != nil {
+		t.Errorf("%+v", v)
 	}
 	if v := at(func(s *control.State) { s.Ending = true }); v.Status.Text != "Stopping…" || !v.Settings.Locked || v.Trouble != nil {
 		t.Errorf("%+v", v)

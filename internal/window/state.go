@@ -56,7 +56,7 @@ type Trouble struct {
 	Button *Button `json:"button,omitempty"`
 }
 
-// Button is TryAgain or LogIn.
+// Button is TryAgain, LogIn or FinishMove.
 type Button struct {
 	Do    Do     `json:"do"`
 	Label string `json:"label"`
@@ -163,6 +163,8 @@ type Settings struct {
 	// Folders are those of the products, and Shared says in short that some are in the same one, such as "2 products share one".
 	Folders []Folder `json:"folders,omitempty"`
 	Shared  string   `json:"shared,omitempty"`
+	// Moves are projects that moved into the folder of their product, and that can move back.
+	Moves []Moved `json:"moves,omitempty"`
 	// Refused are websites that agents couldn't open. The person can add each to the list.
 	Refused []string `json:"refused,omitempty"`
 	// Account is the one that LogOut leaves.
@@ -171,6 +173,13 @@ type Settings struct {
 	Locked bool `json:"locked,omitempty"`
 	// Off says that nobody is logged in, so there is nothing to stop and to log out from.
 	Off bool `json:"off,omitempty"`
+}
+
+// Moved is a move that can be undone.
+type Moved struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"` // of the product
+	About string `json:"about"`
 }
 
 // Group is some settings below a heading.

@@ -71,6 +71,12 @@ func TestAllows(t *testing.T) {
 		{state("well"), window.Action{Do: window.ChooseFolder, ID: "product_2"}, true},
 		{locked, window.Action{Do: window.ChooseFolder, ID: "product_2"}, false},
 
+		{state("well"), window.Action{Do: window.UndoMove, ID: "moved_1"}, true},
+		{state("well"), window.Action{Do: window.UndoMove, ID: "moved_2"}, false},
+		{state("well"), window.Action{Do: window.UndoMove}, false},
+		{locked, window.Action{Do: window.UndoMove, ID: "moved_1"}, false},
+		{state("well"), window.Action{Do: window.FinishMove}, false},
+
 		{state("well"), window.Action{Do: window.Set, ID: "deploy", Value: "never"}, true},
 		{state("well"), window.Action{Do: window.Set, ID: "new-chat", Value: "never"}, false}, // isn't one of its values
 		{state("well"), window.Action{Do: window.Set, ID: "folder", Value: "/"}, false},
