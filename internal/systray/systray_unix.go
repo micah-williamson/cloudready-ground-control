@@ -163,6 +163,8 @@ func SetTooltip(tooltipTitle string) {
 // says, which is at the icon. nil brings the menu back. After Run, the icon goes away for a moment and comes back: a desktop only looks once at
 // what a click does.
 func SetOnPressed(f func(x, y int)) {
+	connecting.Lock()
+	defer connecting.Unlock()
 	instance.lock.Lock()
 	same := (f == nil) == (instance.pressed == nil)
 	instance.pressed = f
@@ -233,8 +235,13 @@ func quit() {
 
 func nativeStart() {
 	systrayReady()
+	connecting.Lock()
+	defer connecting.Unlock()
 	connect()
 }
+
+// connecting is held while the icon is put on D-Bus, so that what a click does can't change in the middle of that.
+var connecting sync.Mutex
 
 func connect() {
 	conn, err := dbus.ConnectSessionBus()

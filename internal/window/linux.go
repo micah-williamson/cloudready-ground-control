@@ -33,7 +33,7 @@ type Config struct {
 	Times   Times
 	// Environment gives the variables for a program that shows something, or nil when there is no screen.
 	Environment func() []string
-	// Act does what was pressed. It only gets what State.Allows, one at a time.
+	// Act does what was pressed. It only gets what State.Allows, one at a time. Nothing else is heard until it returns, and it must not call End.
 	Act func(Action)
 	// Lost is called once when the window can't open any more. Then the menu takes over.
 	Lost func(error)
@@ -86,6 +86,7 @@ func (w *Window) Open(o Open) error {
 		if err != nil {
 			return err
 		}
+		p.rest(0)
 		drain(p.open)
 		p.push(Order{Open: &o})
 		select {

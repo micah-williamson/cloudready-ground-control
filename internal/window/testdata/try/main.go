@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/oknormal/cloudready-outpost/internal/systray"
 	"github.com/oknormal/cloudready-outpost/internal/window"
@@ -20,13 +21,22 @@ func main() {
 	for _, e := range example.All() {
 		examples[e.Name] = e
 	}
-	now := examples[os.Args[2]]
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: try <outpost-window> <example>")
+		os.Exit(2)
+	}
+	program, err := filepath.Abs(os.Args[1])
+	now, known := examples[os.Args[2]]
+	if err != nil || !known {
+		fmt.Fprintln(os.Stderr, "there is no", os.Args[2], err)
+		os.Exit(2)
+	}
 	version := "0.2.0-dev"
 	if v := os.Getenv("TRY_VERSION"); v != "" {
 		version = v
 	}
 	w := window.New(window.Config{
-		Program: os.Args[1], Version: version, Times: window.Usual, Environment: os.Environ,
+		Program: program, Version: version, Times: window.Usual, Environment: os.Environ,
 		Act: func(a window.Action) {
 			fmt.Printf("act %+v\n", a)
 			if a.Do == window.Quit {

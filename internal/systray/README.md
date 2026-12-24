@@ -13,7 +13,9 @@ What was changed:
 | | The icon isn't changed while it is being sent |
 | | A desktop that goes away doesn't end the program |
 | | It listens for a tray before it looks for one, so that none is missed that comes at that moment |
+| | `SetOnPressed`: a click passes on its place instead of opening the menu. The icon then has the path `/StatusNotifierItem` and no menu, because Cinnamon doesn't pass on a click below the other path |
 | `systray_menu_unix.go` | The menu and its version are only read under their locks |
+| `systray_notifier_unix.go` | The place of a click is passed on |
 | `systray_windows.go` | The files of the icons are deleted from the temp folder as soon as Windows has read them |
 | | Without a window, the loop ends instead of waiting for ever |
 
