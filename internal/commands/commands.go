@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
@@ -26,6 +27,11 @@ type Found struct {
 	Read bool
 	// Other is everything else that runs.
 	Other bool
+	// Deploys and Commits are the parts of the command that make it a Deploy or a Commit, as they are written there, for the person to see. What isn't
+	// written so, such as with "\" in a word, is left out.
+	Deploys, Commits []string
+	// The words of those that aren't looked up in the text yet.
+	deploys, commits [][]string
 }
 
 func (f *Found) and(o Found) {
@@ -37,13 +43,68 @@ func (f *Found) and(o Found) {
 	f.Work = f.Work || o.Work
 	f.Read = f.Read || o.Read
 	f.Other = f.Other || o.Other
+	f.Deploys, f.Commits = append(f.Deploys, o.Deploys...), append(f.Commits, o.Commits...)
+	f.deploys, f.commits = append(f.deploys, o.deploys...), append(f.commits, o.commits...)
+}
+
+// longestPart is how long one of Deploys and Commits can be.
+const longestPart = 100
+
+// written finds the words that made it a Deploy or a Commit in the text that they are from.
+func (f *Found) written(text string) {
+	find := func(parts []string, all [][]string) []string {
+		for _, words := range all {
+			if part := piece(text, words); part != "" && !slices.Contains(parts, part) {
+				parts = append(parts, part)
+			}
+		}
+		return parts
+	}
+	f.Deploys, f.Commits = find(f.Deploys, f.deploys), find(f.Commits, f.commits)
+	f.deploys, f.commits = nil, nil
+}
+
+// piece is the shortest part of the text from the first of the words to the last one, within one command and one line. Empty when there is none.
+func piece(text string, words []string) string {
+	first, last := words[0], words[len(words)-1]
+	for from := 0; first != "" && from < len(text); {
+		i := strings.Index(text[from:], first)
+		if i < 0 {
+			break
+		}
+		i += from
+		from = i + 1
+		end := i + len(first)
+		if len(words) > 1 {
+			j := strings.Index(text[end:], last)
+			if j < 0 {
+				break
+			}
+			end += j + len(last)
+		}
+		part := text[i:end]
+		if !strings.ContainsAny(part, "\r\n;|&") && strings.Count(part, `"`)%2 == 0 && strings.Count(part, "'")%2 == 0 && utf8.RuneCountInString(part) <= longestPart {
+			return part
+		}
+	}
+	return ""
 }
 
 // deepest is how many commands in commands are followed, as in sh -c "sh -c …".
 const deepest = 8
 
 // Look says what is in a command.
-func Look(command string) Found { return look(command, 0) }
+func Look(command string) Found { return shown(look(command, 0), command) }
+
+// shown keeps of Deploys and Commits what is in the command itself: a part of a command in a command can be written in another way.
+func shown(f Found, command string) Found {
+	elsewhere := func(part string) bool { return !strings.Contains(command, part) }
+	f.Deploys, f.Commits = slices.DeleteFunc(f.Deploys, elsewhere), slices.DeleteFunc(f.Commits, elsewhere)
+	slices.Sort(f.Deploys)
+	slices.Sort(f.Commits)
+	f.Deploys, f.Commits = slices.Compact(f.Deploys), slices.Compact(f.Commits)
+	return f
+}
 
 func look(text string, depth int) (f Found) {
 	if depth > deepest {
@@ -60,7 +121,9 @@ func look(text string, depth int) (f Found) {
 			if len(n.Assigns) > 0 { // variables can make a program start another one, also those that come after it
 				f.Other = true
 			}
-			f.and(call(args, depth))
+			called := call(args, depth)
+			called.written(text[n.Pos().Offset():min(int(n.End().Offset()), len(text))])
+			f.and(called)
 		case *syntax.Redirect:
 			f.Other = f.Other || writes(n)
 		case *syntax.FuncDecl, *syntax.CoprocClause, *syntax.DeclClause:
@@ -168,12 +231,13 @@ func call(args []string, depth int) (f Found) {
 				return f
 			}
 		}
-		f.Deploy = goesLive(first(rest))
+		f.goes(first(rest))
 	case name == "eval":
 		f.Other = true
 		f.and(look(strings.Join(rest, " "), depth+1))
 	case slices.Contains(runners, name):
-		f.Other, f.Deploy = true, goesLive(first(rest))
+		f.Other = true
+		f.goes(first(rest))
 	case name == "git":
 		return git(rest)
 	case name == "gh":
@@ -184,12 +248,29 @@ func call(args []string, depth int) (f Found) {
 		return Found{Read: true}
 	default:
 		f.Other = true
-		f.Deploy = goesLive(file) || deploys(name, rest, depth)
+		if goesLive(file) {
+			f.deploying(args[0])
+		} else if word, ok := deploys(name, rest); ok {
+			f.deploying(args[0], word)
+		}
 		if slices.Contains([]string{"npm", "pnpm", "yarn"}, name) && len(rest) > 1 && slices.Contains([]string{"exec", "dlx", "x"}, first(rest)) {
 			started(rest[slices.Index(rest, first(rest))+1:], depth, &f)
 		}
 	}
 	return f
+}
+
+// deploying says that it is a Deploy, because of these words.
+func (f *Found) deploying(words ...string) {
+	f.Deploy = true
+	f.deploys = append(f.deploys, words)
+}
+
+// goes is deploying when the name of a script says that it goes live.
+func (f *Found) goes(script string) {
+	if goesLive(script) {
+		f.deploying(script)
+	}
 }
 
 // program is the name of a program without what Windows adds to it. There, upper and lower case don't matter.
@@ -307,6 +388,9 @@ func git(args []string) (f Found) {
 	default:
 		f.Other = true
 	}
+	if f.Commit {
+		f.commits = append(f.commits, []string{"git", sub})
+	}
 	return f
 }
 
@@ -318,7 +402,9 @@ func hub(args []string) Found {
 	case what == "pr merge":
 		return Found{Merge: true}
 	case what == "release create" || what == "workflow run":
-		return Found{Other: true, Deploy: true}
+		f := Found{Other: true}
+		f.deploying("gh", args[1])
+		return f
 	case first(args) == "api" && slices.ContainsFunc(args, func(a string) bool { return strings.HasSuffix(a, "/merge") || strings.HasSuffix(a, "/merges") }):
 		return Found{Merge: true}
 	}
@@ -340,7 +426,8 @@ var tools = map[string][]string{
 
 var changes = regexp.MustCompile(`^(create|update|delete|put|deploy|start|stop|terminate|run|publish|invoke|execute|send|modify|attach|detach|remove|register|deregister)(-|$)`)
 
-func deploys(name string, args []string, depth int) bool {
+// deploys says whether this program goes live with these arguments, and which of them says so, besides the name of the program.
+func deploys(name string, args []string) (word string, ok bool) {
 	plain := []string{}
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") {
@@ -348,27 +435,39 @@ func deploys(name string, args []string, depth int) bool {
 		}
 	}
 	at := plain[:min(len(plain), 4)]
+	// the first of the words that fits
+	one := func(words []string, fits func(string) bool) (string, bool) {
+		if i := slices.IndexFunc(words, fits); i >= 0 {
+			return words[i], true
+		}
+		return "", false
+	}
+	listed := func(a string) bool { return slices.Contains(tools[name], a) }
 	switch name {
 	case "make", "just", "task", "rake", "gulp", "grunt", "mage", "ant", "mvn", "gradle", "gradlew", "mvnw":
-		return slices.ContainsFunc(plain, goesLive)
+		return one(plain, goesLive)
 	case "vercel":
-		return !has(at[:min(len(at), 1)], "dev", "build", "env", "ls", "list", "logs", "inspect", "whoami", "link", "pull", "help") && !has(args, "--help", "--version")
+		return "", !has(at[:min(len(at), 1)], "dev", "build", "env", "ls", "list", "logs", "inspect", "whoami", "link", "pull", "help") && !has(args, "--help", "--version")
 	case "ansible-playbook":
-		return !has(args, "--check", "--syntax-check")
+		return "", !has(args, "--check", "--syntax-check")
 	case "aws":
 		if len(at) > 1 && at[0] == "s3" {
-			return has(at[1:2], "sync", "cp", "rm", "mv", "rb", "mb")
+			return at[1], has(at[1:2], "sync", "cp", "rm", "mv", "rb", "mb")
 		}
-		return len(at) > 1 && slices.ContainsFunc(at[1:], changes.MatchString)
+		if len(at) > 1 {
+			return one(at[1:], changes.MatchString)
+		}
+		return "", false
 	case "npm", "pnpm", "yarn", "bun":
 		if len(plain) > 1 && has(plain[:1], "run", "run-script", "rum") {
-			return goesLive(plain[1])
+			return plain[1], goesLive(plain[1])
 		}
 		if name == "yarn" || name == "pnpm" || name == "bun" { // They run a script without "run" too
-			return goesLive(first(plain))
+			script := first(plain)
+			return script, goesLive(script)
 		}
 	}
-	return has(at, tools[name]...)
+	return one(at, listed)
 }
 
 var (
@@ -381,7 +480,9 @@ func roughly(text string) Found {
 	f := Found{Other: true, Push: pushes.MatchString(text)}
 	for _, part := range begins.Split(text, -1) {
 		args := strings.Fields(strings.NewReplacer(`"`, "", `'`, "", "`", "").Replace(part))
-		f.and(call(args, deepest))
+		called := call(args, deepest)
+		called.written(part)
+		f.and(called)
 	}
 	return f
 }

@@ -74,7 +74,7 @@ func (ask4) kind() string   { return AskPerson{}.kind() }
 func (ask4) fromComputer()  {}
 func (m ask4) check() error { return m.now().(AskPerson).checkAsked() }
 func (m ask4) now() Message {
-	return AskPerson{Request: m.Request, Start: m.Start, Permission: m.Permission, Exact: m.Exact, Folder: m.Folder, To: ToPerson, Logins: []string{}}
+	return AskPerson{Request: m.Request, Start: m.Start, Permission: m.Permission, Exact: m.Exact, Folder: m.Folder, To: ToPerson, Logins: []string{}, Why: []Why{}}
 }
 
 // before gives a message as such a connection has it, and an error for one that it can't have.

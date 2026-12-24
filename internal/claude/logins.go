@@ -62,7 +62,7 @@ func loginsFor(command string) (names []string, rest, why string) {
 
 // withLogins asks whether one command may read logins of this computer, and has it run apart from everything else of the agent then. What the settings
 // never allow was refused before.
-func (s *session) withLogins(ctx context.Context, tool string, fields map[string]jsontext.Value, names []string, command string) verdict {
+func (s *session) withLogins(ctx context.Context, tool string, fields map[string]jsontext.Value, names []string, command string, reasons []protocol.Why) verdict {
 	called := strings.Join(names, " and ")
 	switch {
 	case tool == "Monitor":
@@ -98,7 +98,7 @@ func (s *session) withLogins(ctx context.Context, tool string, fields map[string
 	if s.job.By != "" {
 		who = runs
 	}
-	said, err := s.host.AskLogins(ctx, names, command, folder)
+	said, err := s.host.AskLogins(ctx, names, command, folder, reasons...)
 	switch {
 	case errors.Is(err, agents.ErrLoginsClosed):
 		return no("On this computer, an answer in the chat doesn't open logins, so nobody was asked. %s", insteadOf(names[0]))

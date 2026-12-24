@@ -266,7 +266,8 @@ func TestSpeaksWithAnOlderCloudReady(t *testing.T) {
 		t.Errorf("read as %+v", m)
 	}
 
-	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: "make", Folder: "~/a", To: ToPerson, Logins: []string{"AWS"}}
+	ask := AskPerson{Request: "request_a", Start: "start_a", Permission: AskedCommands, Exact: "make", Folder: "~/a", To: ToPerson, Logins: []string{"AWS"},
+		Why: []Why{{Permission: AskedCommands, Found: []string{}}}}
 	data, err := Write(ask, Waking)
 	if err != nil {
 		t.Fatal(err)

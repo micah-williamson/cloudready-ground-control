@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -126,5 +127,49 @@ func TestLook(t *testing.T) {
 	}
 	if got := Look(strings.Repeat("eval ", 100) + "git push"); !got.Other {
 		t.Error(got)
+	}
+}
+
+// What the person is told set it off is always a piece of the command.
+func TestWhatSetItOff(t *testing.T) {
+	for command, want := range map[string]struct{ deploys, commits []string }{
+		"npm publish --registry http://localhost:4873": {deploys: []string{"npm publish"}},
+		"./deploy-prod.sh":                                {deploys: []string{"./deploy-prod.sh"}},
+		"bash scripts/deploy-prod.sh --now":               {deploys: []string{"scripts/deploy-prod.sh"}},
+		`git commit -am "New prices" && ./deploy-prod.sh`: {deploys: []string{"./deploy-prod.sh"}, commits: []string{"git commit"}},
+		"npm run build && npm run deploy -- --name x":     {deploys: []string{"npm run deploy"}},
+		"kubectl -n shop apply -f x.yaml":                 {deploys: []string{"kubectl -n shop apply"}},
+		"npx cdk deploy":                                  {deploys: []string{"cdk deploy"}},
+		"make build deploy":                               {deploys: []string{"make build deploy"}},
+		"aws s3 sync dist s3://shop":                      {deploys: []string{"aws s3 sync"}},
+		"sh -c 'npm publish'":                             {deploys: []string{"npm publish"}},
+		"echo npm publish; npm publish":                   {deploys: []string{"npm publish"}},
+		"gh workflow run release.yml":                     {deploys: []string{"gh workflow run"}},
+		"git switch -c fix":                               {commits: []string{"git switch"}},
+		// Not written so in the command, so nothing is said
+		`sh -c "npm \"publish\""`: {},
+		`npm pub\lish`:            {},
+		`npm "publish"`:           {},
+		"ls":                      {},
+		"make test":               {},
+	} {
+		f := Look(command)
+		if !slices.Equal(f.Deploys, want.deploys) || !slices.Equal(f.Commits, want.commits) {
+			t.Errorf("%s: %q and %q", command, f.Deploys, f.Commits)
+		}
+		for _, part := range append(f.Deploys, f.Commits...) {
+			if !strings.Contains(command, part) {
+				t.Errorf("%s: %q isn't in it", command, part)
+			}
+		}
+	}
+	for command, want := range map[string]string{"npm publish --tag next": "npm publish", `& .\deploy.ps1`: `.\deploy.ps1`, "pwsh -File deploy.ps1": "deploy.ps1"} {
+		if got := LookPowerShell(command).Deploys; !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: %q", command, got)
+		}
+	}
+	long := "./deploy-" + strings.Repeat("x", 100) + ".sh"
+	if f := Look(long); !f.Deploy || len(f.Deploys) != 0 {
+		t.Errorf("got %q", f.Deploys)
 	}
 }

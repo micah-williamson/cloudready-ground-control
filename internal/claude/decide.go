@@ -69,7 +69,7 @@ func (s *session) decide(ctx context.Context, tool string, input jsontext.Value)
 }
 
 // permitted goes by one permission, and asks the person when that is Ask. The answer is for this one time.
-func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folder string) verdict {
+func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folder string, why ...protocol.Why) verdict {
 	p := s.job.Settings.Permissions
 	is, name := map[protocol.Asked]protocol.Permission{
 		protocol.AskedEdit: p.Edit, protocol.AskedCommands: p.Commands, protocol.AskedCommit: p.Commit, protocol.AskedPullRequest: p.PullRequest,
@@ -83,7 +83,7 @@ func (s *session) permitted(ctx context.Context, of protocol.Asked, exact, folde
 		if s.job.AsksRunner(of) {
 			who = runs
 		}
-		said, err := s.host.Ask(ctx, of, exact, folder)
+		said, err := s.host.Ask(ctx, of, exact, folder, why...)
 		return heard(who, said, err)
 	}
 	return s.notAllowed(name)
@@ -169,13 +169,23 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 			return s.notAllowed(label(of))
 		}
 	}
+	// The question says every permission that it is asked for, what matters most first
+	var reasons []protocol.Why
+	for _, of := range order {
+		if is[of] == protocol.Ask {
+			found := map[protocol.Asked][]string{protocol.AskedDeploy: f.Deploys, protocol.AskedCommit: f.Commits}[of]
+			// What is all of the command says nothing next to it
+			found = slices.DeleteFunc(slices.Clone(found), func(part string) bool { return part == strings.TrimSpace(command) })
+			reasons = append(reasons, protocol.Why{Permission: of, Found: found[:min(len(found), protocol.MaxFound)]})
+		}
+	}
 	if names != nil {
-		return s.withLogins(ctx, tool, fields, names, command)
+		return s.withLogins(ctx, tool, fields, names, command, reasons)
 	}
 	// One question for all of it, about what matters most: the person sees the whole command
 	logins := false
 	if i := slices.IndexFunc(order, func(of protocol.Asked) bool { return is[of] == protocol.Ask }); i >= 0 {
-		v := s.permitted(ctx, order[i], command, s.project.now())
+		v := s.permitted(ctx, order[i], command, s.project.now(), reasons...)
 		if !v.allow {
 			return v
 		}

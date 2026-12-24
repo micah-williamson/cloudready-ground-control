@@ -465,3 +465,13 @@ func TestAgentLimit(t *testing.T) {
 		}
 	}
 }
+
+// Each permission that is asked about has the name that it has in the menu.
+func TestEveryQuestionHasAName(t *testing.T) {
+	for _, of := range []protocol.Asked{protocol.AskedEdit, protocol.AskedCommands, protocol.AskedCommit, protocol.AskedPullRequest, protocol.AskedPushMain,
+		protocol.AskedDeploy, protocol.AskedBrowserInternet} {
+		if Name(of) == "" {
+			t.Errorf("%s has no name", of)
+		}
+	}
+}

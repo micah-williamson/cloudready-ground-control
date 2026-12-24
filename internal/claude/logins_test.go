@@ -56,6 +56,9 @@ func TestALoginForOneCommand(t *testing.T) {
 	if got := r.needed(); got != "in "+r.folder {
 		t.Error("asked", got)
 	}
+	if got := r.host.why[0]; got != "deploy" { // it is asked whatever the permissions say, and this one is set to Ask
+		t.Error("why:", got)
+	}
 	closed("after a yes")
 	if got := r.run(runs); !strings.Contains(got, "MADE-UP-SECRET") || r.file("here") != "x\n" {
 		t.Error("the command:", got)

@@ -102,11 +102,11 @@ func Settings() window.Settings {
 				{ID: "edit", Label: "Read and edit files in the folder", Value: "allow", Values: all},
 				{ID: "commands", Label: "Run commands", Value: "allow", Values: all},
 				{ID: "push-main", Label: "Push to main or master, and merge", Value: "ask", Values: all},
-				{ID: "deploy", Label: "Deploy with a login of this computer", Value: "ask", Values: all},
+				{ID: "deploy", Label: "Deploy or publish", Value: "ask", Values: all},
 			}, Notes: []string{"Changes count for agents that start from now on"}},
 			{Name: "Agents of others", Settings: []window.Setting{
 				{ID: "others-push-main", Label: "Push to main, and merge", Value: "you", Values: others},
-				{ID: "others-deploy", Label: "Deploy", Value: "you", Values: others},
+				{ID: "others-deploy", Label: "Deploy or publish", Value: "you", Values: others},
 			}},
 			{Name: "Sandbox", Settings: []window.Setting{
 				{ID: "sandbox", Label: "Sandbox", Value: "on", Values: []window.Value{{Value: "on", Label: "On"}, {Value: "off", Label: "Off"}}},

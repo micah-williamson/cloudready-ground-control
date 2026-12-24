@@ -78,13 +78,13 @@ func means(s settings.Settings) string {
 	case s.Sandbox == protocol.SandboxOff:
 		return "The sandbox is off, so agents can open all logins that you can."
 	case s.Permissions.Deploy == protocol.Ask:
-		return "Deploy is on Ask, so only a deploy command that you allowed in the chat can read it."
+		return "“Deploy or publish” is on Ask, so only a deploy command that you allowed in the chat can read it."
 	case s.Permissions.Deploy == protocol.Allow && s.Permissions.Internet == protocol.Never:
-		return "Deploy is on Allow, so every command of the agent can read it."
+		return "“Deploy or publish” is on Allow, so every command of the agent can read it."
 	case s.Permissions.Deploy == protocol.Allow:
-		return "Deploy is on Allow, so every command of the agent can read it, and could send it away."
+		return "“Deploy or publish” is on Allow, so every command of the agent can read it, and could send it away."
 	}
-	return "Deploy is on Never, so it stays closed until you change that."
+	return "“Deploy or publish” is on Never, so it stays closed until you change that."
 }
 
 func (a App) changeLogins(add, remove []string) (settings.Settings, error) {

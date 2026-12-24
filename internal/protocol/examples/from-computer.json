@@ -151,7 +151,13 @@
     "exact": "npm run build &&\n  npm run deploy -- --name \"Größe\"",
     "folder": "~/dev/cloudready",
     "to": "person",
-    "logins": ["AWS"]
+    "logins": ["AWS"],
+    "why": [
+      {
+        "permission": "deploy",
+        "found": ["npm run deploy"]
+      }
+    ]
   },
   {
     "type": "ask",
@@ -161,7 +167,13 @@
     "exact": "fonts.example.com",
     "folder": "~/dev/cloudready",
     "to": "person",
-    "logins": []
+    "logins": [],
+    "why": [
+      {
+        "permission": "browser-internet",
+        "found": []
+      }
+    ]
   },
   {
     "type": "ask",
@@ -171,7 +183,44 @@
     "exact": "git push origin main",
     "folder": "~/products/cloudready",
     "to": "runner",
-    "logins": []
+    "logins": [],
+    "why": [
+      {
+        "permission": "pushMain",
+        "found": []
+      }
+    ]
+  },
+  {
+    "type": "ask",
+    "request": "request_p5wn8kq3xt7bz2mh9vdc",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "permission": "deploy",
+    "exact": "git commit -am \"New prices\" && ./deploy-prod.sh",
+    "folder": "~/dev/shop",
+    "to": "person",
+    "logins": [],
+    "why": [
+      {
+        "permission": "deploy",
+        "found": ["./deploy-prod.sh"]
+      },
+      {
+        "permission": "commit",
+        "found": ["git commit"]
+      }
+    ]
+  },
+  {
+    "type": "ask",
+    "request": "request_c2xm7vq9kb4wt5nz8hdr",
+    "start": "start_q4z8nw2kfy7cx5hb9mtj",
+    "permission": "deploy",
+    "exact": "aws s3 ls",
+    "folder": "~/dev/shop",
+    "to": "person",
+    "logins": ["AWS"],
+    "why": []
   },
   {
     "type": "answered",

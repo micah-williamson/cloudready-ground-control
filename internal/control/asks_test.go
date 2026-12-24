@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -356,4 +357,63 @@ func TestLoginsWithAnOlderCloudReady(t *testing.T) {
 		_, err := a.Host.AskLogins(t.Context(), []string{"AWS"}, "one", r.folder)
 		return errors.Is(err, agents.ErrCantAsk)
 	})
+}
+
+func TestAQuestionSaysWhy(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	a := r.runner.Agent(t, 1)
+	why := func(of protocol.Asked, found ...string) protocol.Why {
+		return protocol.Why{Permission: of, Found: append([]string{}, found...)}
+	}
+
+	// A push to main and a merge, by the tools of Outpost: the command is all of what set it off
+	for _, exact := range []string{"git push origin main", "gh pr merge 3 --repo sam/shop --merge"} {
+		if q, _ := r.wants(a, t.Context(), protocol.AskedPushMain, exact); !reflect.DeepEqual(q.Why, []protocol.Why{why(protocol.AskedPushMain)}) {
+			t.Errorf("%s: %+v", exact, q.Why)
+		}
+	}
+	r.person.Answers <- ask.No
+	r.person.Answers <- ask.No
+	fake.Eventually(t, "both are answered", func() bool { return r.person.Open() == 0 && len(r.Look().Agents[0].Yours) == 0 })
+
+	// Two permissions ask. What isn't a piece of the command stays away, and the question is asked all the same
+	exact := `git commit -am "New prices" && ./deploy-prod.sh`
+	long := strings.Repeat("x", protocol.MaxPart+1)
+	given := []protocol.Why{
+		why(protocol.AskedDeploy, "./deploy-prod.sh", "rm -rf ~", ""),
+		why(protocol.AskedCommit, "git commit", long),
+		why(protocol.AskedDeploy, "New prices"),
+	}
+	want := []protocol.Why{why(protocol.AskedDeploy, "./deploy-prod.sh"), why(protocol.AskedCommit, "git commit")}
+	before := len(r.person.Asked())
+	q, _ := r.asked(exact, func() (agents.Answer, error) {
+		return a.Host.Ask(t.Context(), protocol.AskedDeploy, exact, r.folder, given...)
+	})
+	if !reflect.DeepEqual(q.Why, want) || q.To != protocol.ToRunner {
+		t.Errorf("%+v", q)
+	}
+	fake.Eventually(t, "the question", func() bool { return len(r.person.Asked()) > before })
+	const says = "\nIt asks because of ./deploy-prod.sh (“Deploy or publish”) and git commit (“Create branches and commits”).\n> "
+	if text := r.person.Asked()[before].Text; !strings.Contains(text, says) {
+		t.Errorf("%q", text)
+	}
+}
+
+func TestAnOlderCloudReadyIsAskedWithoutWhy(t *testing.T) {
+	r := set(t, nil)
+	r.server.Connected(1)
+	r.server.Speaks(protocol.Waking)
+	r.server.Drop()
+	r.server.Connected(2)
+	a := running(t, r)
+	q, got := r.wants(a, t.Context(), protocol.AskedDeploy, "npm publish")
+	if len(q.Why) != 0 {
+		t.Errorf("%+v", q)
+	}
+	r.server.Send(protocol.Answer{Request: q.Request, Allow: true})
+	if one := <-got; !one.Allow || one.err != nil {
+		t.Errorf("%+v", one)
+	}
 }

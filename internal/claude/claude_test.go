@@ -76,6 +76,7 @@ type host struct {
 	running  int
 	keys     int
 	asked    []string
+	why      []string // what was said about each question, such as "deploy npm publish, commit git commit"
 	log      []string
 	working  []bool
 	back     chan struct{}
@@ -115,12 +116,17 @@ func (h *host) Log(f string, v ...any) {
 	h.log = append(h.log, fmt.Sprintf(f, v...))
 }
 
-func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string) (agents.Answer, error) {
+func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
 	if len(exact) > protocol.MaxExact {
 		return agents.Answer{}, agents.ErrTooLong
 	}
 	h.mu.Lock()
 	h.asked = append(h.asked, string(of)+": "+exact)
+	var reasons []string
+	for _, w := range why {
+		reasons = append(reasons, strings.TrimSpace(string(w.Permission)+" "+strings.Join(w.Found, " and ")))
+	}
+	h.why = append(h.why, strings.Join(reasons, ", "))
 	h.mu.Unlock()
 	select {
 	case yes := <-h.answers:
@@ -133,12 +139,12 @@ func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string)
 	}
 }
 
-func (h *host) AskLogins(ctx context.Context, names []string, exact, folder string) (agents.Answer, error) {
+func (h *host) AskLogins(ctx context.Context, names []string, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
 	if h.never != nil {
 		return agents.Answer{}, h.never
 	}
 	h.note("in " + folder)
-	return h.Ask(ctx, protocol.Asked(strings.Join(names, "+")), exact, folder)
+	return h.Ask(ctx, protocol.Asked(strings.Join(names, "+")), exact, folder, why...)
 }
 
 func (h *host) Choose(ctx context.Context) (protocol.Choice, error) {
@@ -746,6 +752,31 @@ func TestAsk(t *testing.T) {
 	r.do(map[string]any{"cancel": name})
 	r.eventually("it is taken back", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.withdrew == 1 })
 	fake.Never(t, "it got an answer", func() bool { _, err := os.Stat(r.folder + "/done/" + name); return err == nil })
+}
+
+// Every permission that a command is asked for is said, with what set it off. None of it changes what is asked.
+func TestWhyItIsAsked(t *testing.T) {
+	r := computer(t, true)
+	p := &r.job.Settings.Permissions
+	p.Commands, p.Commit, p.Deploy = protocol.Ask, protocol.Ask, protocol.Ask
+	r.start()
+	for command, want := range map[string]string{
+		"npm publish --registry http://localhost:4873": "deploy npm publish, commands",
+		"./deploy-prod.sh": "deploy, commands", // it is all of the command
+		`git commit -am "New prices" && ./deploy-prod.sh`: "deploy ./deploy-prod.sh, commands, commit git commit",
+		"git commit -m x": "commit git commit",
+		"make test":       "commands",
+	} {
+		before := len(r.questions())
+		r.host.answers <- false
+		r.may("Bash", map[string]any{"command": command})
+		r.host.mu.Lock()
+		got := r.why[before:]
+		r.host.mu.Unlock()
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %q, and not %q", command, got, want)
+		}
+	}
 }
 
 func TestNever(t *testing.T) {
