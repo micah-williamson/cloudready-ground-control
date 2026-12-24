@@ -13,12 +13,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -202,7 +204,7 @@ func (f *Fetcher) get(s set) *getting {
 	go func() {
 		ctx, end := context.WithTimeout(context.Background(), patience)
 		defer end()
-		g.err = f.fetch(ctx, s, g)
+		g.err = plainly(f.fetch(ctx, s, g), s)
 		f.mu.Lock()
 		delete(f.now, s.name()) // so it is tried again after an error
 		f.mu.Unlock()
@@ -231,6 +233,22 @@ func (f *Fetcher) fetch(ctx context.Context, s set, g *getting) error {
 		}
 	}
 	return os.Rename(ready, to)
+}
+
+// plainly says what the person can do something about without the words of programs.
+func plainly(err error, s set) error {
+	var failed *url.Error
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		return fmt.Errorf("the disk is full. It needs about %d MB while it is made ready", 2*s.megabytes())
+	case errors.As(err, &failed):
+		at := failed.URL
+		if u, err := url.Parse(at); err == nil {
+			at = u.Host
+		}
+		return fmt.Errorf("%s can't be reached from this computer: %w", at, failed.Err)
+	}
+	return err
 }
 
 // unfinished is how a folder is called until everything in it was checked.

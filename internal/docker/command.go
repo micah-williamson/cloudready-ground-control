@@ -354,5 +354,5 @@ func started() error {
 func why() string {
 	data, _ := os.ReadFile(filepath.Join(state(), "log"))
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	return "Docker didn't start: " + strings.Join(lines[max(0, len(lines)-3):], "\n")
+	return "Docker didn't start. When this comes again, it can't run on this computer, and what needs it has to go another way, such as over GitHub. It says: " + strings.Join(lines[max(0, len(lines)-3):], "\n")
 }

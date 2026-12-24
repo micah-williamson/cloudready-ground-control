@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -77,7 +79,8 @@ func TestFetch(t *testing.T) {
 		"it isn't the file":                func(p *part) { p.Sum = strings.Repeat("0", 64) },
 		"isn't the file that Outpost know": func(p *part) { p.Size-- },
 		"404":                              func(p *part) { p.Address = site.URL + "/gone" },
-		"something is missing in it":       func(p *part) { p.Files = map[string]string{"a/program": "x", "a/none": "y"} },
+		"127.0.0.1:1 can't be reached from this computer": func(p *part) { p.Address = "http://127.0.0.1:1/x.tgz" },
+		"something is missing in it":                      func(p *part) { p.Files = map[string]string{"a/program": "x", "a/none": "y"} },
 	} {
 		p := good
 		change(&p)
@@ -111,6 +114,13 @@ func TestFetch(t *testing.T) {
 	// Commands can't name anything else
 	if got := wants(t, &Fetcher{Folder: t.TempDir()}, "http://evil.example"); got != "" {
 		t.Error(got)
+	}
+}
+
+func TestWithoutSpace(t *testing.T) {
+	err := plainly(fmt.Errorf("https://r.example/x: %w", &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC}), set{parts: []part{{Size: 100e6}}})
+	if err.Error() != "the disk is full. It needs about 200 MB while it is made ready" {
+		t.Error(err)
 	}
 }
 
