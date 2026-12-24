@@ -25,7 +25,7 @@ import (
 
 func leaveOut(t *testing.T, why string) {
 	t.Helper()
-	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") == "1" {
+	if os.Getenv("OUTPOST_TEST_REQUIRE") == "1" {
 		t.Fatal(why)
 	}
 	t.Skip(why)
@@ -34,7 +34,7 @@ func leaveOut(t *testing.T, why string) {
 func needs(t *testing.T) {
 	t.Helper()
 	if p := problems(t.Context(), helper, true); len(p) > 0 {
-		if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+		if os.Getenv("OUTPOST_TEST_REQUIRE") != "" {
 			t.Fatal("no sandbox here: ", p)
 		}
 		t.Skip("no sandbox here: ", p)
@@ -67,7 +67,7 @@ func computer(t *testing.T) (home string, c Config) {
 	write(t, shop+"/code", "ours")
 	git(t, shop, "init", "-q", "-b", "main")
 	git(t, shop, "commit", "-q", "--allow-empty", "-m", "first")
-	return home, Config{Dir: filepath.Join(home, ".local/state/ground-control/agent"), Folder: shop, Internet: Allow, Ports: 3, Helper: helper,
+	return home, Config{Dir: filepath.Join(home, ".local/state/cloudready-outpost/agent"), Folder: shop, Internet: Allow, Ports: 3, Helper: helper,
 		Agent: []string{home + "/.agent"}, AgentEnv: []string{"AGENT_KEY=SECRET", "ODD_NAME=SECRET"}, Protect: []string{".claude/settings.json", ".claude/settings.local.json", ".mcp.json"}}
 }
 
@@ -276,7 +276,7 @@ func TestKeysOfTheSession(t *testing.T) {
 	if _, err := unix.KeyctlInt(unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0, 0, 0); err != nil {
 		t.Skip("no keys here: ", err)
 	}
-	key, err := unix.AddKey("user", "ground-control-login", []byte("secret"), unix.KEY_SPEC_SESSION_KEYRING)
+	key, err := unix.AddKey("user", "cloudready-outpost-login", []byte("secret"), unix.KEY_SPEC_SESSION_KEYRING)
 	if err != nil {
 		t.Skip("no keys here: ", err)
 	}
@@ -331,7 +331,7 @@ func get(url string) string {
 func TestServerAndBrowser(t *testing.T) {
 	_, c := computer(t)
 	shop := c.Folder
-	modules := os.Getenv("GROUND_CONTROL_TEST_PLAYWRIGHT")
+	modules := os.Getenv("OUTPOST_TEST_PLAYWRIGHT")
 	if modules != "" {
 		for from, to := range map[string]string{modules + "/playwright-core": shop + "/node_modules/", "testdata/page/.": shop} {
 			os.MkdirAll(to, 0o755)
@@ -371,7 +371,7 @@ func TestServerAndBrowser(t *testing.T) {
 	}
 	t.Run("browser", func(t *testing.T) {
 		if modules == "" {
-			leaveOut(t, "GROUND_CONTROL_TEST_PLAYWRIGHT isn't set")
+			leaveOut(t, "OUTPOST_TEST_PLAYWRIGHT isn't set")
 		}
 		if got := a.works(fmt.Sprintf("node test.mjs %d", port)); !strings.Contains(got, "BROWSER") {
 			t.Error(got)
@@ -449,9 +449,9 @@ func TestInternet(t *testing.T) {
 }
 
 // Whoever reaches the socket can approve chats, and whoever reaches the file can change permissions.
-func TestSettingsOfGroundControlAreClosed(t *testing.T) {
+func TestSettingsOfOutpostAreClosed(t *testing.T) {
 	home, c := computer(t)
-	place := home + "/.config/ground-control"
+	place := home + "/.config/cloudready-outpost"
 	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, f := range []string{"settings.json", "credential", "log", "starts.json"} {
 		write(t, place+"/"+f, "SECRET")
@@ -490,13 +490,13 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 		c := c
 		c.Dir = home + "/no"
 		if change(&c); true {
-			if _, err := New(c); err == nil || !strings.Contains(err.Error(), "settings of Ground Control") {
+			if _, err := New(c); err == nil || !strings.Contains(err.Error(), "settings of Outpost") {
 				t.Error(name, "opened them:", err)
 			}
 		}
 	}
 	// Somewhere that every box has
-	t.Setenv("GROUND_CONTROL_HOME", "/usr/share")
+	t.Setenv("OUTPOST_HOME", "/usr/share")
 	c.Dir = home + "/elsewhere"
 	box, err := New(c)
 	if err != nil {
@@ -511,7 +511,7 @@ func TestSettingsOfGroundControlAreClosed(t *testing.T) {
 func TestTwoAgents(t *testing.T) {
 	home, c := computer(t)
 	other := c
-	other.Dir, other.Folder = home+"/.local/state/ground-control/second", home+"/dev/other"
+	other.Dir, other.Folder = home+"/.local/state/cloudready-outpost/second", home+"/dev/other"
 	a, b := start(t, c), start(t, other)
 	if a.box.Ports()[0] == b.box.Ports()[0] {
 		t.Fatal("the same ports")
@@ -556,7 +556,7 @@ func TestOnlyOnce(t *testing.T) {
 	a.works(text)
 	a.fails("pgrep -f 7654")
 
-	c.Dir, c.Open, c.Once = home+"/.local/state/ground-control/open", c.Once, Extra{}
+	c.Dir, c.Open, c.Once = home+"/.local/state/cloudready-outpost/open", c.Once, Extra{}
 	if got := start(t, c).works(try); got != "SECRETSECRETk3y" {
 		t.Error("open for every command:", got)
 	}
@@ -635,7 +635,7 @@ func TestNothingIsLeft(t *testing.T) {
 	a.cmd.Wait()
 	gone(t, long, c.Dir)
 
-	// Ground Control crashes
+	// Outpost crashes
 	c.Dir += "-2"
 	data, _ := json.Marshal(c)
 	crash := exec.Command(helper, long+"1")
@@ -656,7 +656,7 @@ func TestNothingIsLeft(t *testing.T) {
 	gone(t, long+"1", c.Dir)
 
 	// The exit code of an agent comes through
-	c.Dir = home + "/.local/state/ground-control/third"
+	c.Dir = home + "/.local/state/cloudready-outpost/third"
 	box, err := New(c)
 	if err != nil {
 		t.Fatal(err)
@@ -679,8 +679,8 @@ func TestNothingIsLeft(t *testing.T) {
 // Someone tells the agent to open the person's own browser, or any program outside of the box, with an address that has data in it.
 // With the real home folder and the real desktop: a server on this computer counts what arrives.
 func TestNoProgramOutside(t *testing.T) {
-	if os.Getenv("CI") == "" && os.Getenv("GROUND_CONTROL_TEST_DESKTOP") == "" {
-		t.Skip("with a sandbox that doesn't work, this opens programs on your screen. GROUND_CONTROL_TEST_DESKTOP=1 runs it")
+	if os.Getenv("CI") == "" && os.Getenv("OUTPOST_TEST_DESKTOP") == "" {
+		t.Skip("with a sandbox that doesn't work, this opens programs on your screen. OUTPOST_TEST_DESKTOP=1 runs it")
 	}
 	needs(t)
 	real, err := exec.Command("sh", "-c", `getent passwd "$(id -u)" | cut -d: -f6`).Output()
@@ -693,7 +693,7 @@ func TestNoProgramOutside(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { hits.Add(1); t.Log("arrived:", r.URL) }))
 	defer server.Close()
 	folder := t.TempDir()
-	own, err := os.MkdirTemp(home+"/.cache", "ground-control-test-")
+	own, err := os.MkdirTemp(home+"/.cache", "cloudready-outpost-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -866,7 +866,7 @@ func TestWhatIsMissing(t *testing.T) {
 				return value
 			}
 			return ""
-		}, "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/a b/ground-control", "")
+		}, "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/a b/outpost", "")
 		if p.Fix == "" || strings.Contains(p.Fix, "%!") {
 			t.Error(name, p)
 		}
@@ -880,8 +880,8 @@ func TestReasonWhenTheSandboxFails(t *testing.T) {
 		}
 		return ""
 	}
-	const bwrap, pasta, program = "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/ground-control"
-	there := filepath.Join(t.TempDir(), "ground-control")
+	const bwrap, pasta, program = "/usr/bin/bwrap", "/usr/bin/pasta", "/home/someone/outpost"
+	there := filepath.Join(t.TempDir(), "outpost")
 	write(t, there, profile(bwrap, pasta, program))
 	before := ownInstalled
 	t.Cleanup(func() { ownInstalled = before })
@@ -939,7 +939,7 @@ func TestProfileForAppArmor(t *testing.T) {
 			t.Skip("no AppArmor here")
 		}
 	}
-	for _, program := range []string{"/home/someone/.local/bin/ground-control", `/home/a b/{x}*?[1]^@/"gc"`} {
+	for _, program := range []string{"/home/someone/.local/bin/outpost", `/home/a b/{x}*?[1]^@/"op"`} {
 		cmd := exec.Command(parser, "--skip-kernel-load", "--skip-cache")
 		cmd.Stdin = strings.NewReader(profile("/usr/bin/bwrap", "/usr/bin/pasta", program))
 		if out, err := cmd.CombinedOutput(); err != nil {

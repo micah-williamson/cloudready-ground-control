@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // States asks Claude Code which of its sessions on this computer wait for the person, and for what, by the number of their process. That is

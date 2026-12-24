@@ -22,16 +22,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // These open a real browser in its sandbox, on a hidden screen. They need bwrap, xauth, Xvfb and one of the browsers:
 //
-//	GROUND_CONTROL_TEST_TOOLS       a folder with Xvfb, when it isn't installed
-//	GROUND_CONTROL_TEST_SCREEN      the variables of another hidden screen, such as "WAYLAND_DISPLAY=/tmp/x/wayland-0"
-//	GROUND_CONTROL_TEST_REQUIRE=1   fail instead of leaving a test out
+//	OUTPOST_TEST_TOOLS       a folder with Xvfb, when it isn't installed
+//	OUTPOST_TEST_SCREEN      the variables of another hidden screen, such as "WAYLAND_DISPLAY=/tmp/x/wayland-0"
+//	OUTPOST_TEST_REQUIRE=1   fail instead of leaving a test out
 
 func screen(t *testing.T) []string {
 	t.Helper()
@@ -87,7 +87,7 @@ func (l *logs) text() string { l.mu.Lock(); defer l.mu.Unlock(); return strings.
 
 func config(t *testing.T, l *logs) Config {
 	env := screen(t)
-	return Config{Dir: filepath.Join(t.TempDir(), "window"), Localhost: settings.OwnPorts, Internet: protocol.Never, Log: l.add, Helper: os.Getenv("GROUND_CONTROL_TEST_HELPER"),
+	return Config{Dir: filepath.Join(t.TempDir(), "window"), Localhost: settings.OwnPorts, Internet: protocol.Never, Log: l.add, Helper: os.Getenv("OUTPOST_TEST_HELPER"),
 		Screen: func() []string { return env },
 		Ask:    func(context.Context, string) (bool, error) { return false, nil }}
 }
@@ -216,7 +216,7 @@ func TestNothingGetsOut(t *testing.T) {
 		program, _ := find("linux", exists)
 		before, _ := fake.Desktop(t)
 		came, tried := try(t, func(port int, _ *site) {
-			profile, err := os.MkdirTemp("", "gc-normal-")
+			profile, err := os.MkdirTemp("", "op-normal-")
 			if err != nil {
 				t.Fatal(err)
 			}

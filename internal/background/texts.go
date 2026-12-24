@@ -5,18 +5,18 @@ import (
 	"strings"
 )
 
-// These are the files that systems read to start Ground Control. They are here together, so that their tests run everywhere.
+// These are the files that systems read to start Outpost. They are here together, so that their tests run everywhere.
 
 // variable is one that the program gets.
 type variable struct{ name, value string }
 
-// unit is for systemd. It gives Ground Control time to stop its agents by itself. Then nothing that they started stays.
+// unit is for systemd. It gives Outpost time to stop its agents by itself. Then nothing that they started stays.
 func unit(program string, variables []variable) string {
 	quoted := func(s string) string {
 		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "%", "%%").Replace(s) + `"`
 	}
 	text := `[Unit]
-Description=CloudReady Ground Control
+Description=CloudReady Outpost
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
@@ -45,7 +45,7 @@ func entry(program string, variables []variable) string {
 	}
 	return `[Desktop Entry]
 Type=Application
-Name=CloudReady Ground Control
+Name=CloudReady Outpost
 Exec=` + line + " " + quoted(program) + ` run
 Terminal=false
 NoDisplay=true
@@ -98,7 +98,7 @@ func task(person, conhost, program string) string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Starts CloudReady Ground Control when you log in</Description>
+    <Description>Starts CloudReady Outpost when you log in</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>

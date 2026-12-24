@@ -1,11 +1,11 @@
-// Package terminals finds the agents that run in terminals on this computer, without Ground Control, and ends one of them when another agent took over
+// Package terminals finds the agents that run in terminals on this computer, without Outpost, and ends one of them when another agent took over
 // from it.
 //
 //	terminals.go    finds them, and ends one
 //	claude.go       says what is Claude Code, and which key it connected with
 //	linux.go …      reads and ends processes, for each system
 //
-// The programs here belong to the person and not to Ground Control, so everything is checked before one is ended: see Finder.End.
+// The programs here belong to the person and not to Outpost, so everything is checked before one is ended: see Finder.End.
 //
 // Command lines can have keys and other secrets in them. They are only read from Claude Code and from Node.js, which runs older versions of it. Only the
 // hash of the key leaves this package, and nothing else of them is stored, or in an error.
@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // patience is how long a program has for its end.
@@ -106,7 +106,7 @@ func (f *Finder) look(ctx context.Context) ([]Terminal, error) {
 	f.runs = map[int]string{}
 	same := map[string][]Terminal{} // by hash
 	for _, p := range all {
-		// The agents of Ground Control are below it. What it runs in itself can't be ended either: Ground Control would end as well
+		// The agents of Outpost are below it. What it runs in itself can't be ended either: Outpost would end as well
 		if p.pid == self || tree.above(p.pid, self) || tree.above(self, p.pid) {
 			continue
 		}

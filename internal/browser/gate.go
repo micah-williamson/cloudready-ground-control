@@ -14,16 +14,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // mostNo is how many websites the person refuses before a window can't ask about others any more.
 const mostNo = 5
 
-// gate is the only way out of the window. It is a proxy that runs in Ground Control, outside of the sandbox, and decides about each connection: those to
+// gate is the only way out of the window. It is a proxy that runs in Outpost, outside of the sandbox, and decides about each connection: those to
 // this computer here, and those to websites in a filter.
 type gate struct {
 	config Config
@@ -87,7 +87,7 @@ func (g *gate) close() {
 }
 
 func say(r filter.Refusal) string {
-	return "Ground Control doesn't let this window open " + r.Name + ". \"Browser, public internet\" in its menu says which websites a window can open."
+	return "Outpost doesn't let this window open " + r.Name + ". \"Browser, public internet\" in its menu says which websites a window can open."
 }
 
 // refusal is for the log. The texts of the filter are about the list of an agent, which doesn't count for a window.
@@ -187,7 +187,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	number, err := strconv.Atoi(port)
 	if err != nil || !g.open(number) {
 		g.note(fmt.Sprintf("port %.10q of this computer, which isn't one of the agent", port))
-		http.Error(w, "Ground Control doesn't let this window open port "+port+" of this computer, because it isn't one of the agent.", http.StatusForbidden)
+		http.Error(w, "Outpost doesn't let this window open port "+port+" of this computer, because it isn't one of the agent.", http.StatusForbidden)
 		return
 	}
 	if r.Method != http.MethodConnect {

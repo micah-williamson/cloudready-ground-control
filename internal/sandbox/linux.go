@@ -46,8 +46,8 @@ const dns = "169.254.1.1" // pasta answers here, and asks the computer
 // CLAUDE_CODE_SHELL_PREFIX isn't enough: the settings of a project can switch it off, and a command can write those. git is there
 // because agents use it by themselves, and a repository can make it run something.
 //
-// With a filter ("only these websites"), the boxes have no network besides localhost of their own. Ground Control answers on a Unix socket for each
-// box, which is mounted there, and sandbox-hold and sandbox-outer pass on to it from a port. So it is the only way out, and it ends with Ground Control.
+// With a filter ("only these websites"), the boxes have no network besides localhost of their own. Outpost answers on a Unix socket for each
+// box, which is mounted there, and sandbox-hold and sandbox-outer pass on to it from a port. So it is the only way out, and it ends with Outpost.
 //
 // All commands share one inner box, so a server goes on when its command has ended, and a later one can reach or stop it.
 
@@ -58,7 +58,7 @@ func New(c Config) (Box, error) {
 		defer f.Close()
 		for _, p := range f.Progs {
 			if p.Type == elf.PT_INTERP {
-				return nil, errors.New("Ground Control has to be compiled with CGO_ENABLED=0 for its sandbox")
+				return nil, errors.New("Outpost has to be compiled with CGO_ENABLED=0 for its sandbox")
 			}
 		}
 	}
@@ -109,7 +109,7 @@ func (b *box) build() (err error) {
 		path *string
 	}{{"bwrap", &b.Bwrap}, {"pasta", &b.pasta}, {"nsenter", &b.Nsenter}, {"ip", &b.IP}, {"bash", &b.bash}} {
 		if *tool.path = full(tool.name); *tool.path == "" {
-			return fmt.Errorf("%s is missing. \"ground-control status\" says how to install it", tool.name)
+			return fmt.Errorf("%s is missing. \"outpost status\" says how to install it", tool.name)
 		}
 	}
 	c := b.config
@@ -280,8 +280,8 @@ func (b *box) build() (err error) {
 
 // Where the filters are in the boxes. The port is the same in both, because each has a network of its own.
 const (
-	ownWay      = "/run/ground-control-own"
-	commandsWay = "/run/ground-control-way"
+	ownWay      = "/run/cloudready-outpost-own"
+	commandsWay = "/run/cloudready-outpost-way"
 	wayPort     = 48123
 )
 
@@ -512,7 +512,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 }
 
 // Its group has pasta and what it starts first. All others end with them.
-// watch ends an agent when Ground Control is gone, however that ended. Pdeathsig alone isn't enough: Linux forgets it when a program
+// watch ends an agent when Outpost is gone, however that ended. Pdeathsig alone isn't enough: Linux forgets it when a program
 // starts under another AppArmor profile, and pasta has one on some systems.
 func (b *box) watch(pid int) error {
 	fd, _, e := syscall.Syscall(434 /* pidfd_open */, uintptr(pid), 0, 0)
@@ -524,7 +524,7 @@ func (b *box) watch(pid int) error {
 	watcher := exec.Command(b.config.Helper, "sandbox-watch", "-")
 	watcher.Env, watcher.Dir = clean, "/"
 	watcher.ExtraFiles = []*os.File{process}
-	watcher.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C in a terminal is for Ground Control, and not for this
+	watcher.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C in a terminal is for Outpost, and not for this
 	// Nothing is ever written to it. It closes with this program
 	if _, err := watcher.StdinPipe(); err != nil {
 		return err
@@ -850,7 +850,7 @@ func Problems(ctx context.Context) []Problem {
 }
 
 // trying is set for what problems starts. A program that got there without Hook must not start another one.
-const trying = "GROUND_CONTROL_SANDBOX_TRY"
+const trying = "OUTPOST_SANDBOX_TRY"
 
 func problems(ctx context.Context, program string, hooked bool) (list []Problem) {
 	if os.Getenv(trying) != "" {
@@ -890,9 +890,9 @@ func problems(ctx context.Context, program string, hooked bool) (list []Problem)
 	if f, err := os.OpenFile("/dev/fuse", os.O_RDWR, 0); err == nil {
 		f.Close()
 	} else if errors.Is(err, os.ErrPermission) {
-		return append(list, Problem{What: "Only the administrator can use /dev/fuse, which protects the Git folders", Fix: "echo 'KERNEL==\"fuse\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-ground-control.rules && sudo chmod 666 /dev/fuse"})
+		return append(list, Problem{What: "Only the administrator can use /dev/fuse, which protects the Git folders", Fix: "echo 'KERNEL==\"fuse\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-cloudready-outpost.rules && sudo chmod 666 /dev/fuse"})
 	} else {
-		return append(list, Problem{What: "/dev/fuse is missing, which protects the Git folders", Fix: "echo fuse | sudo tee /etc/modules-load.d/ground-control.conf && sudo modprobe fuse"})
+		return append(list, Problem{What: "/dev/fuse is missing, which protects the Git folders", Fix: "echo fuse | sudo tee /etc/modules-load.d/cloudready-outpost.conf && sudo modprobe fuse"})
 	}
 	// From this program, as at a start: a profile of AppArmor can count for this program only
 	// Without Hook, it would do all that it does again, and that again
@@ -964,7 +964,7 @@ func setting(name string) string {
 const ownProfile = "/etc/apparmor.d/bwrap-userns-restrict"
 
 // ownInstalled is where the command that refused suggests puts the profile.
-var ownInstalled = "/etc/apparmor.d/ground-control"
+var ownInstalled = "/etc/apparmor.d/cloudready-outpost"
 
 // denied is whether what bwrap or pasta said means that a permission is missing, and not that something else went wrong.
 func denied(why string) bool {
@@ -980,8 +980,8 @@ func refused(setting func(string) string, bwrap, pasta, program, why string) Pro
 		because = ": " + why
 	}
 	text := profile(bwrap, pasta, program)
-	appArmor := Problem{"AppArmor doesn't let Ground Control make a sandbox",
-		"sudo tee /etc/apparmor.d/ground-control >/dev/null <<'END' && sudo apparmor_parser -r /etc/apparmor.d/ground-control\n" + text + "END"}
+	appArmor := Problem{"AppArmor doesn't let Outpost make a sandbox",
+		"sudo tee /etc/apparmor.d/cloudready-outpost >/dev/null <<'END' && sudo apparmor_parser -r /etc/apparmor.d/cloudready-outpost\n" + text + "END"}
 	if data, _ := os.ReadFile(ownInstalled); string(data) == text {
 		appArmor.What += ", although its profile is there"
 	}
@@ -992,9 +992,9 @@ func refused(setting func(string) string, bwrap, pasta, program, why string) Pro
 	case forbidden && setting(restricted) == "1":
 		return appArmor
 	case setting("kernel/unprivileged_userns_clone") == "0":
-		return Problem{system + because, "echo kernel.unprivileged_userns_clone=1 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
+		return Problem{system + because, "echo kernel.unprivileged_userns_clone=1 | sudo tee /etc/sysctl.d/60-cloudready-outpost.conf && sudo sysctl --system"}
 	case setting("user/max_user_namespaces") == "0":
-		return Problem{system + because, "echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/60-ground-control.conf && sudo sysctl --system"}
+		return Problem{system + because, "echo user.max_user_namespaces=15000 | sudo tee /etc/sysctl.d/60-cloudready-outpost.conf && sudo sysctl --system"}
 	case !denied(why):
 		return Problem{"The sandbox didn't work when it was tried" + because, ""}
 	}
@@ -1005,9 +1005,9 @@ func refused(setting func(string) string, bwrap, pasta, program, why string) Pro
 }
 
 // profile is for AppArmor of Ubuntu, which only lets programs with a profile make a sandbox. The one that newer versions have for
-// bwrap doesn't let a box be made in another one, and it isn't changed: this one only counts for what Ground Control starts.
+// bwrap doesn't let a box be made in another one, and it isn't changed: this one only counts for what Outpost starts.
 // It limits nothing by itself. The boxes do that. pasta is in it because older versions have no
-// profile for pasta, and with that of newer ones Ground Control couldn't end pasta.
+// profile for pasta, and with that of newer ones Outpost couldn't end pasta.
 func profile(bwrap, pasta, program string) string {
 	quoted := func(p string) string {
 		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`, `^`, `\^`, `@`, `\@`).Replace(p) + `"`
@@ -1022,7 +1022,7 @@ func profile(bwrap, pasta, program string) string {
 	return `abi <abi/4.0>,
 include <tunables/global>
 
-profile ground-control ` + quoted(program) + ` flags=(attach_disconnected,mediate_deleted) {
+profile cloudready-outpost ` + quoted(program) + ` flags=(attach_disconnected,mediate_deleted) {
   ` + all + `
   /{,**} rwlkm,
   /** pux,

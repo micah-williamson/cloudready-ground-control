@@ -12,26 +12,26 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 const largest = 1 << 20
 
-// Store is the folder of Ground Control. Agents must not get at anything in it.
+// Store is the folder of Outpost. Agents must not get at anything in it.
 type Store struct{ Folder string }
 
 // ErrNone says that nothing was set up yet.
-var ErrNone = errors.New("Ground Control isn't set up on this computer")
+var ErrNone = errors.New("Outpost isn't set up on this computer")
 
-// Place is where the files are: ~/.config/ground-control on Linux, ~/Library/Application Support/ground-control on a Mac, and
-// %LocalAppData%\ground-control on Windows, where the other folder for settings can be copied to other computers. GROUND_CONTROL_HOME is another one.
+// Place is where the files are: ~/.config/cloudready-outpost on Linux, ~/Library/Application Support/cloudready-outpost on a Mac, and
+// %LocalAppData%\cloudready-outpost on Windows, where the other folder for settings can be copied to other computers. OUTPOST_HOME is another one.
 func Place() (Store, error) {
-	if own := os.Getenv("GROUND_CONTROL_HOME"); own != "" {
+	if own := os.Getenv("OUTPOST_HOME"); own != "" {
 		if !filepath.IsAbs(own) {
-			return Store{}, errors.New("GROUND_CONTROL_HOME has to be a full path")
+			return Store{}, errors.New("OUTPOST_HOME has to be a full path")
 		}
 		return Store{filepath.Clean(own)}, nil
 	}
@@ -43,7 +43,7 @@ func Place() (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	return Store{filepath.Join(above, "ground-control")}, nil
+	return Store{filepath.Join(above, "cloudready-outpost")}, nil
 }
 
 func (s Store) path(name string) string { return filepath.Join(s.Folder, name) }
@@ -64,7 +64,7 @@ func (s Store) credential() string { return s.path("credential") }
 func (s Store) lock() string       { return s.path("settings.lock") }
 
 // Load reads the settings. ErrNone says that there are none. A file that is broken is an error, and never becomes the defaults: those can allow more
-// than the person did. Only what is missing in it gets its default, because an older Ground Control didn't know it.
+// than the person did. Only what is missing in it gets its default, because an older version of Outpost didn't know it.
 func (s Store) Load() (Settings, error) {
 	data, err := private.Read(s.File(), largest)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -193,7 +193,7 @@ func remove(path string) error {
 	return nil
 }
 
-// Remove deletes all files of Ground Control, and its folder. It only takes away what it knows, so a file of someone else is never lost.
+// Remove deletes all files of Outpost, and its folder. It only takes away what it knows, so a file of someone else is never lost.
 func (s Store) Remove() error {
 	names := []string{s.File(), s.credential(), s.Starts(), s.Projects(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
@@ -205,7 +205,7 @@ func (s Store) Remove() error {
 }
 
 // Usable gives the full path of a folder that agents may work in, without links in it. It can have many projects in it, but not the home folder with its
-// logins and settings, not a system folder, and nothing that Ground Control or one of the programs is in: those run outside of the sandbox, so an
+// logins and settings, not a system folder, and nothing that Outpost or one of the programs is in: those run outside of the sandbox, so an
 // agent must not be able to replace them.
 func (s Store) Usable(folder string, programs ...string) (string, error) {
 	full, err := filepath.Abs(folder)
@@ -231,7 +231,7 @@ func (s Store) Usable(folder string, programs ...string) (string, error) {
 		return "", fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
 	}
 	if holds(s.Folder, full) || holds(full, s.Folder) {
-		return "", fmt.Errorf("%s can't be used, because the settings of Ground Control are there. %s", Show(full), instead)
+		return "", fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
 	}
 	if name, private := privateFolder(home, full); private {
 		return "", fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)

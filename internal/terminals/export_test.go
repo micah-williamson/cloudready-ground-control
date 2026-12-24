@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Stranger makes it find programs that this test started. Otherwise they count as those of Ground Control.
+// Stranger makes it find programs that this test started. Otherwise they count as those of Outpost.
 func (f *Finder) Stranger() *Finder {
 	f.self = -1
 	return f

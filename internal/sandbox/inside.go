@@ -16,10 +16,10 @@ import (
 
 const (
 	prefixName = "run-command"
-	said       = "Ground Control's sandbox: "
-	self       = "/run/ground-control"      // Linux: this program, in both boxes
-	pipeFile   = "ground-control-pipe"      // Windows: beside this program, where it stands in for a shell
-	boxFile    = "/run/ground-control.json" // Linux: box.json, only in the outer box
+	said       = "Outpost's sandbox: "
+	self       = "/run/cloudready-outpost"      // Linux: this program, in both boxes
+	pipeFile   = "cloudready-outpost-pipe"      // Windows: beside this program, where it stands in for a shell
+	boxFile    = "/run/cloudready-outpost.json" // Linux: box.json, only in the outer box
 )
 
 var hooked bool // This program can be started again for a part of the sandbox
@@ -169,7 +169,7 @@ func (in *inside) check() error {
 	if err := in.Mounts.hold(); err != nil {
 		return err
 	}
-	test, err := os.CreateTemp(in.Start, ".ground-control-check-")
+	test, err := os.CreateTemp(in.Start, ".cloudready-outpost-check-")
 	if err != nil {
 		return fmt.Errorf("a command can't write to the folder of the agent: %w", err)
 	}

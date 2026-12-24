@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // needs are those that CloudReady heard of, also the same one again.

@@ -5,10 +5,10 @@ package menu
 import (
 	"fmt"
 
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // Item is one entry, or a line between entries.
@@ -76,7 +76,7 @@ func Of(s control.State) []Item {
 		refused(s),
 		Item{Text: "Stop all agents", Gray: len(s.Agents) == 0 || s.Ending, Hidden: off, Press: Press{Do: StopAll}},
 		Item{Text: "Log out " + short(s.Settings.Account), Gray: s.Ending, Hidden: off, Press: Press{Do: LogOut}},
-		Item{Text: "Quit Ground Control", Gray: s.Ending, Press: Press{Do: Quit}},
+		Item{Text: "Quit Outpost", Gray: s.Ending, Press: Press{Do: Quit}},
 	)
 }
 
@@ -225,7 +225,7 @@ func permissions(s control.State) []Item {
 	}
 	return append(append(agents, box...),
 		Item{Line: true},
-		Item{Text: "To open a login for deploying, run: ground-control logins", Gray: true, Hidden: !lacks(s)},
+		Item{Text: "To open a login for deploying, run: outpost logins", Gray: true, Hidden: !lacks(s)},
 		Item{Text: "Changes count for agents that start from now on", Gray: true},
 		Item{Text: count(earlier, "agent") + keep, Gray: true, Hidden: earlier == 0},
 	)
@@ -267,7 +267,7 @@ func Change(s *settings.Settings, p Press) error {
 	return fmt.Errorf("there is no setting %q", p.Flag)
 }
 
-// Steady keeps what was shown while Ground Control connects anew. Otherwise the icon would blink at each try, and at each changed permission.
+// Steady keeps what was shown while Outpost connects anew. Otherwise the icon would blink at each try, and at each changed permission.
 func Steady(before, now link.Status) link.Status {
 	if now.State == link.Connecting && before.State != "" && before.State != link.LoggedOut {
 		return before

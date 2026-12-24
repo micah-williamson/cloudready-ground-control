@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/login"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/login"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // CloudReady has the login already, and its answer isn't here yet.

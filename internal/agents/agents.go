@@ -1,4 +1,4 @@
-// Package agents says how Ground Control runs an agent. What starts, holds and stops Claude Code goes behind Runner.
+// Package agents says how Outpost runs an agent. What starts, holds and stops Claude Code goes behind Runner.
 package agents
 
 import (
@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // Runner runs agents.
@@ -44,7 +44,7 @@ type Job struct {
 	Sandbox protocol.Sandbox
 }
 
-// Host is what an agent needs from Ground Control while it runs.
+// Host is what an agent needs from Outpost while it runs.
 type Host interface {
 	// Running says that the agent is there now.
 	Running()
@@ -103,5 +103,5 @@ func (f *Failure) Unwrap() error { return f.Err }
 type None struct{}
 
 func (None) Run(context.Context, Job, Host) error {
-	return &Failure{protocol.Other, errors.New("this version of Ground Control can't run agents yet")}
+	return &Failure{protocol.Other, errors.New("this version of Outpost can't run agents yet")}
 }

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const service = "ground-control.service"
+const service = "cloudready-outpost.service"
 
 func unitFile() (string, error) {
 	above, err := os.UserConfigDir()
@@ -23,7 +23,7 @@ func systemctl(arguments ...string) error {
 
 func entryFile() (string, error) {
 	above, err := os.UserConfigDir()
-	return filepath.Join(above, "autostart", "ground-control.desktop"), err
+	return filepath.Join(above, "autostart", "cloudready-outpost.desktop"), err
 }
 
 func install(program string) error {

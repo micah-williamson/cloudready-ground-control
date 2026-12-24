@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // logins is a computer with made-up logins, and ~/dev as the folder of the agents.

@@ -17,7 +17,7 @@ import (
 
 // Found is all that a command does, as far as its words say.
 type Found struct {
-	// Push, PullRequest and Merge change what is on a remote. Ground Control has tools for these.
+	// Push, PullRequest and Merge change what is on a remote. Outpost has tools for these.
 	Push, PullRequest, Merge bool
 	Deploy                   bool
 	// Commit makes commits or branches. Work only changes which files and changes are at hand, such as "git add".

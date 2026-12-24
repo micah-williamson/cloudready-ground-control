@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The service starts this test program with "run". It leaves a file, and stays until it is told to end, as Ground Control does with "stop". While it
+// The service starts this test program with "run". It leaves a file, and stays until it is told to end, as Outpost does with "stop". While it
 // runs, it keeps writing to a file of its own, so that the test sees whether it does. It ends by itself after a minute.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == "run" {
@@ -54,9 +54,9 @@ func running(program string) (count int) {
 }
 
 func TestUnit(t *testing.T) {
-	got := unit(`/home/sam/my $tools/100%/ground-control`, []variable{{"PATH", `/usr/bin:/home/sam/a "b"\c`}})
+	got := unit(`/home/sam/my $tools/100%/outpost`, []variable{{"PATH", `/usr/bin:/home/sam/a "b"\c`}})
 	for _, line := range []string{
-		`ExecStart="/home/sam/my $$tools/100%%/ground-control" run`, `Environment="PATH=/usr/bin:/home/sam/a \"b\"\\c"`, "WantedBy=default.target",
+		`ExecStart="/home/sam/my $$tools/100%%/outpost" run`, `Environment="PATH=/usr/bin:/home/sam/a \"b\"\\c"`, "WantedBy=default.target",
 	} {
 		if !strings.Contains(got, "\n"+line+"\n") {
 			t.Errorf("%s isn't in\n%s", line, got)
@@ -68,7 +68,7 @@ func TestUnit(t *testing.T) {
 }
 
 func TestFilesThatAreXML(t *testing.T) {
-	const program = `/Users/sam/<a> & "b"/ground-control`
+	const program = `/Users/sam/<a> & "b"/outpost`
 	for name, text := range map[string]string{
 		"LaunchAgent": agent("dev.example", program, []variable{{"PATH", "/a&b"}}),
 		"task":        strings.Replace(task("S-1-5-21-1", `C:\Windows\System32\conhost.exe`, program), "UTF-16", "UTF-8", 1),
@@ -94,8 +94,8 @@ func TestFilesThatAreXML(t *testing.T) {
 
 // TestAtLogin uses the real systemd, launchd or task scheduler of the account. So it only runs where nobody minds, such as on GitHub.
 func TestAtLogin(t *testing.T) {
-	if os.Getenv("GROUND_CONTROL_TEST_LOGIN") != "1" {
-		t.Skip("it changes what starts at login on this computer. Set GROUND_CONTROL_TEST_LOGIN=1 to run it")
+	if os.Getenv("OUTPOST_TEST_LOGIN") != "1" {
+		t.Skip("it changes what starts at login on this computer. Set OUTPOST_TEST_LOGIN=1 to run it")
 	}
 	// A copy, because what is started outlives this program for a moment.
 	self, err := os.Executable()
@@ -106,7 +106,7 @@ func TestAtLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	folder, err := os.MkdirTemp("", "ground control")
+	folder, err := os.MkdirTemp("", "cloudready outpost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestAtLogin(t *testing.T) {
 	installs()
 	runs(1)
 	installs() // while it runs
-	// The new one takes the place of the first. Not on Windows: stopping a task there leaves the program running, so Ground Control ends by itself
+	// The new one takes the place of the first. Not on Windows: stopping a task there leaves the program running, so Outpost ends by itself
 	// before, and it never runs twice.
 	if runtime.GOOS != "windows" {
 		runs(1)

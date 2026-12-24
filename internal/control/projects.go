@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // mostProjects is how many products have their project remembered. The one whose project changed longest ago goes first.
@@ -124,7 +124,7 @@ func (c *Control) startsIn(ctx context.Context, folder string, product protocol.
 	return folder
 }
 
-// plain is what counts when a folder is compared with a product: its letters and digits, so that "Ground Control" is "ground-control".
+// plain is what counts when a folder is compared with a product: its letters and digits, so that "Status Page" is "status-page".
 func plain(name string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {

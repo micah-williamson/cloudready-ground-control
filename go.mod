@@ -1,4 +1,4 @@
-module github.com/oknormal/cloudready-ground-control
+module github.com/oknormal/cloudready-outpost
 
 go 1.27.5
 

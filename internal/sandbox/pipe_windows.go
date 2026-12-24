@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/psec"
 )
 
 // A box and what is outside of it talk over named pipes: a box has a network of its own, and a pipe can be opened for one box alone.
@@ -56,7 +56,7 @@ func newPipe(box string) (*pipeServer, error) {
 	}
 	random := make([]byte, 16)
 	rand.Read(random)
-	p := &pipeServer{name: `\\.\pipe\ground-control-` + hex.EncodeToString(random), who: &syscall.SecurityAttributes{SecurityDescriptor: descriptor}}
+	p := &pipeServer{name: `\\.\pipe\cloudready-outpost-` + hex.EncodeToString(random), who: &syscall.SecurityAttributes{SecurityDescriptor: descriptor}}
 	p.who.Length = uint32(unsafe.Sizeof(*p.who))
 	const first = 0x80000 // Fails if somebody has the name already
 	p.next, err = p.end(first)

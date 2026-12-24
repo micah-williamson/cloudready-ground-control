@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/commands"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/commands"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // verdict is the answer to what an agent wants to do. The zero value is a no.
@@ -52,7 +52,7 @@ func (s *session) decide(ctx context.Context, tool string, input jsontext.Value)
 	if name, ok := strings.CutPrefix(tool, "mcp__"+own+"__"); ok {
 		return s.allowTool(ctx, name, input)
 	}
-	return no("Agents of Ground Control don't have the tool %s.", tool)
+	return no("Agents of Outpost don't have the tool %s.", tool)
 }
 
 // permitted goes by one permission, and asks the person when that is Ask. The answer is for this one time.
@@ -192,12 +192,12 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 		path = filepath.Join(s.job.Project, path)
 	}
 	path = resolved(filepath.Clean(path))
-	// On Windows, the temporary folder of a sandboxed agent is beside the settings of Ground Control, and it reads what it wrote there
+	// On Windows, the temporary folder of a sandboxed agent is beside the settings of Outpost, and it reads what it wrote there
 	if runtime.GOOS == "windows" && s.box != nil && within(path, resolved(s.shared)) {
 		return verdict{allow: true}
 	}
 	if within(path, resolved(s.runner.Store.Folder)) {
-		return no("The settings of Ground Control are closed for agents.")
+		return no("The settings of Outpost are closed for agents.")
 	}
 	if change && protected(path) {
 		return no("Agents can't change %s, because the person's own programs run what is in it. Tell them what you would change.", path)

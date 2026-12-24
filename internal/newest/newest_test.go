@@ -32,7 +32,7 @@ func TestRelease(t *testing.T) {
 	to := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/releases/latest" {
-			if r.Method != http.MethodHead || r.URL.RawQuery != "" || r.Header.Get("User-Agent") != "ground-control" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			if r.Method != http.MethodHead || r.URL.RawQuery != "" || r.Header.Get("User-Agent") != "outpost" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 				t.Errorf("the request says more than it has to: %s %s %v", r.Method, r.URL, r.Header)
 			}
 			http.Redirect(w, r, to, http.StatusFound)

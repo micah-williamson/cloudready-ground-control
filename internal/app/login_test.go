@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 func installed(t *testing.T) *trial {
@@ -44,7 +44,7 @@ func TestLogOutAndInAgain(t *testing.T) {
 	if r.server.Known() != "" {
 		t.Error("the login still counts in CloudReady")
 	}
-	has(t, r.must("status"), "Not logged in", "ground-control login", "Folder: "+filepath.Join("~", "shop"))
+	has(t, r.must("status"), "Not logged in", "outpost login", "Folder: "+filepath.Join("~", "shop"))
 	has(t, r.must("logout"), "isn't logged in")
 
 	go r.server.Answer("sam@example.com")

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 func main() {

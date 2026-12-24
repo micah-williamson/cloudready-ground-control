@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/browser"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 func (r *try) tools() string {
@@ -31,7 +31,7 @@ func TestTheToolForAPage(t *testing.T) {
 		t.Error("it doesn't know about the tool")
 	}
 	port := 0
-	fmt.Sscanf(strings.TrimSpace(r.run("echo $GROUND_CONTROL_PORTS")), "%d", &port)
+	fmt.Sscanf(strings.TrimSpace(r.run("echo $OUTPOST_PORTS")), "%d", &port)
 	for _, input := range []map[string]any{{}, {"port": "x"}, {"port": port, "url": "http://evil.example"}, {"port": port, "internet": "allow"}, {"port": port, "folder": "/"},
 		{"port": fmt.Sprint(port)}, {"port": []int{port}}, {"port": float64(port) + 0.5}, {"port": nil}} {
 		if text, ok := r.tool(showPage, input); ok || !strings.Contains(text, "and nothing else") {

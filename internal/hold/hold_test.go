@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The test is also the program in between, an agent, what the agent starts, and a Ground Control that crashes.
+// The test is also the program in between, an agent, what the agent starts, and Outpost when it crashes.
 func TestMain(m *testing.M) {
 	Hook()
 	self, _ := os.Executable()

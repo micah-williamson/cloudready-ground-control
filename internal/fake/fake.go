@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // Key is one that fits.
@@ -273,7 +273,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	path, ok := strings.CutPrefix(r.URL.Path, "/api/ground-control")
+	path, ok := strings.CutPrefix(r.URL.Path, "/api/outpost")
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return

@@ -1,4 +1,4 @@
-// Package local is how a command such as "ground-control status" talks with the Ground Control that runs. It is a socket in the folder of the settings,
+// Package local is how a command such as "outpost status" talks with Outpost while it runs. It is a socket in the folder of the settings,
 // which only the person can open, and not a port. Whoever gets at it could also change the settings, so it has to be closed for agents too.
 package local
 
@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/control"
 )
 
 // What a command can ask for.
@@ -38,12 +38,12 @@ type Said struct {
 	NoIcon string `json:"noIcon"`
 }
 
-// ErrNotRunning says that there is no Ground Control to talk with.
-var ErrNotRunning = errors.New("Ground Control isn't running")
+// ErrNotRunning says that Outpost isn't running, so there is nothing to talk with.
+var ErrNotRunning = errors.New("Outpost isn't running")
 
 const patience = 5 * time.Second
 
-// Serve answers until ctx ends. Only one Ground Control can do that, so it needs the lock before.
+// Serve answers until ctx ends. Only one program can do that, so Outpost needs the lock before.
 func Serve(ctx context.Context, path string, c *control.Control, noIcon func() string, quit func()) error {
 	os.Remove(path) // left behind by one that crashed
 	socket, err := net.Listen("unix", path)

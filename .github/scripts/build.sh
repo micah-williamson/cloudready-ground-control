@@ -9,7 +9,7 @@ export GOTOOLCHAIN
 
 for os in "$@"; do
   for arch in amd64 arm64; do
-    name=ground-control-$os-$arch
+    name=outpost-$os-$arch
     cgo=0
     case $os in
       windows) name=$name.exe ;;
@@ -20,6 +20,6 @@ for os in "$@"; do
         export MACOSX_DEPLOYMENT_TARGET=13.0
         ;;
     esac
-    CGO_ENABLED=$cgo GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-X main.version=$VERSION" -o "dist/$name" ./cmd/ground-control
+    CGO_ENABLED=$cgo GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-X main.version=$VERSION" -o "dist/$name" ./cmd/outpost
   done
 done

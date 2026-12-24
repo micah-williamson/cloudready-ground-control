@@ -18,7 +18,7 @@ import (
 // sandbox-hold comes to that socket before the first command runs. Then it is closed, so nothing else in the box can take its place.
 
 const (
-	doorWay  = "/run/ground-control-door"
+	doorWay  = "/run/cloudready-outpost-door"
 	doorWait = 5 * time.Second
 )
 

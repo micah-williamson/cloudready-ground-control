@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/terminals"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/terminals"
 )
 
 // claude starts one in a terminal, connected to this server.
@@ -35,7 +35,7 @@ func claude(t *testing.T, program, folder, server, key string) *exec.Cmd {
 }
 
 // From what CloudReady sends to the end of a program, with real processes and all that is in between.
-func TestGroundControlTakesOver(t *testing.T) {
+func TestOutpostTakesOver(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

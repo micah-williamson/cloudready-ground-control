@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // TestRealClaudeCode starts the real Claude Code in the sandbox, with a made up model and CloudReady on this computer, and goes through what an agent
-// does: its commands and files, a push, a fetch and a deploy. GROUND_CONTROL_TEST_CLAUDE is its program.
+// does: its commands and files, a push, a fetch and a deploy. OUTPOST_TEST_CLAUDE is its program.
 func TestRealClaudeCode(t *testing.T) {
-	claude := os.Getenv("GROUND_CONTROL_TEST_CLAUDE")
+	claude := os.Getenv("OUTPOST_TEST_CLAUDE")
 	if claude == "" {
 		t.Skip("no Claude Code")
 	}
@@ -105,7 +105,7 @@ func realRun(t *testing.T, claude string, onlyPowerShell bool) {
 		}
 		m.add(tool, func(string) map[string]any { return map[string]any{"command": command, "description": "x"} }, check)
 	}
-	// What a tool of Ground Control said to run afterwards
+	// What a tool of Outpost said to run afterwards
 	then := func() {
 		m.add(shell, func(before string) map[string]any {
 			return map[string]any{"command": before[strings.LastIndex(before, "\n")+1:], "description": "x"}
@@ -166,7 +166,7 @@ func realRun(t *testing.T, claude string, onlyPowerShell bool) {
 	if failed := m.failed(); failed != "" {
 		t.Errorf("%s\ntools: %v\n%s", failed, m.tools, r.logged())
 	}
-	if !strings.Contains(m.system, "TANGERINE") || !strings.Contains(m.system, "Ground Control started you") {
+	if !strings.Contains(m.system, "TANGERINE") || !strings.Contains(m.system, "Outpost started you") {
 		t.Error("it doesn't have its instructions")
 	}
 	if got := h.Has(); got != "feature:third main:first theirs:of someone else" {

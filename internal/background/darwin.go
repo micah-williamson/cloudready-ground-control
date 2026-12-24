@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const label = "dev.cloudready.ground-control"
+const label = "dev.cloudready.outpost"
 
 func agentFile() (string, error) {
 	home, err := os.UserHomeDir()

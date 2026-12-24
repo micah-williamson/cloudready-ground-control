@@ -3,7 +3,7 @@ package browser
 import (
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 // Problems says what a window lacks on this computer.

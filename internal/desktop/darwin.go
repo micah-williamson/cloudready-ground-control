@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 )
 
 // The texts are arguments, so that none of them is read as a script.

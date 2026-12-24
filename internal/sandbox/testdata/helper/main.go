@@ -1,4 +1,4 @@
-// Stands in for Ground Control in the tests: the part that runs inside, and a program that crashes with an agent running.
+// Stands in for Outpost in the tests: the part that runs inside, and a program that crashes with an agent running.
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 func main() {

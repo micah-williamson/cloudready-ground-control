@@ -90,7 +90,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
           PUBLISH: ${{ needs.version.outputs.publish }}
-        run: .github/scripts/sign-macos.sh dist/ground-control-darwin-amd64 dist/ground-control-darwin-arm64
+        run: .github/scripts/sign-macos.sh dist/outpost-darwin-amd64 dist/outpost-darwin-arm64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-macos
@@ -119,7 +119,7 @@ jobs:
         run: |
           .github/scripts/licenses.sh > dist/LICENSES.txt
           cd dist
-          sha256sum ground-control-* | tee SHA256SUMS
+          sha256sum outpost-* | tee SHA256SUMS
           [ "$(wc -l < SHA256SUMS)" = 6 ]
           # Also as an annotation and in the summary of the run, where they can be read without the files
           text=$(cat SHA256SUMS)
@@ -139,12 +139,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-latest, file: ground-control-linux-amd64 }
-          - { runner: ubuntu-24.04-arm, file: ground-control-linux-arm64 }
-          - { runner: macos-15-intel, file: ground-control-darwin-amd64 }
-          - { runner: macos-latest, file: ground-control-darwin-arm64 }
-          - { runner: windows-latest, file: ground-control-windows-amd64.exe }
-          - { runner: windows-11-arm, file: ground-control-windows-arm64.exe }
+          - { runner: ubuntu-latest, file: outpost-linux-amd64 }
+          - { runner: ubuntu-24.04-arm, file: outpost-linux-arm64 }
+          - { runner: macos-15-intel, file: outpost-darwin-amd64 }
+          - { runner: macos-latest, file: outpost-darwin-arm64 }
+          - { runner: windows-latest, file: outpost-windows-amd64.exe }
+          - { runner: windows-11-arm, file: outpost-windows-arm64.exe }
     runs-on: ${{ matrix.runner }}
     env:
       FILE: ${{ matrix.file }}
@@ -158,7 +158,7 @@ jobs:
       - name: Check the file and start it
         shell: bash
         run: |
-          export GROUND_CONTROL_HOME="$RUNNER_TEMP/ground-control"
+          export OUTPOST_HOME="$RUNNER_TEMP/outpost"
           cd release
           if [ "$RUNNER_OS" = macOS ]; then sum=(shasum -a 256); else sum=(sha256sum); fi
           grep " $FILE\$" SHA256SUMS | "${sum[@]}" -c -
@@ -168,13 +168,13 @@ jobs:
             macOS)
               otool -L "$FILE" | grep Cocoa.framework # the menu bar icon
               vtool -show-build "$FILE" | grep -E 'minos 13\.0'
-              codesign --verify --strict --verbose=2 "$FILE" || [ "$FILE" = ground-control-darwin-amd64 ] # Go signs arm64 itself
+              codesign --verify --strict --verbose=2 "$FILE" || [ "$FILE" = outpost-darwin-amd64 ] # Go signs arm64 itself
               if [ "$SIGNED" = true ]; then codesign --verify --strict --check-notarization -R=notarized "$FILE"; fi
               ;;
           esac
           said=$(./"$FILE" version)
           [ "$said" = "$VERSION" ]
-          # The runners of Windows have the rights of an administrator, with which Ground Control does nothing but say its version
+          # The runners of Windows have the rights of an administrator, with which Outpost does nothing but say its version
           [ "$RUNNER_OS" = Windows ] || ./"$FILE" status
           echo "::notice title=Started::$FILE runs on $RUNNER_OS $RUNNER_ARCH and says version $said"
 
@@ -211,4 +211,4 @@ jobs:
             "The macOS files are signed with a Developer ID and notarized by Apple. The Windows files aren't signed." > notes.md
           kind=()
           if [[ $VERSION == *-* ]]; then kind=(--prerelease); fi
-          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ground Control $VERSION" --notes-file notes.md "${kind[@]}"
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Outpost $VERSION" --notes-file notes.md "${kind[@]}"

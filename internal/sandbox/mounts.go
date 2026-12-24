@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/fence"
 )
 
 // mounts is what protects the projects on Linux, and what the check at the start tries on every system. sandbox-net makes them once, and all
@@ -92,7 +92,7 @@ func (m mounts) hold() error {
 			if strings.Contains(keep, "*") {
 				continue
 			}
-			if err := create(filepath.Join(f.Path, keep) + ".ground-control-check"); err != nil {
+			if err := create(filepath.Join(f.Path, keep) + ".cloudready-outpost-check"); err != nil {
 				return err
 			}
 		}

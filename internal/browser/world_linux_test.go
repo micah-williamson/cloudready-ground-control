@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
 )
 
 // All tests of this package run in the world of fake. Where that isn't possible, those that need it are left out: see screen.
@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	if !fake.Possible() {
 		os.Exit(m.Run())
 	}
-	dir, err := os.MkdirTemp("", "gc-window-")
+	dir, err := os.MkdirTemp("", "op-window-")
 	if err != nil {
 		panic(err)
 	}
@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	if out, err := build.CombinedOutput(); err != nil {
 		panic(string(out))
 	}
-	code := fake.World([]string{dir}, map[string]string{"GROUND_CONTROL_TEST_HELPER": helper}, os.Args[1:]...)
+	code := fake.World([]string{dir}, map[string]string{"OUTPOST_TEST_HELPER": helper}, os.Args[1:]...)
 	os.RemoveAll(dir)
 	os.Exit(code)
 }

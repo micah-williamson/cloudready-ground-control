@@ -35,7 +35,7 @@ const word = "guarded-browser"
 const (
 	fromUs = 3 + iota // the DevTools of the browser, in both directions
 	toUs
-	life  // closes when Ground Control is gone
+	life  // closes when Outpost is gone
 	state // for "ok", or what is wrong
 )
 

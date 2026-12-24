@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 type one struct{ port int }
@@ -156,7 +156,7 @@ func TestWhichBrowser(t *testing.T) {
 }
 
 func TestTheProfile(t *testing.T) {
-	text := profile("/x/in", "/Applications/A.app", "/opt/gc", []string{`/x/a"b`}, 4711)
+	text := profile("/x/in", "/Applications/A.app", "/opt/op", []string{`/x/a"b`}, 4711)
 	for _, want := range []string{"(deny network*)\n(allow network-outbound (remote ip \"localhost:4711\"))", `(subpath "/x/a\"b")`, "(deny lsopen)", "(deny file-write*)",
 		`(allow file-read* file-write* (subpath "/x/in"))`, `(subpath "/Users")`} {
 		if !strings.Contains(text, want) {

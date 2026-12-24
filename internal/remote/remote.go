@@ -27,8 +27,8 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
 // Remotes are those of the repositories in the folder of one agent.
@@ -290,7 +290,7 @@ func (r *Remotes) repository(path string) (*repository, error) {
 				return nil, fmt.Errorf("the repository in %s can't be used: %w", at, p.Broken)
 			}
 		}
-		return nil, fmt.Errorf("the repository in %s wasn't there when you started, such as one that you cloned. Ground Control doesn't use the login of the person for it, "+
+		return nil, fmt.Errorf("the repository in %s wasn't there when you started, such as one that you cloned. Outpost doesn't use the login of the person for it, "+
 			"because its addresses can come from you. Tell the person: they can push it themselves, and an agent of a new chat can too", at)
 	}
 	return nil, fmt.Errorf("%s isn't in a repository", path)
@@ -302,7 +302,7 @@ func (r *Remotes) find(path, name string) (*repository, addresses, error) {
 		return nil, addresses{}, err
 	}
 	if f.odd {
-		return f, addresses{}, fmt.Errorf("the settings of git in %s have a program for a remote (uploadpack or vcs). Ground Control doesn't push from such a folder", f.path)
+		return f, addresses{}, fmt.Errorf("the settings of git in %s have a program for a remote (uploadpack or vcs). Outpost doesn't push from such a folder", f.path)
 	}
 	a, ok := f.remotes[name]
 	if !ok {
@@ -311,7 +311,7 @@ func (r *Remotes) find(path, name string) (*repository, addresses, error) {
 	a.push = cmp.Or(a.push, a.fetch)
 	a.fetch = cmp.Or(a.fetch, a.push)
 	if !away(a.push) || !away(a.fetch) {
-		return f, a, errors.New("Ground Control only works with remotes that have an https, http or ssh address")
+		return f, a, errors.New("Outpost only works with remotes that have an https, http or ssh address")
 	}
 	return f, a, nil
 }
@@ -632,14 +632,14 @@ func (r *Remotes) run(ctx context.Context, program string, args []string, env ..
 	return out.String(), nil
 }
 
-// Environment is that of the person, without what an agent or git around Ground Control left in it.
+// Environment is that of the person, without what an agent or git around Outpost left in it.
 func Environment() []string {
 	return slices.DeleteFunc(os.Environ(), func(e string) bool {
 		name, _, _ := strings.Cut(e, "=")
 		if slices.Contains([]string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"}, name) {
 			return false
 		}
-		return slices.ContainsFunc([]string{"GIT_", "CLAUDE", "ANTHROPIC", "AI_AGENT", "MCP_", "GROUND_CONTROL_", "BASH_ENV"}, func(p string) bool {
+		return slices.ContainsFunc([]string{"GIT_", "CLAUDE", "ANTHROPIC", "AI_AGENT", "MCP_", "OUTPOST_", "BASH_ENV"}, func(p string) bool {
 			return strings.HasPrefix(name, p)
 		})
 	})

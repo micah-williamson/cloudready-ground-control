@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const taskName = "CloudReady Ground Control"
+const taskName = "cloudready-outpost"
 
 // system gives the full path of a program of Windows, so that no other one with the same name runs.
 func system(program string) (string, error) {
@@ -37,7 +37,7 @@ func install(program string) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp("", "ground-control-*.xml")
+	file, err := os.CreateTemp("", "cloudready-outpost-*.xml")
 	if err != nil {
 		return err
 	}

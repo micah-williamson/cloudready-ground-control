@@ -25,8 +25,8 @@ jobs:
           cp -r . ../elsewhere
           for system in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
             export GOOS=${system%/*} GOARCH=${system#*/}
-            go build -trimpath -buildvcs=false -o ../first ./cmd/ground-control
-            (cd ../elsewhere && GOCACHE=$(mktemp -d) go build -trimpath -buildvcs=false -o ../second ./cmd/ground-control)
+            go build -trimpath -buildvcs=false -o ../first ./cmd/outpost
+            (cd ../elsewhere && GOCACHE=$(mktemp -d) go build -trimpath -buildvcs=false -o ../second ./cmd/outpost)
             cmp ../first ../second
             sha256sum ../first
           done

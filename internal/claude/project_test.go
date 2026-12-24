@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // projects is a computer whose folder has several projects. The agent starts in "shop".
@@ -103,7 +103,7 @@ func TestAnAnswerIsForOneRepository(t *testing.T) {
 	hub.Git(t, r.job.Folder, "clone", "-q", r.folder, other)
 	hub.Git(t, other, "remote", "set-url", "origin", h.Address)
 	r.start()
-	if may := r.may("mcp__ground-control__push", map[string]any{"branch": "feature"}); may != "yes" {
+	if may := r.may("mcp__outpost__push", map[string]any{"branch": "feature"}); may != "yes" {
 		t.Fatal(may)
 	}
 	if text, ok := r.use("push", map[string]any{"branch": "feature", "folder": other}); ok || h.Has() != "main:first" {

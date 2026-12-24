@@ -1,4 +1,4 @@
-// Ground Control starts agents on this computer for chats in CloudReady. PROTOCOL.md has all that CloudReady can ask of it.
+// Outpost starts agents on this computer for chats in CloudReady. PROTOCOL.md has all that CloudReady can ask of it.
 package main
 
 import (
@@ -6,20 +6,20 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/oknormal/cloudready-ground-control/internal/app"
-	"github.com/oknormal/cloudready-ground-control/internal/background"
-	"github.com/oknormal/cloudready-ground-control/internal/browser"
-	"github.com/oknormal/cloudready-ground-control/internal/claude"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/desktop"
-	"github.com/oknormal/cloudready-ground-control/internal/hold"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/newest"
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/terminals"
+	"github.com/oknormal/cloudready-outpost/internal/app"
+	"github.com/oknormal/cloudready-outpost/internal/background"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/claude"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/desktop"
+	"github.com/oknormal/cloudready-outpost/internal/hold"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/newest"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/terminals"
 )
 
 // version is set by the build of a release.
@@ -31,7 +31,7 @@ func main() {
 	browser.Hook()
 	hold.Hook()
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "ground-control:", err)
+		fmt.Fprintln(os.Stderr, "outpost:", err)
 		os.Exit(1)
 	}
 }

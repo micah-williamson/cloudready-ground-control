@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
 // projects has several repositories in one folder, some of them deep in it, with worktrees and submodules.
@@ -261,7 +261,7 @@ func TestManyProjects(t *testing.T) {
 		}
 		return usual
 	}
-	repos, trees := count("GROUND_CONTROL_TEST_PROJECTS", 150), count("GROUND_CONTROL_TEST_WORKTREES", 400)
+	repos, trees := count("OUTPOST_TEST_PROJECTS", 150), count("OUTPOST_TEST_WORKTREES", 400)
 	make := fmt.Sprintf(`set -e; cd %s; git init -q -b main one; git -C one -c user.name=T -c user.email=t commit -q --allow-empty -m first; echo {} > one/.mcp.json; mkdir one/.claude
 		for i in $(seq %d); do mkdir -p g$((i %% 7)); cp -r one g$((i %% 7))/p$i; done
 		for i in $(seq %d); do git -C g$((i %% 7))/p$i worktree add -q --detach ../t$i; done`, c.Folder, repos, min(repos, trees))

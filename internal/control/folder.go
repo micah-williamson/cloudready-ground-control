@@ -7,9 +7,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // FolderQuestion is what the person agrees to when they change the folder. It says what agents can open then.
@@ -58,7 +58,7 @@ func (c *Control) chooseFolder(pick Picker) bool {
 	before := c.now().Folder
 	chosen, err := pick(c.life, before)
 	if err != nil {
-		c.log("The folder can't be asked for here: %v. Run \"ground-control folder <path>\"", err)
+		c.log("The folder can't be asked for here: %v. Run \"outpost folder <path>\"", err)
 		return false
 	}
 	if chosen == "" || c.life.Err() != nil {
@@ -81,7 +81,7 @@ func (c *Control) chooseFolder(pick Picker) bool {
 	}
 	answer, err := c.config.Desktop.Ask(c.life, FolderQuestion(c.now(), folder, c.config.NoSandbox))
 	if err != nil {
-		c.log("The folder wasn't changed, because it can't be confirmed here: %v. Run \"ground-control folder <path>\"", err)
+		c.log("The folder wasn't changed, because it can't be confirmed here: %v. Run \"outpost folder <path>\"", err)
 	}
 	if answer == ask.Yes { // a failure is in the log
 		c.Change("the folder is "+settings.Show(folder)+", in the menu", func(s *settings.Settings) error {

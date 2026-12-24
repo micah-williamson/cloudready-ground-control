@@ -4,7 +4,7 @@
 //	session.go    talks to it while it runs, and keeps it in its chat
 //	needs.go      says when it can't go on by itself, and has the person choose after its safeguards flagged a message
 //	decide.go     answers what it wants to do
-//	tools.go      the tools that it gets from Ground Control, for pushing and pull requests
+//	tools.go      the tools that it gets from Outpost, for pushing and pull requests
 //	page.go       one more, which shows a page to the person
 //	project.go    another one, with which it says what it works on
 //	settings.go   its settings, arguments and instructions
@@ -31,14 +31,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/hold"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/remote"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/hold"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/remote"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // ports is how many ports of an agent the person can open.
@@ -65,7 +65,7 @@ type Runner struct {
 func (r *Runner) folder() string { return r.Store.Agents() }
 
 func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err error) {
-	// From before a crash. Only one Ground Control runs at a time, so none of them is in use
+	// From before a crash. Outpost only runs once at a time, so none of them is in use
 	r.cleaned.Do(func() { removed(r.folder()) })
 	program, err := find()
 	if err != nil {

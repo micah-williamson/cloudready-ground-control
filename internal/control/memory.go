@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 const (
@@ -35,7 +35,7 @@ type memory struct {
 	all  []start
 }
 
-// recall reads the file. Agents that were there when Ground Control crashed are gone, so they are stopped.
+// recall reads the file. Agents that were there when Outpost crashed are gone, so they are stopped.
 func recall(path string) (*memory, error) {
 	m := &memory{path: path}
 	data, err := private.Read(path, 1<<20)

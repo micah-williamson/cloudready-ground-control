@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
 )
 
 // listed gives an agent the start list, and more. The agent itself also has example.org and the address of its model.
@@ -79,7 +79,7 @@ func TestOnlyTheFilter(t *testing.T) {
 	}
 	a.works("test $(wc -l < /proc/net/route) = 1")
 	a.fails("getent hosts example.com")
-	a.fails("ls /run/ground-control-own")
+	a.fails("ls /run/cloudready-outpost-own")
 
 	// Without the variables there is nothing at all, and with others there is nothing more
 	a.fails("env -i curl -sS -m 2 https://github.com")

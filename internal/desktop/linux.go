@@ -16,7 +16,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 )
 
 var errNoBus = errors.New("nobody is logged in to a desktop (there is no session bus)")
@@ -232,7 +232,7 @@ func chooseFolder(ctx context.Context, from string) (string, error) {
 			}
 		}
 	}
-	return "", tell(ctx, "To change the folder", "Run: ground-control folder <path>")
+	return "", tell(ctx, "To change the folder", "Run: outpost folder <path>")
 }
 
 // tell shows a notification without buttons.
@@ -256,7 +256,7 @@ func tell(ctx context.Context, title, text string) error {
 		[]string{}, map[string]dbus.Variant{}, int32(-1)).Err
 }
 
-// screen gives the variables for a program that shows something, or nil when there is no screen. Ground Control can have started before the desktop,
+// screen gives the variables for a program that shows something, or nil when there is no screen. Outpost can have started before the desktop,
 // and then only systemd knows them.
 func screen() []string {
 	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
@@ -290,8 +290,8 @@ func desktopOf(said string, environment []string) []string {
 	return environment
 }
 
-// open shows an address in the browser of the person. When Ground Control is a service, a browser that starts here would belong to it, and systemd
-// would end it together with Ground Control. So it gets a place of its own.
+// open shows an address in the browser of the person. When Outpost is a service, a browser that starts here would belong to it, and systemd
+// would end it together with Outpost. So it gets a place of its own.
 func open(address string, log func(string, ...any)) error {
 	here := screen()
 	if here == nil {

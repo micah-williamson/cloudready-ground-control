@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // Login is what it needs to know about this computer.
@@ -78,7 +78,7 @@ func (l Login) nobody(s settings.Settings) error {
 	return err
 }
 
-// Out deletes the credential here and then ends it in CloudReady. In between, gone tells the Ground Control that runs, which stops its agents. Without
+// Out deletes the credential here and then ends it in CloudReady. In between, gone tells Outpost, when it runs, which stops its agents. Without
 // a connection it gives ErrUntold. The folder and the permissions stay.
 func (l Login) Out(ctx context.Context, gone func()) error {
 	credential, unreadable := l.Store.Credential()

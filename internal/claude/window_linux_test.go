@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // windows gives the process ids of the sandboxes of windows of this test.
@@ -41,7 +41,7 @@ func TestAnAgentShowsAPage(t *testing.T) {
 			fake.LeaveOut(t, "bwrap or unshare doesn't work here")
 		}
 		dir := filepath.Dir(pretend)
-		if fake.World([]string{dir, filepath.Dir(self)}, map[string]string{"GROUND_CONTROL_TEST_BUILT": dir, "GROUND_CONTROL_TEST_SELF": self}, "-test.run=^TestAnAgentShowsAPage$", "-test.timeout=5m", "-test.v="+fmt.Sprint(testing.Verbose())) != 0 {
+		if fake.World([]string{dir, filepath.Dir(self)}, map[string]string{"OUTPOST_TEST_BUILT": dir, "OUTPOST_TEST_SELF": self}, "-test.run=^TestAnAgentShowsAPage$", "-test.timeout=5m", "-test.v="+fmt.Sprint(testing.Verbose())) != 0 {
 			t.Error("it failed in the world of the tests")
 		}
 		return
@@ -57,7 +57,7 @@ func TestAnAgentShowsAPage(t *testing.T) {
 			r.runner.Screen = func() []string { return screen }
 			r.start()
 			port := 0
-			fmt.Sscanf(strings.TrimSpace(r.run("echo $GROUND_CONTROL_PORTS")), "%d", &port)
+			fmt.Sscanf(strings.TrimSpace(r.run("echo $OUTPOST_PORTS")), "%d", &port)
 			r.run(fmt.Sprintf("echo '<title>x</title>hello' > index.html; python3 -m http.server --bind 127.0.0.1 %d >server.log 2>&1 & sleep 1", port))
 			show := func() (string, bool) { return r.tool(showPage, map[string]any{"port": port}) }
 			loads := func() int {

@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/terminals"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/terminals"
 )
 
 // Config is what a Control works with.
@@ -44,7 +44,7 @@ type Config struct {
 	Terminals func(server string) Terminals
 }
 
-// Control is Ground Control while it runs.
+// Control is Outpost while it runs.
 type Control struct {
 	config Config
 	out    *link.Outbox
@@ -74,14 +74,14 @@ type Control struct {
 	back    chan struct{} // closes when the connection is back
 	changed chan struct{} // closes when anything changes that people see
 	working sync.WaitGroup
-	life    context.Context // ends when Ground Control should
+	life    context.Context // ends when Outpost should
 	over    context.CancelFunc
 }
 
 // soon is how long a key has to last for an agent that starts now. With less, it gets a new one.
 const soon = 30 * time.Second
 
-// goodbye is how long the last messages can take when Ground Control ends.
+// goodbye is how long the last messages can take when Outpost ends.
 const goodbye = 3 * time.Second
 
 func New(config Config) (*Control, error) {
@@ -105,7 +105,7 @@ func New(config Config) (*Control, error) {
 
 // Run connects and works until ctx ends. Its agents have stopped then.
 func (c *Control) Run(ctx context.Context) {
-	c.log("Ground Control %s runs", c.config.Version)
+	c.log("Outpost %s runs", c.config.Version)
 	online, leave := context.WithCancel(context.WithoutCancel(ctx))
 	defer leave()
 	over := make(chan struct{})
@@ -128,7 +128,7 @@ func (c *Control) Run(ctx context.Context) {
 	}
 	leave()
 	<-over
-	c.log("Ground Control ended")
+	c.log("Outpost ended")
 }
 
 // stay keeps the connection for as long as this computer is logged in, and waits for a login otherwise.
@@ -278,7 +278,7 @@ type State struct {
 	Refused [Refused]string `json:"refused"`
 	// Notice is about logging in or out, such as the code. It is for the menu while nobody is logged in.
 	Notice string `json:"notice"`
-	// Ending says that Ground Control stops its agents and then ends.
+	// Ending says that Outpost stops its agents and then ends.
 	Ending bool `json:"ending"`
 }
 
@@ -646,7 +646,7 @@ func (c *Control) find(start string) *agent {
 // begin is a Start: from here on it is decided on this computer what happens.
 func (c *Control) begin(m protocol.Start) {
 	if c.ending {
-		return // CloudReady says it again when Ground Control is back
+		return // CloudReady says it again when Outpost is back
 	}
 	if a := c.find(m.Start); a != nil {
 		if a.state == protocol.Waiting {
@@ -724,7 +724,7 @@ func (c *Control) suits() (string, *agents.Failure) {
 	}
 	if c.settings.Folder == "" {
 		return "", &agents.Failure{Reason: protocol.NoFolder,
-			Err: errors.New("no folder is chosen on this computer. Run \"ground-control folder <path>\"")}
+			Err: errors.New("no folder is chosen on this computer. Run \"outpost folder <path>\"")}
 	}
 	return c.settings.Folder, nil
 }
@@ -845,7 +845,7 @@ func (c *Control) question(ctx context.Context, a *agent, q ask.Question) {
 			defer close(over)
 			answer, err := c.config.Desktop.Ask(shown, q)
 			if err != nil && shown.Err() == nil {
-				c.log("The question can't be shown on the desktop: %v. Run \"ground-control approve\" to answer it", err)
+				c.log("The question can't be shown on the desktop: %v. Run \"outpost approve\" to answer it", err)
 			}
 			if err == nil && answer != ask.None {
 				c.Decide(a.start, answer == ask.Yes)
@@ -1056,7 +1056,7 @@ func (h host) Page(open func() error) {
 	}
 }
 
-// Refused takes a free place. When there is none, the name is only in the log, and "ground-control websites --add" adds it.
+// Refused takes a free place. When there is none, the name is only in the log, and "outpost websites --add" adds it.
 func (h host) Refused(website string) {
 	if entry, err := filter.Entry(website); err != nil || entry != website || strings.Contains(website, "*") || len(website) > longestWebsite {
 		return

@@ -20,12 +20,12 @@ import (
 	"github.com/godbus/dbus/v5/introspect"
 	"github.com/godbus/dbus/v5/prop"
 
-	"github.com/oknormal/cloudready-ground-control/internal/systray/internal/generated/menu"
-	"github.com/oknormal/cloudready-ground-control/internal/systray/internal/generated/notifier"
+	"github.com/oknormal/cloudready-outpost/internal/systray/internal/generated/menu"
+	"github.com/oknormal/cloudready-outpost/internal/systray/internal/generated/notifier"
 )
 
 const (
-	path     = "/org/ayatana/NotificationItem/ground_control" // Cinnamon opens the menu with a left click only below this path
+	path     = "/org/ayatana/NotificationItem/cloudready_outpost" // Cinnamon opens the menu with a left click only below this path
 	menuPath = path + "/Menu"
 )
 

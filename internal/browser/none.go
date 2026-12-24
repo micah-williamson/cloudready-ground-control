@@ -5,7 +5,7 @@ package browser
 import (
 	"context"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 // Supported says whether a window can have a sandbox on this system.

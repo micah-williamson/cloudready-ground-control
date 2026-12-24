@@ -36,32 +36,32 @@ jobs:
           go build -o "$box/self" ./internal/claude/testdata/self
           "$box/helper" problems > fix.sh
           for name in helper self sandbox.test claude.test browser.test; do
-            sed "s|ground-control|ground-control-$name|g; s|$box/helper|$box/$name|" fix.sh | bash
+            sed "s|cloudready-outpost|cloudready-outpost-$name|g; s|$box/helper|$box/$name|" fix.sh | bash
           done
           printf '%s\n' '#!/bin/bash' 'name=$(basename "$1")' 'if [[ $name == sandbox.test || $name == claude.test || $name == browser.test ]]; then cp "$1" "$HOME/box/$name"; shift; set -- "$HOME/box/$name" "$@"; fi' 'exec "$@"' > "$box/run"
           chmod +x "$box/run"
-          # The tests with a browser make a world of their own with unshare, see internal/fake/world_linux.go. This is only for them: Ground Control
+          # The tests with a browser make a world of their own with unshare, see internal/fake/world_linux.go. This is only for them: Outpost
           # doesn't use unshare. A program with a profile of its own gets that one again in there.
           grep -lE '^profile .*/usr/bin/unshare' /etc/apparmor.d/* 2>/dev/null | while read -r other; do sudo apparmor_parser -R "$other"; done
-          sudo tee /etc/apparmor.d/ground-control-test-world >/dev/null <<'END'
+          sudo tee /etc/apparmor.d/cloudready-outpost-test-world >/dev/null <<'END'
           abi <abi/4.0>,
           include <tunables/global>
-          profile ground-control-test-world /usr/bin/unshare flags=(attach_disconnected,mediate_deleted) {
+          profile cloudready-outpost-test-world /usr/bin/unshare flags=(attach_disconnected,mediate_deleted) {
             capability, network, mount, remount, umount, pivot_root, signal, ptrace, dbus, unix, mqueue, io_uring, userns, change_profile,
             /{,**} rwlkm,
             /** pix,
           }
           END
-          sudo apparmor_parser -r /etc/apparmor.d/ground-control-test-world
+          sudo apparmor_parser -r /etc/apparmor.d/cloudready-outpost-test-world
           echo "GOFLAGS=-exec=$box/run" >> "$GITHUB_ENV"
           echo "CGO_ENABLED=0" >> "$GITHUB_ENV"
-          echo "GROUND_CONTROL_TEST_HELPER=$box/helper" >> "$GITHUB_ENV"
-          echo "GROUND_CONTROL_TEST_SELF=$box/self" >> "$GITHUB_ENV"
-          echo "GROUND_CONTROL_TEST_REQUIRE=box" >> "$GITHUB_ENV"
+          echo "OUTPOST_TEST_HELPER=$box/helper" >> "$GITHUB_ENV"
+          echo "OUTPOST_TEST_SELF=$box/self" >> "$GITHUB_ENV"
+          echo "OUTPOST_TEST_REQUIRE=box" >> "$GITHUB_ENV"
       - name: go test
         shell: bash
         env:
-          GROUND_CONTROL_TEST_LOGIN: 1 # also starts it with the real systemd, launchd and task scheduler
+          OUTPOST_TEST_LOGIN: 1 # also starts it with the real systemd, launchd and task scheduler
         # What fails, what was skipped and what was measured are also annotations, which can be read without logging in.
         run: |
           annotate() { text=$(head -c 3500); text=${text//\%/%25}; text=${text//$'\r'/}; text=${text//$'\n'/%0A}; echo "::$1::$text"; }
@@ -79,4 +79,4 @@ jobs:
             grep -vE '^(ok|[?]|=== RUN|=== PAUSE|=== CONT|PASS)' failed.log | annotate "error title=go test on ${{ matrix.os }}"
             exit 1
           fi
-      - run: go build ./cmd/ground-control
+      - run: go build ./cmd/outpost

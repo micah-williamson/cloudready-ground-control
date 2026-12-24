@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 func state(agents ...control.Agent) control.State {
@@ -84,10 +84,10 @@ func all(items []Item) []Item {
 }
 
 func TestAsDrawn(t *testing.T) {
-	same(t, text(Of(state(runs("Agent interactions", true), runs("Ground Control", true), runs("Artifacts", false)))), `
+	same(t, text(Of(state(runs("Agent interactions", true), runs("Outpost", true), runs("Artifacts", false)))), `
 (3 agents, 2 working)
 Agent interactions (working)
-Ground Control (working)
+Outpost (working)
 Artifacts (listening)
 ---
 Permissions
@@ -141,7 +141,7 @@ Permissions
 Folder: ~/dev
 Stop all agents
 Log out sam@example.com
-Quit Ground Control`)
+Quit Outpost`)
 }
 
 // top leaves out the submenu.
@@ -159,31 +159,31 @@ func TestWhatIsGoingOn(t *testing.T) {
 	asks := runs("Deploy it", true)
 	asks.Asks = 1
 	s := state(waits, starts, asks)
-	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Ground Control")
-	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Ground Control")
-	same(t, top(state()), "(No agents)\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
+	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(state()), "(No agents)\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 
 	for at, line := range map[link.State]string{
 		link.Pausing: "Not connected, trying again", link.Connecting: "Connecting", link.TooOld: "Not connected: there is a newer version",
 	} {
 		s := state()
 		s.Link.State = at
-		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
+		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 	}
 	s = state()
 	s.Link.State = link.LoggedOut
-	same(t, top(s), "(Not logged in)\nLog in\n---\nPermissions\nQuit Ground Control")
+	same(t, top(s), "(Not logged in)\nLog in\n---\nPermissions\nQuit Outpost")
 	s.Notice = "The code is KDRT-4821"
-	same(t, top(s), "(Not logged in)\n(The code is KDRT-4821)\nLog in\n---\nPermissions\nQuit Ground Control")
+	same(t, top(s), "(Not logged in)\n(The code is KDRT-4821)\nLog in\n---\nPermissions\nQuit Outpost")
 	if got := find(t, Of(s), "Log in").Press; got.Do != LogIn {
 		t.Errorf("%+v", got)
 	}
 	s = state()
 	s.Broken = "a comma is missing"
-	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\nLog out sam@example.com\nQuit Ground Control")
+	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 	s = state(runs("a", true))
 	s.Ending = true
-	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Ground Control)")
+	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
 }
 
 func TestPress(t *testing.T) {
@@ -194,7 +194,7 @@ func TestPress(t *testing.T) {
 		"Works (working)":                      {Do: OpenChat, Chat: "chat_Works"},
 		"Stop all agents":                      {Do: StopAll},
 		"Folder: " + filepath.Join("~", "dev"): {Do: ChooseFolder},
-		"Quit Ground Control":                  {Do: Quit},
+		"Quit Outpost":                         {Do: Quit},
 		"Log out sam@example.com":              {Do: LogOut},
 		"Restricted ports":                     {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
 		"Off":                                  {Do: Set, Flag: "sandbox", Value: "off"},
@@ -245,7 +245,7 @@ func TestSandboxOff(t *testing.T) {
 }
 
 func TestNoLoginForDeploying(t *testing.T) {
-	const line = "To open a login for deploying, run: ground-control logins"
+	const line = "To open a login for deploying, run: outpost logins"
 	for _, c := range []struct {
 		deploy  protocol.Permission
 		sandbox protocol.Sandbox

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // The test is also the Claude Code that it looks for: as a copy of itself, at a path like the real one, with a command line like the real one.
@@ -326,7 +326,7 @@ func TestItsOwnAreNeverFound(t *testing.T) {
 	}
 	w.f.self = 0 // this test, which started it
 	if found := w.look(); len(found) != 0 {
-		t.Errorf("below Ground Control: %+v", found)
+		t.Errorf("below Outpost: %+v", found)
 	}
 	w.f.self = w.started[0]
 	if found := w.look(); len(found) != 0 {

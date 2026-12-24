@@ -42,7 +42,7 @@ Fetches, forms, links, redirects, popups, WebSocket, WebRTC, DNS prefetching, do
 
 Ubuntu restricts sandboxes with AppArmor. The profile that [sandbox](../sandbox/README.md) suggests also covers the window and the sandbox of the browser in it. Without the profile, no window opens. The browser is never started without its own sandbox on Linux.
 
-The package `chromium` of Ubuntu is the Snap version, so Google Chrome is needed there. `ground-control status` lists what the window lacks, with the commands to install it.
+The package `chromium` of Ubuntu is the Snap version, so Google Chrome is needed there. `outpost status` lists what the window lacks, with the commands to install it.
 
 ## Limitations
 
@@ -68,6 +68,6 @@ The tests with a window require Linux, bubblewrap, xauth, Xvfb, D-Bus and one of
 
 | Variable | Description |
 | --- | --- |
-| `GROUND_CONTROL_TEST_TOOLS` | Folder with further programs, such as Xvfb |
-| `GROUND_CONTROL_TEST_SCREEN` | Variables of another screen to use, such as `WAYLAND_DISPLAY=/tmp/x/wayland-0` |
-| `GROUND_CONTROL_TEST_REQUIRE=1` | Fail instead of skipping |
+| `OUTPOST_TEST_TOOLS` | Folder with further programs, such as Xvfb |
+| `OUTPOST_TEST_SCREEN` | Variables of another screen to use, such as `WAYLAND_DISPLAY=/tmp/x/wayland-0` |
+| `OUTPOST_TEST_REQUIRE=1` | Fail instead of skipping |

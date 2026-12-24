@@ -5,10 +5,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/terminals"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/terminals"
 )
 
 // Terminals finds the agents in terminals, and ends one. It is a terminals.Finder.
@@ -158,7 +158,7 @@ func (c *Control) endTerminal(start string) {
 	finder, old := c.finder, *a.takes
 	c.log("Ending the agent in a terminal in %s: %s took over", settings.Show(old.Folder), a.about())
 	c.working.Go(func() {
-		limited, done := context.WithTimeout(context.Background(), longestEnd) // also when Ground Control ends now: it was asked to end already
+		limited, done := context.WithTimeout(context.Background(), longestEnd) // also when Outpost ends now: it was asked to end already
 		defer done()
 		how, err := finder.End(limited, old)
 		c.mu.Lock()

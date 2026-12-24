@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 )
 
 // secret puts a made-up login in the home folder of the test.
@@ -124,11 +124,11 @@ func TestLoginsAreAskedForWithDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, said, "ground-control logins")
+	has(t, said, "outpost logins")
 	r.opens()
 
 	r.Terminal = typing("3\n") // none of the two
-	has(t, r.must("permissions", "--deploy", "allow"), "ground-control logins")
+	has(t, r.must("permissions", "--deploy", "allow"), "outpost logins")
 	r.opens()
 	r.Terminal = typing("") // no answer
 	r.must("permissions", "--deploy", "ask")

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // Side is this end of the connection. Its functions have to come back soon: nothing is read meanwhile.
@@ -49,7 +49,7 @@ const (
 	Pausing State = "pausing"
 	// LoggedOut: this computer has no credential, or its credential doesn't count any more.
 	LoggedOut State = "logged-out"
-	// TooOld: CloudReady only speaks with newer versions of Ground Control.
+	// TooOld: CloudReady only speaks with newer versions of Outpost.
 	TooOld State = "too-old"
 )
 
@@ -63,7 +63,7 @@ var (
 	// ErrLoggedOut says that the credential doesn't count any more. Trying again is no use.
 	ErrLoggedOut = errors.New("this computer isn't logged in any more")
 	// ErrTooOld says that this version can't speak with CloudReady any more.
-	ErrTooOld = errors.New("there is a newer version of Ground Control, and CloudReady needs it")
+	ErrTooOld = errors.New("there is a newer version of Outpost, and CloudReady needs it")
 )
 
 // Reasons to connect anew at once.
@@ -307,7 +307,7 @@ func (l *Link) greeted(answer *http.Response, version int) error {
 		if slices.Max(speaks.Speaks) > protocol.Version {
 			return ErrTooOld
 		}
-		return waitError{"CloudReady is older than this Ground Control, and is probably about to be updated", l.times.Wait}
+		return waitError{"CloudReady is older than this version of Outpost, and is probably about to be updated", l.times.Wait}
 	}
 	return fmt.Errorf("CloudReady answered with %d", answer.StatusCode)
 }

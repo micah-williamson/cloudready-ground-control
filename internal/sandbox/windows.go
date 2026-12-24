@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/psec"
 )
 
 // How it fits together:
@@ -193,7 +193,7 @@ func (b *box) build() error {
 			return err
 		}
 		p.Ports = b.ports
-		b.env = append(b.env, fmt.Sprintf("GROUND_CONTROL_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
+		b.env = append(b.env, fmt.Sprintf("OUTPOST_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
 	}
 	for _, name := range systemNames {
 		if v := os.Getenv(name); v != "" {
@@ -434,7 +434,7 @@ func Problems(ctx context.Context) []Problem {
 	failed := func(err error) []Problem {
 		return []Problem{{What: "The sandbox of Windows doesn't work: " + err.Error()}}
 	}
-	dir, err := os.MkdirTemp("", "ground-control-")
+	dir, err := os.MkdirTemp("", "cloudready-outpost-")
 	if err != nil {
 		return failed(err)
 	}

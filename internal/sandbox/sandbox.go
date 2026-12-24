@@ -22,7 +22,7 @@ import (
 	"net"
 	"os/exec"
 
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
 // ErrNone says that this system has no sandbox. The caller has to say so to the person.
@@ -46,7 +46,7 @@ type Way interface {
 
 // Config says what is open. All paths are full paths and have to exist, except Protect. The rest is closed.
 type Config struct {
-	Dir    string             // A folder for this agent alone, such as one in ~/.local/state/ground-control. It is emptied at New, which makes "agent" in it for files that only the agent reads
+	Dir    string             // A folder for this agent alone, such as one in ~/.local/state/cloudready-outpost. It is emptied at New, which makes "agent" in it for files that only the agent reads
 	Folder string             // All that the agent can open
 	Start  string             // Where it starts, in Folder. Without it, that is Folder itself
 	Found  repositories.Found // What repositories.Find gave for Folder. Without it, New looks by itself

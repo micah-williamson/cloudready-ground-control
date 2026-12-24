@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // Server is where CloudReady is, unless the person chose another one, such as their own.
@@ -184,7 +184,7 @@ func (s *Settings) RemoveWebsite(text string) (string, error) {
 
 func (s Settings) check() error {
 	if s.Version != version {
-		return fmt.Errorf("version is %d, and this Ground Control knows %d", s.Version, version)
+		return fmt.Errorf("version is %d, and this version of Outpost knows %d", s.Version, version)
 	}
 	if err := CheckServer(s.Server); err != nil {
 		return err

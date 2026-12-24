@@ -1,8 +1,8 @@
-# CloudReady Ground Control
+# CloudReady Outpost
 
-Ground Control runs on your computer and starts a coding agent for each new chat in [CloudReady](https://cloudready.dev). You open a chat in the browser, and an agent is there. No terminal needed.
+Outpost runs on your computer and starts a coding agent for each new chat in [CloudReady](https://cloudready.dev). You open a chat in the browser, and an agent is there. No terminal needed.
 
-![The Ground Control menu on Linux Mint](docs/menu-linux-mint.png)
+![The menu of Outpost on Linux Mint](docs/menu-linux-mint.png)
 
 ## Features
 
@@ -11,67 +11,67 @@ Ground Control runs on your computer and starts a coding agent for each new chat
 - **One folder for all projects.** You choose it once, such as `~/dev`. An agent starts in the project of its chat and can work across the others.
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
-- **Take over from a terminal.** A chat whose agent runs in a terminal can move to Ground Control. The old agent hands over its work.
+- **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
 - **In your taskbar.** See which agents are running, open their chats, change permissions or stop them.
 - **Linux, macOS and Windows.**
 
-Ground Control starts [Claude Code](https://claude.com/claude-code). Support for other agents is planned.
+Outpost starts [Claude Code](https://claude.com/claude-code). Support for other agents is planned.
 
 ## Requirements
 
 - A CloudReady account
 - Claude Code 2.1.356 or later, installed and logged in
 - On Linux: `bubblewrap`, `passt` and the kernel module `fuse`, which most distributions load by themselves. See the [packages for your distribution](docs/building.md#packages-for-the-sandbox)
-- On Ubuntu 24.04 and later: an AppArmor profile for Ground Control. `ground-control status` shows the command that installs it, which needs `sudo` once
+- On Ubuntu 24.04 and later: an AppArmor profile for Outpost. `outpost status` shows the command that installs it, which needs `sudo` once
 - On Windows, for the sandbox: Windows 11 24H2 or later with current updates, and PowerShell 7 or Git for Windows 2.98 or later. See [The sandbox on Windows](docs/building.md#the-sandbox-on-windows)
 - On GNOME, for the icon: the extension [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
 - For the guarded browser: Chrome, Chromium, Edge or Brave, not installed from Snap or Flatpak, and `xauth` on X11
 - Optional: the [GitHub CLI](https://cli.github.com) to create pull requests
 
-`ground-control status` shows what is missing for the sandbox and the guarded browser.
+`outpost status` shows what is missing for the sandbox and the guarded browser.
 
 ## Install
 
-[Installing Ground Control](docs/installing.md) has the steps for each system, with how to check a download. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
+[Installing Outpost](docs/installing.md) has the steps for each system, with how to check a download. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
-Ground Control is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
 
 ## How it works
 
-1. Ground Control opens an outgoing connection to CloudReady. It doesn't open any ports.
-2. When you start a chat, CloudReady asks Ground Control for an agent.
-3. Ground Control checks your settings and starts the agent in your folder, in the project that the chat is about if it finds it.
+1. Outpost opens an outgoing connection to CloudReady. It doesn't open any ports.
+2. When you start a chat, CloudReady asks Outpost for an agent.
+3. Outpost checks your settings and starts the agent in your folder, in the project that the chat is about if it finds it.
 4. The agent connects to the chat.
 
 CloudReady can only send a small, fixed set of messages. None of them can contain a command, a path or a setting, and anything unknown is rejected. The [protocol](PROTOCOL.md) describes every message.
 
 ## The folder
 
-Ground Control has one folder on each computer, for all of your products in CloudReady. `ground-control install` takes the folder that you run it in, or the one after `--folder`. `ground-control folder <path>` changes it, for agents that start afterwards.
+Outpost has one folder on each computer, for all of your products in CloudReady. `outpost install` takes the folder that you run it in, or the one after `--folder`. `outpost folder <path>` changes it, for agents that start afterwards.
 
 - **Every agent can open everything in the folder**, including the other projects and keys in files such as `.env`. If projects have to be kept apart, choose a smaller folder.
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
-- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Ground Control or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
+- **Some folders are refused:** your home folder, system folders, folders with settings of your programs, and folders that contain Outpost or Claude Code itself. So are folders with more than 1000 repositories, including worktrees and submodules. Very long paths on macOS, and settings of Claude Code in most of the projects on Linux, can lower this limit: agents then don't start, and the local log says why. The same happens when a folder in it is yours but closed to you, because nothing in it could be protected.
 - **Git settings and hooks** of all projects in the folder are protected from agents, and so are the settings of Claude Code in them. See [Protected files](internal/sandbox/README.md#protected-files).
 
 ## When an agent can't continue
 
-Ground Control tells CloudReady, so that you see it in the chat and not only in a log:
+Outpost tells CloudReady, so that you see it in the chat and not only in a log:
 
-- **A message was flagged.** When Claude's safeguards flag a message, you choose in the chat: another model does it, or it isn't done and you write a new one. Nothing happens until you choose. Ground Control has Claude Code ask, also when your own settings let it switch by itself. If it switches without asking all the same, such as because of a setting of your organization, the agent is told to say so in the chat. After "not done", the message is still in the history of the agent, so a later one can be flagged again. You are asked again then.
-- **The usage limit is reached.** The chat shows when it ends, if Claude Code says that. Afterwards, Ground Control tells the agent to continue what the limit stopped.
+- **A message was flagged.** When Claude's safeguards flag a message, you choose in the chat: another model does it, or it isn't done and you write a new one. Nothing happens until you choose. Outpost has Claude Code ask, also when your own settings let it switch by itself. If it switches without asking all the same, such as because of a setting of your organization, the agent is told to say so in the chat. After "not done", the message is still in the history of the agent, so a later one can be flagged again. You are asked again then.
+- **The usage limit is reached.** The chat shows when it ends, if Claude Code says that. Afterwards, Outpost tells the agent to continue what the limit stopped.
 - **A turn failed.** The last message may not be done.
-- **Something else.** Ground Control doesn't know what Claude Code waits for.
+- **Something else.** Outpost doesn't know what Claude Code waits for.
 
 What Claude Code says about it stays in the log on your computer. This needs a CloudReady that knows it. With an older one, a flagged message isn't done, and no other model gets it.
 
 ## Agents in a terminal
 
-When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Ground Control. Claude Code has to work inside the folder, and to be started with the command from CloudReady.
+When a chat is connected to Claude Code in a terminal on the same computer, CloudReady can offer to move it to Outpost. Claude Code has to work inside the folder, and to be started with the command from CloudReady.
 
-After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts in the same place, reads it, and takes over when it is ready. Then Ground Control asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
+After you choose "Migrate" in the chat, the old agent finishes its task and writes a handover. A new agent starts in the same place, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
-- Ground Control looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
+- Outpost looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
 - When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. This also counts for one outside of the folder, but that one can't be moved. If you move one that waits, it moves at once: it can't write a handover, and its open question is lost.
 - Two questions aren't recognised: whether you trust a folder, and the login when Claude Code starts for the first time. Claude Code doesn't list a session before they are answered.
 - It only ends a program that it found itself, when CloudReady says that a new agent took over from it and that agent runs on this computer. On Linux and macOS it never forces a program to end. On Windows, the program is closed.
@@ -91,8 +91,8 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Deploy | Ask |
 
 - **Ask** shows the exact command in the chat. An answer counts once.
-- **Pushes** are made by Ground Control, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Ground Control pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
-- **Deploying** requires a login that you open with `ground-control logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can.
+- **Pushes** are made by Outpost, so agents don't get your Git login. Agents can push branches, but not tags, and can't delete remote branches. Outpost pushes from a copy of the repository, which needs additional disk space if the settings folder is on another drive.
+- **Deploying** requires a login that you open with `outpost logins --add <path>`. It counts for agents in all projects. With Ask, only the approved command can read it. With Allow, every command of an agent can.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` of the project are.
 
 ## Sandbox
@@ -109,7 +109,7 @@ It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https
 
 ### Guarded browser
 
-An agent can show you a page of a server that it started. Ground Control opens it in a browser window with an empty profile and a sandbox of its own. The two browser settings above decide what the page can reach. An agent can't change them, and can only choose which of its ports to show.
+An agent can show you a page of a server that it started. Outpost opens it in a browser window with an empty profile and a sandbox of its own. The two browser settings above decide what the page can reach. An agent can't change them, and can only choose which of its ports to show.
 
 - The window opens by itself. After you close it, it stays closed until you write in the chat again or choose "Open page" in the menu.
 - **Restricted ports** are those of the servers that the agent started. By default, the page can't reach other local servers or your other programs.
@@ -120,7 +120,7 @@ The guarded browser is available on Linux. The version for macOS is experimental
 
 ### Websites
 
-With "Only these websites", everything that isn't on your list is refused. Add websites with `ground-control websites --add <name>`, or from "Refused websites" in the menu.
+With "Only these websites", everything that isn't on your list is refused. Add websites with `outpost websites --add <name>`, or from "Refused websites" in the menu.
 
 ## Security
 
@@ -138,35 +138,35 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 
 | Command | Description |
 | --- | --- |
-| `ground-control install` | Connect this computer to CloudReady |
-| `ground-control folder` | Show the folder that agents work in, or change it |
-| `ground-control status` | Show the connection and running agents, and whether github.com has a newer version |
-| `ground-control permissions` | Show or change permissions |
-| `ground-control websites` | Show or change the list of allowed websites |
-| `ground-control logins` | Show or change the logins that agents can use to deploy |
-| `ground-control start`, `stop` | Start or stop Ground Control |
-| `ground-control login`, `logout` | Log in or out of CloudReady. The folder and permissions are kept |
-| `ground-control uninstall` | Disconnect, and remove settings and autostart |
+| `outpost install` | Connect this computer to CloudReady |
+| `outpost folder` | Show the folder that agents work in, or change it |
+| `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
+| `outpost permissions` | Show or change permissions |
+| `outpost websites` | Show or change the list of allowed websites |
+| `outpost logins` | Show or change the logins that agents can use to deploy |
+| `outpost start`, `stop` | Start or stop Outpost |
+| `outpost login`, `logout` | Log in or out of CloudReady. The folder and permissions are kept |
+| `outpost uninstall` | Disconnect, and remove settings and autostart |
 
-Run `ground-control help` for all commands and options.
+Run `outpost help` for all commands and options.
 
 ## Files
 
 | System | Settings folder |
 | --- | --- |
-| Linux | `~/.config/ground-control` |
-| macOS | `~/Library/Application Support/ground-control` |
-| Windows | `%LocalAppData%\ground-control` |
+| Linux | `~/.config/cloudready-outpost` |
+| macOS | `~/Library/Application Support/cloudready-outpost` |
+| Windows | `%LocalAppData%\cloudready-outpost` |
 
 The folder contains the settings, the credential for CloudReady and a local log. Only your user account can read the credential. On Windows it is also encrypted.
 
 ## Building from source
 
 ```sh
-CGO_ENABLED=0 go build -trimpath ./cmd/ground-control
+CGO_ENABLED=0 go build -trimpath ./cmd/outpost
 ```
 
-See [Building Ground Control](docs/building.md) for macOS, Windows, tests and reproducible builds, and [Releasing](docs/releasing.md) for how releases are made.
+See [Building Outpost](docs/building.md) for macOS, Windows, tests and reproducible builds, and [Releasing](docs/releasing.md) for how releases are made.
 
 ## License
 

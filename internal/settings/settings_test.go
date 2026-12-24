@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 func store(t *testing.T) Store {
@@ -180,7 +180,7 @@ func TestOldSettingsAreConverted(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, _ := os.UserHomeDir()
-	q := func(path string) string { // as the old Ground Control wrote it, so with \ on Windows
+	q := func(path string) string { // as 0.1 wrote it, so with \ on Windows
 		text, _ := json.Marshal(filepath.Join(home, path))
 		return string(text)
 	}

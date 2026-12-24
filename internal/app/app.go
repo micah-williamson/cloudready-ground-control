@@ -1,4 +1,4 @@
-// Package app has the commands of Ground Control.
+// Package app has the commands of Outpost.
 package app
 
 import (
@@ -16,21 +16,21 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/background"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/local"
-	"github.com/oknormal/cloudready-ground-control/internal/newest"
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/background"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/local"
+	"github.com/oknormal/cloudready-outpost/internal/newest"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
-// App is Ground Control with everything around it, so that tests can put something else there.
+// App is Outpost with everything around it, so that tests can put something else there.
 type App struct {
 	Version string
 	Out     io.Writer
@@ -82,12 +82,12 @@ func commands() []command {
 		{"logins", "Show the logins that agents may read for deploying, or change them, such as: logins --add ~/.aws", App.logins},
 		{"approve", "Answer for the new chats that wait for you", App.approve},
 		{"status", "Show the connection, the agents and the settings", App.status},
-		{"start", "Start Ground Control in the background", App.start},
-		{"stop", "Stop Ground Control and its agents. It stays connected to your account", App.stop},
+		{"start", "Start Outpost in the background", App.start},
+		{"stop", "Stop Outpost and its agents. It stays connected to your account", App.stop},
 		{"login", "Log this computer in again, in your browser", App.login},
 		{"logout", "Stop the agents and log this computer out. The folder and the permissions stay", App.logout},
 		{"uninstall", "Disconnect this computer, and delete the settings and the log", App.uninstall},
-		{"run", "Run Ground Control in this terminal", App.run},
+		{"run", "Run Outpost in this terminal", App.run},
 		{"version", "Show the version", func(a App, _ context.Context, _ []string) error { fmt.Fprintln(a.Out, a.Version); return nil }},
 	}
 }
@@ -99,7 +99,7 @@ func (a App) Do(ctx context.Context, arguments []string) error {
 		name, rest = arguments[0], arguments[1:]
 	}
 	if name == "help" || name == "-h" || name == "--help" {
-		fmt.Fprint(a.Out, "Ground Control starts agents on this computer for your chats in CloudReady.\n\n")
+		fmt.Fprint(a.Out, "Outpost starts agents on this computer for your chats in CloudReady.\n\n")
 		for _, c := range commands() {
 			fmt.Fprintf(a.Out, "  %-12s %s\n", c.name, c.about)
 		}
@@ -110,14 +110,14 @@ func (a App) Do(ctx context.Context, arguments []string) error {
 			continue
 		}
 		if name != "version" && a.Administrator {
-			return errors.New("Ground Control only runs as yourself, and not as an administrator or root")
+			return errors.New("Outpost only runs as yourself, and not as an administrator or root")
 		}
 		if err := c.do(a, ctx, rest); !errors.Is(err, flag.ErrHelp) {
 			return err
 		}
 		return nil
 	}
-	return fmt.Errorf("there is no command %q. Run \"ground-control help\"", name)
+	return fmt.Errorf("there is no command %q. Run \"outpost help\"", name)
 }
 
 // flags reads those of a command, and refuses everything else.
@@ -144,7 +144,7 @@ func choices(set *flag.FlagSet, into *[]func(*settings.Settings) error) {
 			return c.Set(&settings.Settings{}, value)
 		})
 	}
-	set.Func("sandbox", "Keep agents in the folder of Ground Control: on, off", func(value string) error {
+	set.Func("sandbox", "Keep agents in the folder of Outpost: on, off", func(value string) error {
 		*into = append(*into, func(s *settings.Settings) error { return s.SetSandbox(value) })
 		return new(settings.Settings).SetSandbox(value)
 	})
@@ -221,7 +221,7 @@ func (a App) install(ctx context.Context, arguments []string) error {
 	if credential, err := a.Store.Credential(); err != nil {
 		return err
 	} else if credential != "" {
-		return errors.New("this computer is connected already. Run \"ground-control folder <path>\" to change the folder, or \"ground-control permissions\" to change what agents may do")
+		return errors.New("this computer is connected already. Run \"outpost folder <path>\" to change the folder, or \"outpost permissions\" to change what agents may do")
 	}
 	client := link.NewClient(server, "", a.Version)
 	found, err := client.Look(ctx, key)
@@ -367,7 +367,7 @@ func (a App) lacking(ctx context.Context, s settings.Settings) {
 	}
 	say("No agent can start yet, because the sandbox doesn't work on this computer:", problems)
 	say("Agents can't show you pages in a window yet:", pages)
-	fmt.Fprintln(a.Out, "\nGround Control doesn't change the system by itself. To check again: ground-control status")
+	fmt.Fprintln(a.Out, "\nOutpost doesn't change the system by itself. To check again: outpost status")
 }
 
 // advise says what the settings don't prevent.
@@ -385,14 +385,14 @@ func (a App) advise(s settings.Settings) {
 		if s.Sandbox == protocol.SandboxOff || noSandbox() {
 			fmt.Fprintln(a.Out, "\"Only these websites\" is part of the sandbox. Without it, agents reach all of the internet.")
 		} else {
-			fmt.Fprintln(a.Out, "Agents only reach the websites on your list: ground-control websites. Some of them take data, such as GitHub, so a script could still send\nsomething away there.")
+			fmt.Fprintln(a.Out, "Agents only reach the websites on your list: outpost websites. Some of them take data, such as GitHub, so a script could still send\nsomething away there.")
 		}
 	}
 	if !noSandbox() && s.NeedsLogins() && len(s.Logins) > 0 {
 		if s.Permissions.Deploy == protocol.Allow {
-			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened: ground-control logins")
+			fmt.Fprintln(a.Out, "Every command of an agent can read the logins that you opened: outpost logins")
 		} else {
-			fmt.Fprintln(a.Out, "A deploy command that you allow can read the logins that you opened: ground-control logins")
+			fmt.Fprintln(a.Out, "A deploy command that you allow can read the logins that you opened: outpost logins")
 		}
 	}
 	fmt.Fprintln(a.Out, "Pushing to main and deploying are recognised by their commands, and a script can hide those. So protect the main branch on GitHub, and keep\ndeploy keys out of the folder.")
@@ -400,7 +400,7 @@ func (a App) advise(s settings.Settings) {
 
 func (a App) journal() *journal.Journal { return journal.Open(a.Store.Log()) }
 
-// noSandbox is for computers where Ground Control has none: a Windows that is too old for it, and Windows Server. It only asks once, and not as
+// noSandbox is for computers where Outpost has none: a Windows that is too old for it, and Windows Server. It only asks once, and not as
 // this package starts, because the programs of the sandbox start it too.
 var noSandbox = sync.OnceValue(func() bool { return !sandbox.Supported() })
 
@@ -472,7 +472,7 @@ func (a App) folder(ctx context.Context, arguments []string) error {
 // folderLine says which folder it is, or how to choose one.
 func folderLine(s settings.Settings) string {
 	if s.Folder == "" {
-		return "No folder yet. Choose one: ground-control folder <path>"
+		return "No folder yet. Choose one: outpost folder <path>"
 	}
 	line := "Folder: " + settings.Show(s.Folder)
 	if info, err := os.Stat(s.Folder); err != nil || !info.IsDir() {
@@ -489,16 +489,16 @@ func (a App) client() (settings.Settings, *link.Client, error) {
 	}
 	credential, err := a.Store.Credential()
 	if err == nil && credential == "" {
-		err = errors.New("this computer isn't logged in. Run: ground-control login")
+		err = errors.New("this computer isn't logged in. Run: outpost login")
 	}
 	return now, link.NewClient(now.Server, credential, a.Version), err
 }
 
-// poke tells the Ground Control that runs that something is different. When none runs, the next one reads it anyway.
+// poke tells Outpost, when it runs, that something is different. When it doesn't, the next start reads it anyway.
 func (a App) poke() error {
 	_, err := local.Ask(a.Store.Socket(), local.Reload, "", false)
 	if errors.Is(err, local.ErrNotRunning) {
-		fmt.Fprintln(a.Out, "Ground Control isn't running. Start it with: ground-control start")
+		fmt.Fprintln(a.Out, "Outpost isn't running. Start it with: outpost start")
 		return nil
 	}
 	return err
@@ -576,7 +576,7 @@ func (a App) websites(_ context.Context, arguments []string) error {
 		}
 	}
 	if now.Permissions.Internet != protocol.Listed || now.Sandbox == protocol.SandboxOff || noSandbox() {
-		fmt.Fprintln(a.Out, "\nThe list doesn't count now. It does with the sandbox on, and with: ground-control permissions --internet listed")
+		fmt.Fprintln(a.Out, "\nThe list doesn't count now. It does with the sandbox on, and with: outpost permissions --internet listed")
 	}
 	return nil
 }
@@ -596,7 +596,7 @@ func (a App) show(s settings.Settings) {
 	} else if s.Sandbox == protocol.SandboxOff {
 		on = "Off, so the ones below don't count"
 	}
-	line("Keep agents in the folder of Ground Control", on)
+	line("Keep agents in the folder of Outpost", on)
 	for _, c := range settings.Choices {
 		if c.InSandbox() {
 			line(c.Label, c.Word(c.Get(s)))
@@ -654,7 +654,7 @@ func (a App) status(ctx context.Context, arguments []string) error {
 	if _, err := a.flags("status", arguments, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "Ground Control %s\n", a.Version)
+	fmt.Fprintf(a.Out, "Outpost %s\n", a.Version)
 	defer a.sayNewer(a.lookForNewer(ctx))
 	said, err := local.Ask(a.Store.Socket(), local.Look, "", false)
 	if err != nil && !errors.Is(err, local.ErrNotRunning) {
@@ -669,9 +669,9 @@ func (a App) status(ctx context.Context, arguments []string) error {
 	credential, _ := a.Store.Credential()
 	switch {
 	case credential == "":
-		fmt.Fprintln(a.Out, "Not logged in. Log in with: ground-control login")
+		fmt.Fprintln(a.Out, "Not logged in. Log in with: outpost login")
 	case !running:
-		fmt.Fprintln(a.Out, "Not running. Start it with: ground-control start")
+		fmt.Fprintln(a.Out, "Not running. Start it with: outpost start")
 	default:
 		fmt.Fprintln(a.Out, connection(said.State))
 		if said.NoIcon != "" {
@@ -692,7 +692,7 @@ func (a App) status(ctx context.Context, arguments []string) error {
 			}
 			state := string(one.State)
 			if one.State == protocol.Waiting {
-				state = "waits for you. Run: ground-control approve"
+				state = "waits for you. Run: outpost approve"
 			} else if one.Asks > 0 || one.Needs == protocol.Safeguard {
 				state = "asks you something in the chat"
 			} else if one.Needs == protocol.UsageLimit {
@@ -730,7 +730,7 @@ func (a App) lookForNewer(ctx context.Context) <-chan string {
 
 func (a App) sayNewer(found <-chan string) {
 	if latest := <-found; latest != "" {
-		fmt.Fprintf(a.Out, "\nThere is a newer version: %s. Ground Control doesn't update by itself. See %s/tag/v%s\n", latest, newest.Releases, latest)
+		fmt.Fprintf(a.Out, "\nThere is a newer version: %s. Outpost doesn't update by itself. See %s/tag/v%s\n", latest, newest.Releases, latest)
 	}
 }
 
@@ -760,23 +760,23 @@ func (a App) start(ctx context.Context, arguments []string) error {
 	if _, err := local.Ask(a.Store.Socket(), local.Reload, "", false); errors.Is(err, local.ErrNotRunning) {
 		err := a.Service.Install(a.Program)
 		if errors.Is(err, background.ErrOnlyNow) {
-			fmt.Fprintf(a.Out, "\nGround Control was started, but %v.\nAfter a restart, run: ground-control start\n", err)
+			fmt.Fprintf(a.Out, "\nOutpost was started, but %v.\nAfter a restart, run: outpost start\n", err)
 		} else if err != nil {
-			return fmt.Errorf("Ground Control couldn't be started: %w", err)
+			return fmt.Errorf("Outpost couldn't be started: %w", err)
 		}
 	}
 	// Whether it works is said here, and not only in a log.
 	for end := time.Now().Add(10 * time.Second); ; {
 		said, err := local.Ask(a.Store.Socket(), local.Look, "", false)
 		if err == nil && said.State.Link.State != link.Connecting {
-			fmt.Fprintf(a.Out, "\nGround Control runs. %s.\n", connection(said.State))
+			fmt.Fprintf(a.Out, "\nOutpost runs. %s.\n", connection(said.State))
 			return nil
 		}
 		if time.Now().After(end) {
 			if err != nil {
-				return fmt.Errorf("Ground Control didn't start. The log may say why: %s", a.Store.Log())
+				return fmt.Errorf("Outpost didn't start. The log may say why: %s", a.Store.Log())
 			}
-			fmt.Fprintln(a.Out, "\nGround Control runs, and is still connecting. See: ground-control status")
+			fmt.Fprintln(a.Out, "\nOutpost runs, and is still connecting. See: outpost status")
 			return nil
 		}
 		select {
@@ -802,7 +802,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	}
 	unlock, err := private.TryLock(a.Store.Running())
 	if errors.Is(err, private.ErrLocked) {
-		return errors.New("Ground Control runs already")
+		return errors.New("Outpost runs already")
 	}
 	if err != nil {
 		return err
@@ -818,7 +818,7 @@ func (a App) run(ctx context.Context, arguments []string) error {
 	ctx, quit := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer quit()
 	if err := local.Serve(ctx, a.Store.Socket(), c, a.Icon.Missing, quit); err != nil {
-		return fmt.Errorf("other commands couldn't reach this Ground Control: %w", err)
+		return fmt.Errorf("other commands couldn't reach Outpost: %w", err)
 	}
 	over := make(chan struct{})
 	go func() {
@@ -838,9 +838,9 @@ func (a App) stop(ctx context.Context, arguments []string) error {
 		return err
 	}
 	if was {
-		fmt.Fprintln(a.Out, "Ground Control and its agents stopped. Start it again with: ground-control start")
+		fmt.Fprintln(a.Out, "Outpost and its agents stopped. Start it again with: outpost start")
 	} else {
-		fmt.Fprintln(a.Out, "Ground Control isn't running.")
+		fmt.Fprintln(a.Out, "Outpost isn't running.")
 	}
 	return nil
 }
@@ -869,7 +869,7 @@ func (a App) end(ctx context.Context) (bool, error) {
 		}
 		was = true
 		if time.Now().After(end) {
-			return was, errors.New("Ground Control is still stopping its agents. Try again in a moment")
+			return was, errors.New("Outpost is still stopping its agents. Try again in a moment")
 		}
 		select {
 		case <-ctx.Done():
@@ -903,7 +903,7 @@ func (a App) uninstall(ctx context.Context, arguments []string) error {
 	if err := a.Store.Remove(); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "The settings, the login and the log of Ground Control are deleted from this computer.")
+	fmt.Fprintln(a.Out, "The settings, the login and the log of Outpost are deleted from this computer.")
 	if !ended {
 		fmt.Fprintln(a.Out, "CloudReady couldn't be told. Press \"Disconnect\" at this computer in your account settings too.")
 	}

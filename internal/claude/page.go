@@ -9,10 +9,10 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/browser"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // showPage is the tool with which an agent shows a page to the person. All it can say is a port.
@@ -22,7 +22,7 @@ var pageTool = func() tool {
 	t := tool{Name: showPage, Description: "Shows a page of your server to the person, in a window on their computer. " +
 		"There is one window for you: with this again, it shows the page anew. Tell them in the chat what they see."}
 	t.Input.Type, t.Input.Required = "object", []string{"port"}
-	t.Input.Properties = map[string]property{"port": {Type: "integer", Description: "One of GROUND_CONTROL_PORTS, where your server listens."}}
+	t.Input.Properties = map[string]property{"port": {Type: "integer", Description: "One of OUTPOST_PORTS, where your server listens."}}
 	return t
 }()
 

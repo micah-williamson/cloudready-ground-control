@@ -34,7 +34,7 @@ func Prepare(cmd *exec.Cmd) (*Held, error) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.Setpgid = true // so that a Ctrl+C in a terminal is only for Ground Control
+	cmd.SysProcAttr.Setpgid = true // so that a Ctrl+C in a terminal is only for Outpost
 	return &Held{other, own}, nil
 }
 
@@ -46,7 +46,7 @@ func (h *Held) End() {
 }
 
 func between(argv []string) int {
-	pipe := os.NewFile(3, "ground-control")
+	pipe := os.NewFile(3, "outpost")
 	syscall.CloseOnExec(3)
 	adopt()
 	child := make(chan os.Signal, 1)
@@ -58,13 +58,13 @@ func between(argv []string) int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "Ground Control:", err)
+		fmt.Fprintln(os.Stderr, "Outpost:", err)
 		return 127
 	}
 	os.Stdin.Close()
 	over := make(chan struct{})
 	go func() {
-		pipe.Read(make([]byte, 1)) // only returns when Ground Control ended, or lets go
+		pipe.Read(make([]byte, 1)) // only returns when Outpost ended, or lets go
 		close(over)
 	}()
 	code := -1

@@ -12,10 +12,10 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/oknormal/cloudready-ground-control/internal/remote"
+	"github.com/oknormal/cloudready-outpost/internal/remote"
 )
 
-// The tools that Ground Control gives an agent. They are answered over the same pipe as everything else, so they need no port and no other program, and
+// The tools that Outpost gives an agent. They are answered over the same pipe as everything else, so they need no port and no other program, and
 // they run outside of the sandbox. What comes from the agent is only ever a name, a number or a text.
 
 type property struct {
@@ -185,7 +185,7 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 	if len(done.Files) > 0 {
 		s.mu.Lock()
 		s.files++
-		name := fmt.Sprintf("ground-control-%d", s.files)
+		name := fmt.Sprintf("outpost-%d", s.files)
 		s.mu.Unlock()
 		if err := done.Put(s.shared, name); err != nil {
 			return "", fmt.Errorf("the files couldn't be given to you: %w", err)
@@ -209,7 +209,7 @@ func (s *session) use(ctx context.Context, name string, input jsontext.Value) (s
 // quotes writes what ends a string in single quotes twice, as PowerShell reads it.
 var quotes = strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛")
 
-// hand remembers a command that Ground Control gave the agent, which needs no permission of its own.
+// hand remembers a command that Outpost gave the agent, which needs no permission of its own.
 func (s *session) hand(command string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

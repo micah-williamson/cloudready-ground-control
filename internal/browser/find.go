@@ -44,7 +44,7 @@ func find(system string, there func(string) bool) (string, error) {
 			p = filepath.Join(home, rest)
 		}
 		if system == "linux" && there(p) {
-			return "", Problem("the browser on this computer is from Snap or Flatpak, which can't run in the sandbox of Ground Control. " + wanted + " from the packages of the system or the website of the browser")
+			return "", Problem("the browser on this computer is from Snap or Flatpak, which can't run in the sandbox of Outpost. " + wanted + " from the packages of the system or the website of the browser")
 		}
 	}
 	return "", Problem("there is no browser for it. " + wanted)

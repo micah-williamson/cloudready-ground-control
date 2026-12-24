@@ -33,7 +33,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // Config is what the person chose, and what a window needs.
@@ -60,10 +60,10 @@ type Server interface {
 }
 
 // ErrNone says that a window can't have a sandbox on this system. Then there is no window at all.
-var ErrNone = errors.New("Ground Control has no guarded browser on this system")
+var ErrNone = errors.New("Outpost has no guarded browser on this system")
 
 // ErrClosed is what an agent hears after the person closed the window.
-var ErrClosed = errors.New("the person closed the window, so it stays closed. You can open it again after they write in the chat, and they can with \"Open page\" in the menu of Ground Control. Don't try again until then")
+var ErrClosed = errors.New("the person closed the window, so it stays closed. You can open it again after they write in the chat, and they can with \"Open page\" in the menu of Outpost. Don't try again until then")
 
 // often is the shortest time between two changes of a page that an agent can make.
 const often = 5 * time.Second
@@ -168,7 +168,7 @@ func (b *Browser) show(port int, person bool) (string, error) {
 	}
 	if !slices.Contains(server.Ports(), port) {
 		b.mu.Unlock()
-		return "", fmt.Errorf("%d isn't one of your ports. They are in GROUND_CONTROL_PORTS", port)
+		return "", fmt.Errorf("%d isn't one of your ports. They are in OUTPOST_PORTS", port)
 	}
 	b.port = port
 	if person {
@@ -214,7 +214,7 @@ func (b *Browser) show(port int, person bool) (string, error) {
 		if errors.As(err, &p) || errors.Is(err, ErrNone) {
 			return "", fmt.Errorf("the window can't be opened on this computer: %w. Tell the person", err)
 		}
-		return "", errors.New("the window couldn't be opened. The log of Ground Control says why")
+		return "", errors.New("the window couldn't be opened. The log of Outpost says why")
 	}
 	b.config.Log("Opened a window with the page on port %d", port)
 	cleared := make(chan struct{})

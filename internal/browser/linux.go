@@ -15,14 +15,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 // The sandbox of a window, made with bubblewrap. In it are the programs of the system, the browser and an empty home folder in memory. Its network has
 // nothing but a localhost of its own, with the gate on a port. The browser puts its pages in its own sandbox, in this one.
 
 const (
-	self      = "/run/ground-control"
+	self      = "/run/cloudready-outpost"
 	planFile  = "/run/window.json"
 	gateFile  = "/run/gate"
 	home      = "/window"
@@ -64,7 +64,7 @@ func start(ctx context.Context, c Config, s Server, port int) (_ window, err err
 			w.close()
 		}
 	}()
-	args := []string{"--unshare-all", "--die-with-parent", "--new-session", "--hostname", "ground-control", "--proc", "/proc", "--dev", "/dev",
+	args := []string{"--unshare-all", "--die-with-parent", "--new-session", "--hostname", "cloudready-outpost", "--proc", "/proc", "--dev", "/dev",
 		"--tmpfs", "/tmp", "--tmpfs", "/run", "--size", fmt.Sprint(homeBytes), "--tmpfs", home}
 	// Without the folders of programs: a link to another program, such as mailto, would start one
 	for _, p := range []string{"/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libx32", "/usr/share"} {
@@ -151,7 +151,7 @@ func start(ctx context.Context, c Config, s Server, port int) (_ window, err err
 	closed := append([]string{person, c.Dir, fmt.Sprintf("/run/user/%d", os.Getuid()), "/run/dbus", "/run/systemd", "/run/docker.sock", "/run/cups", "/root", "/mnt", "/media",
 		"/etc/machine-id", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local", "/usr/games"}, c.Closed...)
 	p := plan{Program: real, Env: inEnv, Closed: closed, Gate: gateFile, Port: gatePort,
-		Arguments: append(arguments(home+"/profile", gatePort), "--ozone-platform="+how, "--disable-gpu", "--enable-unsafe-swiftshader", "--class=ground-control-browser")}
+		Arguments: append(arguments(home+"/profile", gatePort), "--ozone-platform="+how, "--disable-gpu", "--enable-unsafe-swiftshader", "--class=cloudready-outpost-browser")}
 	data, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
@@ -168,7 +168,7 @@ func start(ctx context.Context, c Config, s Server, port int) (_ window, err err
 	in("passwd", "/etc/passwd")
 	in("group", "/etc/group")
 	for _, f := range policyFolders {
-		in("policy", f+"/ground-control.json")
+		in("policy", f+"/cloudready-outpost.json")
 	}
 	args = append(args, "--ro-bind", helper, self, "--chdir", home, "--", self, word, planFile)
 

@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 )
 
 func missing() string { return "" }
@@ -82,7 +82,7 @@ func dialogDoes(window, what, _, _, number uintptr) uintptr {
 }
 
 // question shows a task dialog, which can have its own words on the buttons. It needs version 6 of comctl32, which the manifest in
-// cmd/ground-control/rsrc_windows_*.syso asks for.
+// cmd/outpost/rsrc_windows_*.syso asks for.
 func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	if err := taskDialog.Find(); err != nil {
 		return ask.None, err

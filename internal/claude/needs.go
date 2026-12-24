@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // When safeguards flag a message, Claude Code asks its host whether another model should do it. It only does that for a host that says that it knows this
@@ -134,7 +134,7 @@ func (s *session) wasKept() bool {
 	return was
 }
 
-// holds says for how long Claude Code can't be waiting for something unknown yet. While the person is asked or a tool of Ground Control works, it waits
+// holds says for how long Claude Code can't be waiting for something unknown yet. While the person is asked or a tool of Outpost works, it waits
 // for that. After an answer it has as long to go on as after anything else.
 func (s *session) holds(patient time.Duration) time.Duration {
 	s.mu.Lock()

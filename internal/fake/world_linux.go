@@ -27,7 +27,7 @@ const worldName = "world-of-the-tests"
 func InWorld() bool { name, _ := os.Hostname(); return name == worldName }
 
 func homeOf() string {
-	if home := os.Getenv("GROUND_CONTROL_TEST_WORLD_HOME"); home != "" {
+	if home := os.Getenv("OUTPOST_TEST_WORLD_HOME"); home != "" {
 		return home
 	}
 	return os.Getenv("HOME")
@@ -98,7 +98,7 @@ func Possible() bool {
 // variables. It gives the exit code.
 func World(dirs []string, env map[string]string, arguments ...string) int {
 	fail := func(err error) int { fmt.Fprintln(os.Stderr, "the world of the tests:", err); return 1 }
-	stands, err := os.MkdirTemp("", "gc-world-")
+	stands, err := os.MkdirTemp("", "op-world-")
 	if err != nil {
 		return fail(err)
 	}
@@ -118,7 +118,7 @@ func World(dirs []string, env map[string]string, arguments ...string) int {
 	run := fmt.Sprintf("/run/user/%d", os.Getuid())
 	keep := append([]string{here, stands, filepath.Dir(program)}, dirs...) // what is there of the folders that are empty otherwise
 	path := "/usr/local/bin:/usr/bin:/bin"
-	if tools := os.Getenv("GROUND_CONTROL_TEST_TOOLS"); tools != "" {
+	if tools := os.Getenv("OUTPOST_TEST_TOOLS"); tools != "" {
 		path = tools + ":" + path
 		keep = append(keep, tools)
 		links, _ := filepath.Glob(tools + "/*")
@@ -132,7 +132,7 @@ func World(dirs []string, env map[string]string, arguments ...string) int {
 		path = filepath.Dir(x) + ":" + path
 		keep = append(keep, filepath.Dir(x))
 	}
-	screen := os.Getenv("GROUND_CONTROL_TEST_SCREEN")
+	screen := os.Getenv("OUTPOST_TEST_SCREEN")
 	for _, e := range strings.Fields(screen) {
 		if socket, ok := strings.CutPrefix(e, "WAYLAND_DISPLAY="); ok {
 			keep = append(keep, socket)
@@ -145,8 +145,8 @@ func World(dirs []string, env map[string]string, arguments ...string) int {
 		}
 	}
 	vars := map[string]string{"PATH": path, "HOME": home, "XDG_RUNTIME_DIR": run, "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + run + "/bus", "LANG": "C.UTF-8",
-		"GROUND_CONTROL_TEST_WORLD_HOME": home, // a test can have another HOME
-		"GROUND_CONTROL_TEST_SCREEN":     screen, "GROUND_CONTROL_TEST_REQUIRE": os.Getenv("GROUND_CONTROL_TEST_REQUIRE")}
+		"OUTPOST_TEST_WORLD_HOME": home, // a test can have another HOME
+		"OUTPOST_TEST_SCREEN":     screen, "OUTPOST_TEST_REQUIRE": os.Getenv("OUTPOST_TEST_REQUIRE")}
 	maps.Copy(vars, env)
 	world := exec.Command("unshare", append([]string{"--user", "--map-root-user", "--mount", "--net", "--ipc", "--uts", "--pid", "--fork", "--kill-child", "--mount-proc",
 		"sh", "-euc", makeWorld, "sh", fmt.Sprint(os.Getuid()), fmt.Sprint(os.Getgid()), program}, arguments...)...)

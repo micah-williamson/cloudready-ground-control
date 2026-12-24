@@ -29,7 +29,7 @@ func onlyByDial(t *testing.T, a *agent, other int) {
 	if len(ports) != 3 {
 		t.Fatal("ports:", ports)
 	}
-	a.works(`[ "$GROUND_CONTROL_PORTS" = ` + fmt.Sprintf("%d-%d ]", ports[0], ports[2]))
+	a.works(`[ "$OUTPOST_PORTS" = ` + fmt.Sprintf("%d-%d ]", ports[0], ports[2]))
 	if _, err := dialed(t, a, ports[1]); err == nil {
 		t.Error("nothing answers there")
 	}

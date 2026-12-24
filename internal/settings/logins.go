@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 const mostLogins = 20
@@ -48,7 +48,7 @@ func (s Settings) NeedsLogins() bool {
 }
 
 // Login gives the full path of a login that agents may read for deploying, without links in it. It only looks at where it is, and never opens it. It
-// refuses what has more in it than a login: the home folder, the settings of Ground Control, the login of the agent itself, and the folder of the
+// refuses what has more in it than a login: the home folder, the settings of Outpost, the login of the agent itself, and the folder of the
 // agents.
 func (s Store) Login(path string) (string, error) {
 	now, err := s.Load()
@@ -79,7 +79,7 @@ func (s Store) login(path, agents string) (string, error) {
 	}
 	home = resolved(home)
 	if own := resolved(s.Folder); inside(full, own) || inside(own, full) {
-		return "", fmt.Errorf("%s can't be opened, because of the settings of Ground Control", Show(full))
+		return "", fmt.Errorf("%s can't be opened, because of the settings of Outpost", Show(full))
 	}
 	if inside(full, home) || info.IsDir() && slices.Contains([]string{"/usr", "/etc", "/proc", "/sys", "/dev", "/run", "/tmp", "/var", "/private", resolved(os.TempDir())}, full) {
 		return "", fmt.Errorf("%s has more in it than a login. Choose the file or the folder of the login itself", Show(full))

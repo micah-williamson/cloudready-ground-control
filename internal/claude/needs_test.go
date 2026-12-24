@@ -12,10 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // heard is how often it was told something.
@@ -325,7 +325,7 @@ var known = map[string]struct {
 
 func TestWhatIsAskedForIsNothingUnknown(t *testing.T) {
 	for what, one := range known {
-		// The answer comes at any time, also right before Ground Control looks again whether something is unknown
+		// The answer comes at any time, also right before Outpost looks again whether something is unknown
 		for _, took := range []time.Duration{0, time.Second, soon, grace, late, 2*grace - time.Millisecond, 2*grace + time.Second, time.Hour} {
 			t.Run(fmt.Sprint(what, " answered after ", took), func(t *testing.T) {
 				onTheClock(t, func(r *timed) {
@@ -359,7 +359,7 @@ func TestSomethingUnknownAfterAnAnswer(t *testing.T) {
 	}
 }
 
-// When a computer is very busy, what Claude Code waits for can come later than Ground Control has patience.
+// When a computer is very busy, what Claude Code waits for can come later than Outpost has patience.
 func TestWhatIsAskedForLate(t *testing.T) {
 	for what, one := range known {
 		t.Run(what, func(t *testing.T) {

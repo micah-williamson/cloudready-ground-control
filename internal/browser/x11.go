@@ -20,7 +20,7 @@ import (
 )
 
 // A program that can use an X screen without limits sees all windows, reads what is typed in them, and can type into them itself. So the browser never
-// gets the real socket, and no key for it: it gets one of Ground Control, which signs each connection in as "untrusted". The X server has that for
+// gets the real socket, and no key for it: it gets one of Outpost, which signs each connection in as "untrusted". The X server has that for
 // programs from elsewhere (the SECURITY extension, also used by "ssh -X"). Such a program only gets at its own windows.
 //
 // check makes sure that the X server does that, each time before a window opens.
@@ -251,7 +251,7 @@ func (x *xScreen) check() error {
 	return nil
 }
 
-// raise brings the window in front of the others, which the browser can't do by itself. With `use`, the window also gets the keyboard. Ground Control
+// raise brings the window in front of the others, which the browser can't do by itself. With `use`, the window also gets the keyboard. Outpost
 // asks for this with the key of the person, and only for windows that came through connect.
 func (x *xScreen) raise(use bool) (there bool, err error) {
 	ctx, done := context.WithTimeout(context.Background(), patient)

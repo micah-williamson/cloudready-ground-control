@@ -83,9 +83,9 @@ func (r Refusal) String() string {
 
 // ForAgent is what the agent hears, and the program that asked.
 func (r Refusal) ForAgent() string {
-	text := "Ground Control refused a connection: " + r.String() + "."
+	text := "Outpost refused a connection: " + r.String() + "."
 	if r.Why == NotListed {
-		text += " Only the person can add it, on their computer: ground-control websites --add " + r.Name
+		text += " Only the person can add it, on their computer: outpost websites --add " + r.Name
 	}
 	return text
 }
@@ -188,7 +188,7 @@ func (f *Filter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case f.places <- struct{}{}:
 		defer func() { <-f.places }()
 	default:
-		http.Error(w, "Ground Control: too many connections at once", http.StatusServiceUnavailable)
+		http.Error(w, "Outpost: too many connections at once", http.StatusServiceUnavailable)
 		return
 	}
 	switch {
@@ -203,7 +203,7 @@ func (f *Filter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.forward(w, r, address)
 		}
 	default: // Also how the sandbox checks that the filter is there
-		http.Error(w, "This is the filter of Ground Control. It is a proxy for websites", http.StatusBadRequest)
+		http.Error(w, "This is the filter of Outpost. It is a proxy for websites", http.StatusBadRequest)
 	}
 }
 
@@ -287,7 +287,7 @@ func (f *Filter) failed(w http.ResponseWriter, host string, err error) {
 		f.refuse(w, Refusal{host, Local})
 		return
 	}
-	http.Error(w, fmt.Sprintf("Ground Control couldn't connect to %s: %v", host, err), http.StatusBadGateway)
+	http.Error(w, fmt.Sprintf("Outpost couldn't connect to %s: %v", host, err), http.StatusBadGateway)
 }
 
 type exact struct{}

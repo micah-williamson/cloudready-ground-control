@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// CloudReady has the same files, in packages/shared/examples/ground-control, and reads them in its own tests.
+// CloudReady has the same files, in packages/shared/examples/outpost, and reads them in its own tests.
 //
 //go:embed examples/*.json
 var files embed.FS

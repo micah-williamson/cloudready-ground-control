@@ -10,11 +10,11 @@ section() {
   cat "$2"
 }
 
-section "CloudReady Ground Control" LICENSE
+section "CloudReady Outpost" LICENSE
 section "internal/systray, a modified copy of fyne.io/systray" internal/systray/LICENSE
 section "Go and its standard library" "$(go env GOROOT)/LICENSE"
 for os in linux darwin windows; do
-  GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/ground-control
+  GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/outpost
 done | sort -u | while read -r module version dir; do
   section "$module $version" "$dir/LICENSE"
 done

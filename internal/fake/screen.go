@@ -10,20 +10,20 @@ import (
 	"testing"
 )
 
-// LeaveOut skips a test that can't run here, or fails with GROUND_CONTROL_TEST_REQUIRE=1.
+// LeaveOut skips a test that can't run here, or fails with OUTPOST_TEST_REQUIRE=1.
 func LeaveOut(t *testing.T, why string) {
 	t.Helper()
-	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+	if os.Getenv("OUTPOST_TEST_REQUIRE") != "" {
 		t.Fatal(why)
 	}
 	t.Skip(why)
 }
 
-// Screen starts a hidden X server, and gives the variables with which a program finds it. Another one can be in GROUND_CONTROL_TEST_SCREEN, such as
+// Screen starts a hidden X server, and gives the variables with which a program finds it. Another one can be in OUTPOST_TEST_SCREEN, such as
 // "WAYLAND_DISPLAY=/tmp/x/wayland-0".
 func Screen(t *testing.T) []string {
 	t.Helper()
-	if own := os.Getenv("GROUND_CONTROL_TEST_SCREEN"); own != "" {
+	if own := os.Getenv("OUTPOST_TEST_SCREEN"); own != "" {
 		return strings.Fields(own)
 	}
 	program, err := exec.LookPath("Xvfb")

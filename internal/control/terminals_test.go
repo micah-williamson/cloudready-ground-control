@@ -11,12 +11,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/terminals"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/terminals"
 )
 
 // finder has agents in terminals that are only made up. Those that are real are in the tests of the package terminals.
@@ -170,7 +170,7 @@ func TestTakesOverFromATerminal(t *testing.T) {
 	if f.ended() != hashA {
 		t.Errorf("ended: %s", f.ended())
 	}
-	// The answer can get lost, so it is asked again. That ends nothing more, also after the new agent is gone, and after another start of Ground Control.
+	// The answer can get lost, so it is asked again. That ends nothing more, also after the new agent is gone, and after another start of Outpost.
 	r.server.Send(protocol.End{Start: "start_1"})
 	r.says(r.ended, "start_1:ended start_1:ended")
 	r.server.Send(protocol.Stop{Start: "start_1"})

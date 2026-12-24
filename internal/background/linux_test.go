@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// installed says whether something starts Ground Control at the next login.
+// installed says whether something starts Outpost at the next login.
 func installed() bool {
 	for _, of := range []func() (string, error){unitFile, entryFile} {
 		if file, err := of(); err == nil {
@@ -25,8 +25,8 @@ func installed() bool {
 }
 
 func TestEntry(t *testing.T) {
-	got := entry(`/home/sam/my $tools/100%/ground-control`, []variable{{"PATH", "/usr/bin:/home/sam/`a` \"b\"\\c\nExec=/bad"}})
-	want := "\nExec=env \"PATH=/usr/bin:/home/sam/\\\\`a\\\\` \\\\\"b\\\\\"\\\\\\\\c\\nExec=/bad\" \"/home/sam/my \\\\$tools/100%%/ground-control\" run\n"
+	got := entry(`/home/sam/my $tools/100%/outpost`, []variable{{"PATH", "/usr/bin:/home/sam/`a` \"b\"\\c\nExec=/bad"}})
+	want := "\nExec=env \"PATH=/usr/bin:/home/sam/\\\\`a\\\\` \\\\\"b\\\\\"\\\\\\\\c\\nExec=/bad\" \"/home/sam/my \\\\$tools/100%%/outpost\" run\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("%s isn't in\n%s", want, got)
 	}
@@ -43,7 +43,7 @@ func TestWithoutSystemd(t *testing.T) {
 	if err := os.WriteFile(program, []byte("#!/bin/sh\n: > \""+home+"/ran\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(home, ".config/autostart/ground-control.desktop")
+	file := filepath.Join(home, ".config/autostart/cloudready-outpost.desktop")
 
 	t.Setenv("XDG_CURRENT_DESKTOP", "sway")
 	if err := (AtLogin{}).Install(program); !errors.Is(err, ErrOnlyNow) {

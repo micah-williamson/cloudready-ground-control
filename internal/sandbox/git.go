@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
 // spot is a folder, and the names in it that make Git or Claude Code run something later. An agent that could change those would get

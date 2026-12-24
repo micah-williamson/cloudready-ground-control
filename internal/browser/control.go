@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// pages opens and changes pages over the DevTools of a browser, on two pipes that only Ground Control has. What the browser says is never trusted: it
+// pages opens and changes pages over the DevTools of a browser, on two pipes that only Outpost has. What the browser says is never trusted: it
 // only says which pages there are, so the worst that it can do is to have the wrong one loaded again.
 type pages struct {
 	in      io.WriteCloser

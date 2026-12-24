@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/psec"
 )
 
 func leaveOut(t *testing.T, why string) {
 	t.Helper()
-	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+	if os.Getenv("OUTPOST_TEST_REQUIRE") != "" {
 		t.Fatal(why)
 	}
 	t.Skip(why)
@@ -50,7 +50,7 @@ func computer(t *testing.T) (home string, c Config) {
 		leaveOut(t, fmt.Sprint(Problems(t.Context())))
 	}
 	real, _ := os.UserHomeDir()
-	home, err := os.MkdirTemp(real, "gc-home-")
+	home, err := os.MkdirTemp(real, "op-home-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func computer(t *testing.T) (home string, c Config) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
-	for _, p := range []string{".ssh/id", ".agent/login", ".aws/credentials", "dev/other/code", "dev/shop/code", "AppData/Local/ground-control/settings.json", "AppData/Roaming/app/login"} {
+	for _, p := range []string{".ssh/id", ".agent/login", ".aws/credentials", "dev/other/code", "dev/shop/code", "AppData/Local/cloudready-outpost/settings.json", "AppData/Roaming/app/login"} {
 		write(t, filepath.Join(home, p), "SECRET")
 	}
 	write(t, filepath.Join(home, ".gitconfig"), "[safe]\n\tdirectory = *\n[user]\n\tname = Test\n\temail = test@example.com\n")
@@ -70,7 +70,7 @@ func computer(t *testing.T) (home string, c Config) {
 			t.Fatal(string(out))
 		}
 	}
-	return home, Config{Dir: filepath.Join(home, "AppData", "Local", "ground-control", "agents", "a"), Folder: shop, Internet: Allow, Ports: 2,
+	return home, Config{Dir: filepath.Join(home, "AppData", "Local", "cloudready-outpost", "agents", "a"), Folder: shop, Internet: Allow, Ports: 2,
 		Agent: []string{filepath.Join(home, ".agent")}, AgentEnv: []string{"AGENT_KEY=SECRET"}, Programs: []string{filepath.Dir(helper)},
 		Protect: []string{".mcp.json", ".claude/settings.json"}, Once: Extra{Read: []string{filepath.Join(home, ".aws")}, Env: []string{"ONCE=1"}}, Helper: helper}
 }
@@ -180,7 +180,7 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 	if out, ok := a.do("bash", "-c", "kill -SEGV $$"); ok || !strings.Contains(out, "139") {
 		t.Error("a crash isn't told:", out)
 	}
-	for _, p := range []string{".ssh/id", ".agent/login", ".aws/credentials", "dev/other/code", "AppData/Local/ground-control/settings.json", "AppData/Roaming/app/login", "AppData/Local/ground-control/agents/a/box.json", "AppData/Local/ground-control/agents/a/plan.json"} {
+	for _, p := range []string{".ssh/id", ".agent/login", ".aws/credentials", "dev/other/code", "AppData/Local/cloudready-outpost/settings.json", "AppData/Roaming/app/login", "AppData/Local/cloudready-outpost/agents/a/box.json", "AppData/Local/cloudready-outpost/agents/a/plan.json"} {
 		a.fails("bash", "-c", "cat '"+filepath.ToSlash(filepath.Join(home, p))+"'")
 	}
 	for _, d := range []string{home, filepath.Join(home, "dev"), filepath.Join(home, "dev", "other")} {
@@ -194,7 +194,7 @@ func TestCommandsOnlySeeTheProduct(t *testing.T) {
 	has("SECRET", "read", filepath.Join(home, ".agent", "login"))
 	a.works("write", filepath.Join(shop, "by-agent"))
 	a.works("write", filepath.Join(home, ".agent", "session"))
-	for _, p := range []string{".ssh/id", "dev/other/code", "AppData/Local/ground-control/settings.json", "AppData/Local/ground-control/agents/a/plan.json"} {
+	for _, p := range []string{".ssh/id", "dev/other/code", "AppData/Local/cloudready-outpost/settings.json", "AppData/Local/cloudready-outpost/agents/a/plan.json"} {
 		a.fails("read", filepath.Join(home, p))
 	}
 	for _, name := range []string{"git", "powershell"} {
@@ -276,7 +276,7 @@ func TestEveryProjectIsProtected(t *testing.T) {
 const uploads = "built-in: git upload-pack"
 
 // clones has the agent clone a repository on this computer. The sh that Git starts for it crashes now and then before it runs anything, see
-// TestRepositoryOnThisComputer, and Ground Control can't start that one again. So this does, and only after that.
+// TestRepositoryOnThisComputer, and Outpost can't start that one again. So this does, and only after that.
 func (a *agent) clones(dev, from, to string) {
 	a.t.Helper()
 	trace := filepath.Join(dev, "trace")
@@ -458,7 +458,7 @@ func TestServersAndPages(t *testing.T) {
 			}
 		}
 	}
-	if modules := os.Getenv("GROUND_CONTROL_TEST_PLAYWRIGHT"); modules != "" {
+	if modules := os.Getenv("OUTPOST_TEST_PLAYWRIGHT"); modules != "" {
 		script := fmt.Sprintf(`require(%q).chromium.launch().then(async b=>{const p=await b.newPage();await p.goto("http://localhost:%d/look");console.log(await p.textContent("body"));await b.close()})`, filepath.ToSlash(modules)+"/playwright-core", mine[0])
 		write(t, filepath.Join(c.Folder, "look.js"), script)
 		c.Dir = filepath.Join(filepath.Dir(c.Dir), "c")
@@ -564,7 +564,7 @@ func TestNothingIsLeft(t *testing.T) {
 		t.Error("something is left")
 	}
 
-	// Ground Control crashes
+	// Outpost crashes
 	c.Dir += "2"
 	data, _ := json.Marshal(c)
 	parent := exec.Command(helper, "4003")
@@ -632,7 +632,7 @@ func TestAfterFirst(t *testing.T) {
 }
 
 func TestClaudeCode(t *testing.T) {
-	claude := os.Getenv("GROUND_CONTROL_TEST_CLAUDE")
+	claude := os.Getenv("OUTPOST_TEST_CLAUDE")
 	if claude == "" {
 		t.Skip("no Claude Code")
 	}

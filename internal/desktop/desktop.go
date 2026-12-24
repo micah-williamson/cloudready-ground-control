@@ -6,10 +6,10 @@ import (
 	"errors"
 	"os"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
 )
 
-const name = "Ground Control"
+const name = "Outpost"
 
 // folderPrompt is what the folder question of the system says.
 const folderPrompt = "Choose the folder that agents of all your products work in"

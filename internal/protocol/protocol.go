@@ -1,4 +1,4 @@
-// Package protocol has the messages between Ground Control and CloudReady. PROTOCOL.md says what each of them means and how they are sent.
+// Package protocol has the messages between Outpost and CloudReady. PROTOCOL.md says what each of them means and how they are sent.
 //
 // It is the list of all that CloudReady can ask of this computer. Whatever isn't in here is refused: a message that nobody knows, a field too many, a
 // field that is missing, and a value that doesn't fit. No message from CloudReady has a command, a path or a setting in it.
@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 )
 
-// Version is the number of the protocol. Every change of a message is a new number. Before is the one that Ground Control still speaks with a CloudReady
+// Version is the number of the protocol. Every change of a message is a new number. Before is the one that Outpost still speaks with a CloudReady
 // that doesn't know this one: without Needs, Blocked and Choose.
 const (
 	Version = 3
@@ -25,7 +25,7 @@ const (
 	MaxFromComputer = 128 << 10
 )
 
-// MaxExact is how many characters of a command or a file name can be shown to the person. What is longer is never cut: Ground Control refuses it
+// MaxExact is how many characters of a command or a file name can be shown to the person. What is longer is never cut: Outpost refuses it
 // without asking, because nobody can allow what they don't see.
 const MaxExact = 16_000
 
@@ -49,7 +49,7 @@ type FromServer interface {
 	fromServer()
 }
 
-// FromComputer is a message that Ground Control sends.
+// FromComputer is a message that Outpost sends.
 type FromComputer interface {
 	Message
 	fromComputer()
@@ -63,7 +63,7 @@ type Message interface {
 
 // ---- From CloudReady
 
-// Connected is the first message on a connection. Connection goes in the address that Ground Control sends its own messages to.
+// Connected is the first message on a connection. Connection goes in the address that Outpost sends its own messages to.
 type Connected struct {
 	Connection string `json:"connection"`
 }
@@ -138,7 +138,7 @@ const (
 // Hello opens a connection, and says all that CloudReady knows about this computer.
 type Hello struct {
 	Protocol int `json:"protocol"`
-	// The version of Ground Control.
+	// The version of Outpost.
 	Version string `json:"version"`
 	Name    string `json:"name"`
 	System  System `json:"system"`
@@ -211,7 +211,7 @@ const (
 	Running  State = "running"
 	// Declined on the desktop.
 	Declined State = "declined"
-	// Stopped by the person, by CloudReady, or because Ground Control ends.
+	// Stopped by the person, by CloudReady, or because Outpost ends.
 	Stopped State = "stopped"
 	// Failed: it couldn't start, or it broke.
 	Failed State = "failed"
@@ -278,7 +278,7 @@ const (
 	UsageLimit Need = "usage-limit"
 	// TurnFailed: a turn ended with an error, so the last message may not be done.
 	TurnFailed Need = "turn-failed"
-	// Unknown: it waits for something that Ground Control doesn't know.
+	// Unknown: it waits for something that Outpost doesn't know.
 	Unknown Need = "unknown"
 )
 
@@ -345,7 +345,7 @@ type Alive struct{}
 // Look asks whose setup key this is. The key can still be used after that.
 type Look struct {
 	Key string `json:"key"`
-	// That of the Ground Control that asks, so that CloudReady answers in its words.
+	// The one that Outpost asks with, so that CloudReady answers in its words.
 	Protocol int `json:"protocol"`
 }
 

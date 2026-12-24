@@ -12,7 +12,7 @@ func Hook() {}
 
 func Around(_ string, argv []string) []string { return argv }
 
-// Held is a job. The system ends all that is in it when its last handle closes, which also happens when Ground Control crashes.
+// Held is a job. The system ends all that is in it when its last handle closes, which also happens when Outpost crashes.
 type Held struct {
 	job  syscall.Handle
 	once sync.Once

@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/fence"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/fence"
 )
 
 // planned works out which mounts protect the projects.

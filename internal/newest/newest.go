@@ -1,4 +1,4 @@
-// Package newest asks GitHub for the version of the latest release of Ground Control. The request has nothing in it about the person or the
+// Package newest asks GitHub for the version of the latest release of Outpost. The request has nothing in it about the person or the
 // computer: no credential, no id and not even the version that runs here. Nothing is downloaded or updated.
 package newest
 
@@ -13,7 +13,7 @@ import (
 )
 
 // Releases is the page with all releases.
-const Releases = "https://github.com/oknormal/cloudready-ground-control/releases"
+const Releases = "https://github.com/oknormal/cloudready-outpost/releases"
 
 // wait is how long "status" can take longer for this, such as without a connection.
 const wait = 3 * time.Second
@@ -27,7 +27,7 @@ func Release(ctx context.Context, releases string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("User-Agent", "ground-control")
+	request.Header.Set("User-Agent", "outpost")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	answer, err := client.Do(request)
 	if err != nil {

@@ -18,12 +18,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      GROUND_CONTROL_TEST_HELPER: C:\gc\helper\helper.exe
-      GROUND_CONTROL_TEST_BUILT: C:\gc\built
-      GROUND_CONTROL_TEST_REQUIRE: 1
-      GROUND_CONTROL_TEST_PLAYWRIGHT: C:\gc\node_modules
-      GROUND_CONTROL_TEST_CLAUDE: C:\gc\node_modules\@anthropic-ai\claude-code-win32-arm64\claude.exe
-      PLAYWRIGHT_BROWSERS_PATH: C:\gc\node_modules\browsers
+      OUTPOST_TEST_HELPER: C:\op\helper\helper.exe
+      OUTPOST_TEST_BUILT: C:\op\built
+      OUTPOST_TEST_REQUIRE: 1
+      OUTPOST_TEST_PLAYWRIGHT: C:\op\node_modules
+      OUTPOST_TEST_CLAUDE: C:\op\node_modules\@anthropic-ai\claude-code-win32-arm64\claude.exe
+      PLAYWRIGHT_BROWSERS_PATH: C:\op\node_modules\browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -32,18 +32,18 @@ jobs:
           cache: false
       - name: Build
         run: |
-          New-Item -ItemType Directory C:\gc, C:\gc\built | Out-Null
+          New-Item -ItemType Directory C:\op, C:\op\built | Out-Null
           $env:CGO_ENABLED = 0
-          go build -o C:\gc\helper\helper.exe ./internal/sandbox/testdata/helper
-          go build -o C:\gc\built\self.exe ./internal/claude/testdata/self
-          go build -o C:\gc\built\claude.exe ./internal/claude/testdata/claude
+          go build -o C:\op\helper\helper.exe ./internal/sandbox/testdata/helper
+          go build -o C:\op\built\self.exe ./internal/claude/testdata/self
+          go build -o C:\op\built\claude.exe ./internal/claude/testdata/claude
           foreach ($package in 'sandbox', 'claude', 'app') {
-            go test -c -o "C:\gc\$package.test.exe" "./internal/$package"
+            go test -c -o "C:\op\$package.test.exe" "./internal/$package"
           }
-          Copy-Item -Recurse internal\sandbox\testdata C:\gc\testdata
+          Copy-Item -Recurse internal\sandbox\testdata C:\op\testdata
       - name: Get Git, a browser and Claude Code
         run: |
-          Set-Location C:\gc
+          Set-Location C:\op
           Invoke-WebRequest 'https://github.com/git-for-windows/git/releases/download/v2.98.0-rc1.windows.1/PortableGit-2.98.0-rc1-arm64.7z.exe' -OutFile git.7z.exe
           7z x git.7z.exe -ogit -y | Out-Null
           '{}' > package.json
@@ -51,32 +51,32 @@ jobs:
           npx playwright-core install chromium
       - name: Test as a user without administrator rights
         run: |
-          $names = 'HELPER', 'BUILT', 'REQUIRE', 'PLAYWRIGHT', 'CLAUDE' | ForEach-Object { "GROUND_CONTROL_TEST_$_" }
+          $names = 'HELPER', 'BUILT', 'REQUIRE', 'PLAYWRIGHT', 'CLAUDE' | ForEach-Object { "OUTPOST_TEST_$_" }
           $set = $names + 'PLAYWRIGHT_BROWSERS_PATH' | ForEach-Object { "`$env:$_ = '$([Environment]::GetEnvironmentVariable($_))'" }
           $set + @'
-          $env:PATH = 'C:\gc\git\cmd;' + $env:PATH
-          Set-Location C:\gc
+          $env:PATH = 'C:\op\git\cmd;' + $env:PATH
+          Set-Location C:\op
           .\sandbox.test.exe '-test.v' '-test.timeout=15m' *> sandbox.txt
           $LASTEXITCODE > sandbox.code
           # The others start commands as Claude Code does without a sandbox: with the bash of Git
-          $env:PATH = 'C:\gc\git\bin;' + $env:PATH
+          $env:PATH = 'C:\op\git\bin;' + $env:PATH
           foreach ($package in 'claude', 'app') {
             & ".\$package.test.exe" '-test.timeout=15m' *> "$package.txt"
             $LASTEXITCODE > "$package.code"
           }
           1 > finished
-          '@ > C:\gc\test.ps1
-          icacls C:\gc /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+          '@ > C:\op\test.ps1
+          icacls C:\op /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
           $password = ConvertTo-SecureString "Gc-$(New-Guid)" -AsPlainText -Force
           New-LocalUser person -Password $password | Out-Null
           Add-LocalGroupMember -SID S-1-5-32-545 -Member person
-          Start-Process pwsh -Credential ([pscredential]::new('person', $password)) -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\gc -ArgumentList '-NoProfile', '-File', 'C:\gc\test.ps1'
-          for ($i = 0; $i -lt 480 -and -not (Test-Path C:\gc\finished); $i++) { Start-Sleep 5 }
+          Start-Process pwsh -Credential ([pscredential]::new('person', $password)) -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\op -ArgumentList '-NoProfile', '-File', 'C:\op\test.ps1'
+          for ($i = 0; $i -lt 480 -and -not (Test-Path C:\op\finished); $i++) { Start-Sleep 5 }
           $failed = $false
           foreach ($package in 'sandbox', 'claude', 'app') {
-            $out = Get-Content "C:\gc\$package.txt" -ErrorAction SilentlyContinue
+            $out = Get-Content "C:\op\$package.txt" -ErrorAction SilentlyContinue
             "--- $package"; $out
-            if ((Get-Content "C:\gc\$package.code" -ErrorAction SilentlyContinue) -ne '0') {
+            if ((Get-Content "C:\op\$package.code" -ErrorAction SilentlyContinue) -ne '0') {
               # An annotation can be read without logging in. It has room for 4096 bytes
               $text = ($out | Select-String -NotMatch '=== RUN|--- PASS|--- SKIP|started in|this one has it') -join "`n"
               "::error title=$package on Windows 11::$($text.Substring(0, [Math]::Min(3800, $text.Length)).Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"

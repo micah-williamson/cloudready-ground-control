@@ -13,8 +13,8 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // project is the one that an agent works in now. It is the same after Claude Code was started again. It is only what a tool takes when nothing else is

@@ -1,4 +1,4 @@
-// Package background starts Ground Control so that it goes on without a terminal, and later again at each login.
+// Package background starts Outpost so that it goes on without a terminal, and later again at each login.
 package background
 
 import (
@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Service is how Ground Control runs on this computer.
+// Service is how Outpost runs on this computer.
 type Service interface {
 	// Install makes it run now and after each login. ErrOnlyNow says that it runs, but won't start at the next login.
 	Install(program string) error
@@ -17,11 +17,11 @@ type Service interface {
 	Remove() error
 }
 
-// ErrOnlyNow says that Ground Control was started, and that nothing starts it at the next login.
+// ErrOnlyNow says that Outpost was started, and that nothing starts it at the next login.
 var ErrOnlyNow = errors.New("it won't start by itself at the next login")
 
 // AtLogin uses what the system has for that: a user service of systemd or the autostart of the desktop, a LaunchAgent, or a scheduled task. Where it
-// can't, Ground Control is only started now.
+// can't, Outpost is only started now.
 type AtLogin struct{}
 
 func (AtLogin) Install(program string) error {
@@ -41,7 +41,7 @@ func (AtLogin) Remove() error { return remove() }
 // the person has in a terminal.
 func variables() []variable {
 	var all []variable
-	for _, name := range []string{"PATH", "GROUND_CONTROL_HOME"} {
+	for _, name := range []string{"PATH", "OUTPOST_HOME"} {
 		if value := os.Getenv(name); value != "" {
 			all = append(all, variable{name, value})
 		}
@@ -65,7 +65,7 @@ func gone(path string) error {
 	return nil
 }
 
-// Detached only starts it now, as a program of its own. After a restart of the computer, the person has to run "ground-control start".
+// Detached only starts it now, as a program of its own. After a restart of the computer, the person has to run "outpost start".
 type Detached struct{}
 
 func (Detached) Install(program string) error {

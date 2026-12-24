@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 const credential = "gc_0123456789012345678901234567890123456789012"
@@ -35,7 +35,7 @@ type trial struct {
 	folder string
 	*control.Control
 	quit func() // and waits until it ended
-	// repositories is what Ground Control finds in its folder, from the next run on.
+	// repositories is what Outpost finds in its folder, from the next run on.
 	repositories func(context.Context, string) ([]string, error)
 	// terminals is what finds agents in them. Without it, there are none.
 	terminals func(server string) control.Terminals
@@ -207,7 +207,7 @@ func TestAStartTwiceStartsOne(t *testing.T) {
 	r.server.Send(start(1))
 	r.states("start_1", "starting running running failed:not-logged-in failed:not-logged-in")
 
-	// Also after Ground Control was started again.
+	// Also after Outpost was started again.
 	r.quit()
 	r.run()
 	r.server.Connected(2)

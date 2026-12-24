@@ -18,7 +18,7 @@ import (
 const Unfinished = ".new-"
 
 // ErrLocked says that another program holds the lock.
-var ErrLocked = errors.New("another Ground Control is using this")
+var ErrLocked = errors.New("Outpost is running already, and uses this")
 
 // Folder makes the folder if it isn't there, and closes it to everyone else.
 func Folder(path string) error {

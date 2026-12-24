@@ -135,11 +135,11 @@ func (w *guarded) opened(port int) error {
 
 // unboxed finds out from what was said whether the system doesn't let bwrap or the browser make a sandbox. The browser ends by itself then.
 func unboxed(said string) Problem {
-	const status = ". \"ground-control status\" says what is missing"
+	const status = ". \"outpost status\" says what is missing"
 	switch {
 	case strings.HasPrefix(said, "bwrap: "):
 		said, _, _ = strings.Cut(said, "\n")
-		return Problem("the system doesn't let Ground Control make the sandbox of the window (" + said + ")" + status)
+		return Problem("the system doesn't let Outpost make the sandbox of the window (" + said + ")" + status)
 	case strings.Contains(said, "No usable sandbox"), strings.Contains(said, "run without sandboxing"):
 		return Problem("the system doesn't let the browser make its own sandbox, and without that no window opens" + status)
 	}

@@ -127,7 +127,7 @@ func Mount(at string, folders []Folder) (*Server, error) {
 		return nil, fmt.Errorf("/dev/fuse can't be opened: %w", err)
 	}
 	options := fmt.Sprintf("fd=%d,rootmode=40000,user_id=%d,group_id=%d,default_permissions,max_read=%d", s.device, os.Getuid(), os.Getgid(), mostData)
-	if err := unix.Mount("ground-control", at, "fuse", unix.MS_NOSUID|unix.MS_NODEV, options); err != nil {
+	if err := unix.Mount("cloudready-outpost", at, "fuse", unix.MS_NOSUID|unix.MS_NODEV, options); err != nil {
 		return nil, fmt.Errorf("the Git folders can't be protected: %w", err)
 	}
 	return s, nil

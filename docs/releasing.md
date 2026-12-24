@@ -18,7 +18,7 @@ The workflow then:
 3. Starts each file on its own system.
 4. Attests the files and publishes the release with `SHA256SUMS`, `attestations.jsonl` and `LICENSES.txt`.
 
-Nothing is published if a step fails. When the cause was passing, such as a runner that GitHub didn't have free, use "Re-run failed jobs" on the run. A version such as `v1.2.3-rc.1` becomes a pre-release, which the steps in [installing.md](installing.md) and `ground-control status` pass over.
+Nothing is published if a step fails. When the cause was passing, such as a runner that GitHub didn't have free, use "Re-run failed jobs" on the run. A version such as `v1.2.3-rc.1` becomes a pre-release, which the steps in [installing.md](installing.md) and `outpost status` pass over.
 
 ## Trial
 

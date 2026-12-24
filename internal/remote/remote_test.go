@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
 type try struct {

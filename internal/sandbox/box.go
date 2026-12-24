@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // What the part inside has to know. It is in Dir, where commands can't read it.
@@ -33,7 +33,7 @@ type inside struct {
 	Outer, Inner, Once []string // Linux: arguments for bwrap, for the agent, its commands, and a command of Box.Once
 	Profile, ProfOnce  string   // macOS: files with the profile for sandbox-exec
 	Closed             []string // Checked at each start
-	Settings           []string // Of Ground Control. Checked for the agent too
+	Settings           []string // Of Outpost. Checked for the agent too
 	Folder, Start      string
 	Mounts             mounts   // Linux: what sandbox-net does before the boxes are made
 	Unreachable        []string // Linux: addresses of this computer
@@ -149,7 +149,7 @@ func newBox(c Config) (b *box, err error) {
 			return nil, fmt.Errorf("%q has to be inside of the folder", p)
 		}
 	}
-	// Whoever reaches the settings of Ground Control, or the socket beside them, can change permissions and approve chats
+	// Whoever reaches the settings of Outpost, or the socket beside them, can change permissions and approve chats
 	store, err := settings.Place()
 	if err != nil {
 		return nil, err
@@ -160,7 +160,7 @@ func newBox(c Config) (b *box, err error) {
 	}
 	for _, open := range slices.Concat(folders, c.Agent, c.AgentRead, c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write) {
 		if within(place, open) || within(open, place) {
-			return nil, fmt.Errorf("%s can't be open to an agent: the settings of Ground Control are in %s", open, place)
+			return nil, fmt.Errorf("%s can't be open to an agent: the settings of Outpost are in %s", open, place)
 		}
 	}
 	// Nothing is put over what is open anyway, or has to stay closed
@@ -279,7 +279,7 @@ func real(folder, p string) bool {
 	return true
 }
 
-var token = regexp.MustCompile(`ground-control-once-([0-9a-f]{32})`)
+var token = regexp.MustCompile(`outpost-once-([0-9a-f]{32})`)
 
 type grant struct {
 	Command string
@@ -295,7 +295,7 @@ func (b *box) Once(command string) (string, error) {
 		return "", err
 	}
 	// The command stays readable, but what runs is the one that is written down here
-	return ": ground-control-once-" + name + "\n" + command, os.WriteFile(filepath.Join(b.Dir, "once", name), data, 0o600)
+	return ": outpost-once-" + name + "\n" + command, os.WriteFile(filepath.Join(b.Dir, "once", name), data, 0o600)
 }
 
 func (b *box) Close() error {

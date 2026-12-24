@@ -16,12 +16,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/filter"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/remote"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/filter"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/remote"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 // session is Claude Code while it runs. It writes a line of JSON for each thing that happens, and gets lines back.
@@ -116,7 +116,7 @@ type request struct {
 	} `json:"payload"`
 }
 
-// waits says that Claude Code does nothing until the person or Ground Control decided this.
+// waits says that Claude Code does nothing until the person or Outpost decided this.
 func (r request) waits() bool {
 	return r.Subtype == "can_use_tool" || r.Subtype == "request_user_dialog" && r.Dialog == flagged
 }
@@ -363,7 +363,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 					odd.Reset(patient)
 				}
 				if !s.asked(ctx, m, broken, working) {
-					s.host.Log("Claude Code asked for something that Ground Control doesn't know: %q %q", m.Request.Subtype, m.Request.Dialog)
+					s.host.Log("Claude Code asked for something that Outpost doesn't know: %q %q", m.Request.Subtype, m.Request.Dialog)
 					odd.Reset(patient)
 				}
 			case "control_cancel_request":
@@ -504,7 +504,7 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 				odd.Reset(left)
 				continue
 			}
-			s.host.Log("Claude Code waits for something that Ground Control doesn't know")
+			s.host.Log("Claude Code waits for something that Outpost doesn't know")
 			s.need(protocol.Unknown, time.Time{})
 		case <-helped:
 			helping = false

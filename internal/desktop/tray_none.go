@@ -2,7 +2,7 @@
 
 package desktop
 
-import "github.com/oknormal/cloudready-ground-control/internal/control"
+import "github.com/oknormal/cloudready-outpost/internal/control"
 
 // Show only waits: on a Mac the icon needs cgo.
 func (Desktop) Show(over <-chan struct{}, _ *control.Control, _ func()) { <-over }

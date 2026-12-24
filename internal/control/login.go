@@ -6,16 +6,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/login"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/login"
 )
 
 func (c *Control) login() login.Login {
 	return login.Login{Store: c.config.Store, Version: c.config.Version, Computer: c.config.Computer, System: c.config.System, Every: c.config.Times.Login}
 }
 
-// telling is how long CloudReady can take to answer when someone logs out. Ground Control can't end before that.
+// telling is how long CloudReady can take to answer when someone logs out. Outpost can't end before that.
 const telling = 10 * time.Second
 
 // LogOut stops the agents and ends the login, here and in CloudReady. open shows an address in the browser.
@@ -108,7 +108,7 @@ func (c *Control) logIn(open func(string) error, again <-chan struct{}) bool {
 			}
 		})
 	})
-	stopped := ctx.Err() != nil // by the person, or because Ground Control ends
+	stopped := ctx.Err() != nil // by the person, or because Outpost ends
 	cancel()
 	shown.Wait()
 	switch {

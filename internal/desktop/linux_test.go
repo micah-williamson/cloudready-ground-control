@@ -17,13 +17,13 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/journal"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
-	"github.com/oknormal/cloudready-ground-control/internal/systray"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/journal"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/systray"
 )
 
 // ownBus starts a session bus only for this test, so that nothing comes up on the desktop of whoever runs it.
@@ -224,7 +224,7 @@ func TestChooseFolder(t *testing.T) {
 			t.Errorf("told: %v", after > before)
 		}
 	}
-	const command = "To change the folder|Run: ground-control folder &lt;path&gt;|"
+	const command = "To change the folder|Run: outpost folder &lt;path&gt;|"
 
 	// Without a screen, no dialog is tried.
 	dialog("zenity", "echo /home/sam/other")
@@ -309,7 +309,7 @@ func TestTray(t *testing.T) {
 	go func() { defer close(gone); (Desktop{}).Show(over, g, quit) }()
 	server.Connected(1)
 
-	// The tray comes after Ground Control, as it can at a login.
+	// The tray comes after Outpost, as it can at a login.
 	time.Sleep(200 * time.Millisecond)
 	w := &watcher{icons: make(chan string, 10)}
 	const name = "org.kde.StatusNotifierWatcher"
@@ -414,7 +414,7 @@ func TestTray(t *testing.T) {
 	if _, still := read()["a__b (working)"]; still {
 		t.Error("the chat is still there")
 	}
-	press("Quit Ground Control")
+	press("Quit Outpost")
 	select {
 	case <-gone:
 	case <-time.After(10 * time.Second):

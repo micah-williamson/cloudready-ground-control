@@ -10,10 +10,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
-const root = "/api/ground-control"
+const root = "/api/outpost"
 
 // Client makes the requests to CloudReady. They only go to the server in the settings.
 type Client struct {
@@ -49,7 +49,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte) (*htt
 	if c.credential != "" {
 		request.Header.Set("Authorization", "Bearer "+c.credential)
 	}
-	request.Header.Set("User-Agent", "ground-control/"+c.version)
+	request.Header.Set("User-Agent", "outpost/"+c.version)
 	answer, err := c.http.Do(request)
 	var why *url.Error
 	if errors.As(err, &why) { // people see this, and don't need the address of the request
@@ -154,7 +154,7 @@ type refused struct{ status int }
 
 func (r *refused) Error() string {
 	if r.status == http.StatusConflict {
-		return "CloudReady needs another version of Ground Control"
+		return "CloudReady needs another version of Outpost"
 	}
 	return fmt.Sprintf("CloudReady answered with %d", r.status)
 }

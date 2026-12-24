@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/local"
-	"github.com/oknormal/cloudready-ground-control/internal/login"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/local"
+	"github.com/oknormal/cloudready-outpost/internal/login"
 )
 
 func (a App) here() login.Login {
@@ -67,17 +67,17 @@ func (a App) logout(ctx context.Context, arguments []string) error {
 	}
 	a.journal().Write("Logged out")
 	stopped := !running || a.quiet(ctx)
-	fmt.Fprintln(a.Out, "This computer is logged out. Its folder and permissions stay. Log in again with: ground-control login")
+	fmt.Fprintln(a.Out, "This computer is logged out. Its folder and permissions stay. Log in again with: outpost login")
 	if untold {
 		fmt.Fprintln(a.Out, "CloudReady couldn't be told. Press \"Disconnect\" at this computer in your account settings too.")
 	}
 	if !stopped {
-		return errors.New("Ground Control is still stopping its agents. See: ground-control status")
+		return errors.New("Outpost is still stopping its agents. See: outpost status")
 	}
 	return nil
 }
 
-// quiet waits until the Ground Control that runs is logged out and has no agents any more.
+// quiet waits until Outpost, which runs, is logged out and has no agents any more.
 func (a App) quiet(ctx context.Context) bool {
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(time.Second / 20) {
 		said, err := local.Ask(a.Store.Socket(), local.Look, "", false)

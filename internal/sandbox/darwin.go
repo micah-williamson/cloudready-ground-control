@@ -132,7 +132,7 @@ func (b *box) keeps(opened []string) (list []keep, frozen []string) {
 		for _, name := range s.names {
 			if name != ".git" { // Others begin with it, such as .gitignore
 				begin[s.dir] = append(begin[s.dir], name)
-				b.Mounts.Names = append(b.Mounts.Names, filepath.Join(s.dir, name)+".ground-control-check")
+				b.Mounts.Names = append(b.Mounts.Names, filepath.Join(s.dir, name)+".cloudready-outpost-check")
 			} else if p := filepath.Join(s.dir, name); exists(p) {
 				exact[s.dir] = append(exact[s.dir], name)
 			} else {
@@ -180,7 +180,7 @@ func (b *box) Agent(argv ...string) *exec.Cmd {
 	return cmd
 }
 
-// Start can't make the system end the agent with Ground Control, as on Linux. The caller has to call Close, also after a crash.
+// Start can't make the system end the agent with Outpost, as on Linux. The caller has to call Close, also after a crash.
 func (b *box) Start(cmd *exec.Cmd) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

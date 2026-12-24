@@ -12,15 +12,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/control"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/control"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
-// service runs Ground Control in the test itself.
+// service runs Outpost in the test itself.
 type service struct {
 	app     App
 	over    sync.WaitGroup
@@ -50,7 +50,7 @@ type trial struct {
 }
 
 func set(t *testing.T) *trial {
-	home, err := os.MkdirTemp("", "gc") // t.TempDir can be too long for a socket
+	home, err := os.MkdirTemp("", "op") // t.TempDir can be too long for a socket
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func set(t *testing.T) *trial {
 	t.Setenv("USERPROFILE", home)
 	r := &trial{t: t, server: fake.NewServer(t), person: fake.NewPerson(), service: &service{}, out: &bytes.Buffer{}}
 	r.App = App{Version: "0.1.0", Out: r.out, Store: settings.Store{Folder: filepath.Join(home, "settings")}, Folder: filepath.Join(home, "shop"),
-		Program: "/opt/ground-control", Desktop: r.person, Terminal: noTerminal, Runner: &fake.Runner{}, Service: r.service, Icon: noIcon{}, Times: fake.Quick}
+		Program: "/opt/cloudready-outpost", Desktop: r.person, Terminal: noTerminal, Runner: &fake.Runner{}, Service: r.service, Icon: noIcon{}, Times: fake.Quick}
 	r.Open = func(address string) error { r.opened = append(r.opened, address); return nil }
 	os.Mkdir(r.Folder, 0o700)
 	r.service.app = r.App
@@ -161,7 +161,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "ground-control approve", "Folder: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "outpost approve", "Folder: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
@@ -180,7 +180,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	r.must("start")
 	r.server.Connected(4)
 
-	has(t, r.must("uninstall"), "/opt/ground-control")
+	has(t, r.must("uninstall"), "/opt/cloudready-outpost")
 	r.service.over.Wait()
 	if r.server.Known() != "" || !r.service.removed {
 		t.Error("still known to CloudReady, or still started at login")
@@ -318,7 +318,7 @@ func TestTheAnswerToTheSetupGetsLost(t *testing.T) {
 	r.person.Answers <- ask.Yes
 	lost := false
 	r.server.Refuse(func(q *http.Request) int {
-		if q.URL.Path == "/api/ground-control/setup" && !lost {
+		if q.URL.Path == "/api/outpost/setup" && !lost {
 			lost = true
 			return http.StatusBadGateway
 		}
@@ -477,8 +477,8 @@ func TestFolder(t *testing.T) {
 
 	// Without a folder, such as after an update from a version with several of them, no agent starts.
 	r.Store.Change(func(s *settings.Settings) error { s.Folder = ""; return nil })
-	has(t, r.must("folder"), "No folder yet. Choose one: ground-control folder <path>")
-	has(t, r.must("status"), "No folder yet. Choose one: ground-control folder <path>")
+	has(t, r.must("folder"), "No folder yet. Choose one: outpost folder <path>")
+	has(t, r.must("status"), "No folder yet. Choose one: outpost folder <path>")
 	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "no folder", func() bool { return r.server.States("start_9") == "failed:no-folder" })
 }

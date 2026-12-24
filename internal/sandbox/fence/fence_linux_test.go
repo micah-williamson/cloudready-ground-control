@@ -15,7 +15,7 @@ import (
 )
 
 // The tests run once more in a user namespace, where they may mount. The real folder stays reachable at `real`.
-const inside = "GROUND_CONTROL_TEST_FENCE"
+const inside = "OUTPOST_TEST_FENCE"
 
 func within(t *testing.T) bool {
 	t.Helper()
@@ -28,7 +28,7 @@ func within(t *testing.T) bool {
 		UidMappings: []syscall.SysProcIDMap{{HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{HostID: os.Getgid(), Size: 1}}}
 	out, err := cmd.CombinedOutput()
 	if strings.Contains(string(out), "NO FENCE") || err != nil && len(out) == 0 {
-		if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") == "1" {
+		if os.Getenv("OUTPOST_TEST_REQUIRE") == "1" {
 			t.Fatal("this can't be tried here: ", err, string(out))
 		}
 		t.Skip("this can't be tried here: ", err, string(out))

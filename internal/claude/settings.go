@@ -9,16 +9,16 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 const (
 	hour  = 3_600_000 // milliseconds
 	first = "Listen to my CloudReady"
-	own   = "ground-control" // the name of the tools of Ground Control
+	own   = "outpost" // the name of the tools of Outpost
 )
 
 // The thinking agent, as in the command for a terminal (packages/web/src/agent/launch.ts in CloudReady).
@@ -55,7 +55,7 @@ type permissions struct {
 	Deny          []string `json:"deny"`
 }
 
-// settingsFor turns what the person chose into settings of Claude Code. Every command comes to Ground Control, which mostly answers by itself. What
+// settingsFor turns what the person chose into settings of Claude Code. Every command comes to Outpost, which mostly answers by itself. What
 // isn't in here comes to it as well: see decide.
 func settingsFor(job agents.Job) settingsFile {
 	keep := job.Sandbox != protocol.SandboxOff
@@ -65,7 +65,7 @@ func settingsFor(job agents.Job) settingsFile {
 	}}
 	// The sandbox of Claude Code stays off: ours takes its place
 	if in, ok := below(job.Folder); ok {
-		// On other systems, .GIT is .git, and a rule may not know. Ground Control answers for each file there
+		// On other systems, .GIT is .git, and a rule may not know. Outpost answers for each file there
 		if job.Settings.Permissions.Edit == protocol.Allow && runtime.GOOS == "linux" {
 			s.Permissions.Allow = append(s.Permissions.Allow, "Edit("+in+"/**)")
 		}
@@ -83,7 +83,7 @@ func settingsFor(job agents.Job) settingsFile {
 }
 
 // below is how the rule for files in a folder begins. It starts with two slashes: with one, it would be the folder of the settings file. For a name that has a
-// meaning in a rule there is none, and then Ground Control answers for each file.
+// meaning in a rule there is none, and then Outpost answers for each file.
 func below(folder string) (string, bool) {
 	folder = filepath.ToSlash(folder)
 	if strings.ContainsAny(folder, "*?[]{}()!\\") {
@@ -168,7 +168,7 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	say := func(format string, values ...any) { fmt.Fprintf(&b, format+"\n", values...) }
 	p := job.Settings.Permissions
 	say("# Where you are\n")
-	say("Ground Control started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
+	say("Outpost started you on the person's computer, for one chat in CloudReady. There is no terminal: the person only sees what you say with the cloudready tools.\n")
 	say("- Your folder: %s.", job.Folder)
 	list, more := listed(found)
 	alone := len(list) == 0 || len(list) == 1 && list[0] == job.Folder // the folder is the project
@@ -187,9 +187,9 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 		say("- `git config` and `git push -u` don't work in repositories that were there when you started, because the settings of git are closed for changes.")
 		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
 		if ports := box.Ports(); page {
-			say("- When you made something that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)
+			say("- When you made something that the person should look at, use a port from %d to %d (OUTPOST_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)
 		} else if len(ports) > 0 && job.Settings.Permissions.Internet == protocol.Allow {
-			say("- For a page that the person should look at, use a port from %d to %d (GROUND_CONTROL_PORTS). They open it as http://%s:%d, on this computer only.", ports[0], ports[len(ports)-1], cmp.Or(box.Limits().Address, "127.0.0.1"), ports[0])
+			say("- For a page that the person should look at, use a port from %d to %d (OUTPOST_PORTS). They open it as http://%s:%d, on this computer only.", ports[0], ports[len(ports)-1], cmp.Or(box.Limits().Address, "127.0.0.1"), ports[0])
 		}
 	}
 	say("- `git push` doesn't work. Use the tools of %s instead: push for one branch, pull_request, merge, and fetch when `git fetch` wants a login. They work for any repository that was there when you started, and its worktrees. Hooks before a push don't run there, so run such checks yourself.", own)
@@ -209,7 +209,7 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	if box != nil && p.Deploy != protocol.Never {
 		switch {
 		case len(job.Logins) == 0:
-			say("- There is no login for deploying here. If a deploy needs one, tell the person that they can open it with \"ground-control logins\". It counts for agents that start afterwards.")
+			say("- There is no login for deploying here. If a deploy needs one, tell the person that they can open it with \"outpost logins\". It counts for agents that start afterwards.")
 		case p.Deploy == protocol.Ask:
 			say("- The person opened a login for deploying. It is only there while a deploy command runs that they allowed, and only for reading.")
 		default:
@@ -220,9 +220,9 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	case !internet(job):
 		say("- Use the internet: no")
 	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed:
-		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the menu of Ground Control, or with \"ground-control websites --add\", and it counts at once.")
+		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the menu of Outpost, or with \"outpost websites --add\", and it counts at once.")
 	}
-	say("\nThe person chose this, and it can only be changed in Ground Control on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
+	say("\nThe person chose this, and it can only be changed in Outpost on this computer. When something is refused, don't look for another way: say in the chat what you couldn't do. Never put a push or a deploy in a script to get around this.")
 	if text := ofProject(job.Folder, at); text != "" {
 		say("\n%s", text)
 	}

@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 func (a App) logins(ctx context.Context, arguments []string) error {
@@ -135,7 +135,7 @@ func (a App) showLogins(s settings.Settings) {
 			fmt.Fprintf(a.Out, "  %-50s %s\n", settings.Show(one.Path), one.Of)
 		}
 	}
-	fmt.Fprintln(a.Out, "\nOpen one with: ground-control logins --add <file or folder>")
+	fmt.Fprintln(a.Out, "\nOpen one with: outpost logins --add <file or folder>")
 }
 
 // offer asks which logins agents may read, when none is open yet. Only what the person picks is opened. Without a terminal it says how to do it.
@@ -150,7 +150,7 @@ func (a App) offer(ctx context.Context, now settings.Settings) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "Show or change the logins with: ground-control logins")
+	fmt.Fprintln(a.Out, "Show or change the logins with: outpost logins")
 	if opened {
 		return a.poke()
 	}

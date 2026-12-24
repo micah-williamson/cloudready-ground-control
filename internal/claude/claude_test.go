@@ -18,30 +18,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/agents"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/fake/hub"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/repositories"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
-// The variables are those of the tests of the sandbox: GROUND_CONTROL_TEST_TOOLS has a pasta that isn't installed, and with
-// GROUND_CONTROL_TEST_REQUIRE=1 nothing is left out. GROUND_CONTROL_TEST_SELF is a build of testdata/self to use, such as one that has an
-// AppArmor profile. GROUND_CONTROL_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
+// The variables are those of the tests of the sandbox: OUTPOST_TEST_TOOLS has a pasta that isn't installed, and with
+// OUTPOST_TEST_REQUIRE=1 nothing is left out. OUTPOST_TEST_SELF is a build of testdata/self to use, such as one that has an
+// AppArmor profile. OUTPOST_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
 var self, pretend string
 
 func TestMain(m *testing.M) {
-	if tools := os.Getenv("GROUND_CONTROL_TEST_TOOLS"); tools != "" {
+	if tools := os.Getenv("OUTPOST_TEST_TOOLS"); tools != "" {
 		os.Setenv("PATH", tools+":"+os.Getenv("PATH"))
 	}
 	if fake.InWorld() { // see TestAnAgentShowsAPage
-		dir := os.Getenv("GROUND_CONTROL_TEST_BUILT")
-		self, pretend = os.Getenv("GROUND_CONTROL_TEST_SELF"), filepath.Join(dir, "claude")
+		dir := os.Getenv("OUTPOST_TEST_BUILT")
+		self, pretend = os.Getenv("OUTPOST_TEST_SELF"), filepath.Join(dir, "claude")
 		os.Exit(fake.Live(m.Run))
 	}
-	dir, err := os.MkdirTemp("", "gc-claude-")
+	dir, err := os.MkdirTemp("", "op-claude-")
 	if err != nil {
 		panic(err)
 	}
@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 		ending = ".exe"
 	}
 	self, pretend = filepath.Join(dir, "self"+ending), filepath.Join(dir, "claude"+ending)
-	if built := os.Getenv("GROUND_CONTROL_TEST_BUILT"); built != "" {
+	if built := os.Getenv("OUTPOST_TEST_BUILT"); built != "" {
 		self, pretend = filepath.Join(built, "self"+ending), filepath.Join(built, "claude"+ending)
 	} else {
 		for to, from := range map[string]string{self: "./testdata/self", pretend: "./testdata/claude"} {
@@ -61,7 +61,7 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
-	if p := os.Getenv("GROUND_CONTROL_TEST_SELF"); p != "" {
+	if p := os.Getenv("OUTPOST_TEST_SELF"); p != "" {
 		self = p
 	}
 	code := m.Run()
@@ -69,7 +69,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// host is Ground Control for one agent.
+// host is Outpost for one agent.
 type host struct {
 	mu       sync.Mutex
 	running  int
@@ -194,7 +194,7 @@ type try struct {
 
 func leaveOut(t *testing.T, why string) {
 	t.Helper()
-	if os.Getenv("GROUND_CONTROL_TEST_REQUIRE") != "" {
+	if os.Getenv("OUTPOST_TEST_REQUIRE") != "" {
 		t.Fatal(why)
 	}
 	t.Skip(why)
@@ -218,8 +218,8 @@ func computer(t *testing.T, boxed bool) *try {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
-	store := settings.Store{Folder: filepath.Join(home, ".config", "ground-control")}
-	t.Setenv("GROUND_CONTROL_HOME", store.Folder)
+	store := settings.Store{Folder: filepath.Join(home, ".config", "cloudready-outpost")}
+	t.Setenv("OUTPOST_HOME", store.Folder)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "of another one")
 	// The sandbox of Windows can't lead to a CloudReady on this computer while the internet is open, so theirs is elsewhere
 	cloudready := "http://127.0.0.1:9"
@@ -267,7 +267,7 @@ func homeFolder(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if dir, err = os.MkdirTemp(real, "gc-home-"); err != nil {
+		if dir, err = os.MkdirTemp(real, "op-home-"); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { sandbox.Remove(dir) })
@@ -461,10 +461,10 @@ func (r *try) may(tool string, input map[string]any) string {
 
 func (r *try) run(command string) string { r.Helper(); return r.do(map[string]any{"run": command}) }
 
-// tool asks for a tool of Ground Control and then uses it, as Claude Code does.
+// tool asks for a tool of Outpost and then uses it, as Claude Code does.
 func (r *try) tool(name string, input map[string]any) (string, bool) {
 	r.Helper()
-	if may := r.may("mcp__ground-control__"+name, input); may != "yes" {
+	if may := r.may("mcp__outpost__"+name, input); may != "yes" {
 		return may, false
 	}
 	return r.use(name, input)
@@ -619,8 +619,8 @@ func TestPermissions(t *testing.T) {
 		refused(file("Edit", r.folder+"/.git/config"), "can't change")
 		refused(file("Write", r.folder+"/.mcp.json"), "can't change")
 		refused(file("Write", r.folder+"/x/../.claude/settings.json"), "can't change")
-		refused(file("Read", r.runner.Store.File()), "settings of Ground Control")
-		refused(file("Edit", r.runner.Store.Folder+"/new"), "settings of Ground Control")
+		refused(file("Read", r.runner.Store.File()), "settings of Outpost")
+		refused(file("Edit", r.runner.Store.Folder+"/new"), "settings of Outpost")
 		if boxed {
 			refused(file("Read", r.home+"/.ssh/id"), "outside")
 			refused(file("Read", r.home+"/.claude/.credentials.json"), "outside")
@@ -761,7 +761,7 @@ func TestTheSandbox(t *testing.T) {
 	r.write(".deploy/credentials", "SECRET")
 	r.job.Logins, r.job.Settings.Permissions.Deploy = []string{login}, protocol.Ask
 	r.start()
-	for _, path := range []string{"/.ssh/id", "/.claude/.credentials.json", "/.claude.json", "/dev/other/code", "/.config/ground-control/settings.json"} {
+	for _, path := range []string{"/.ssh/id", "/.claude/.credentials.json", "/.claude.json", "/dev/other/code", "/.config/cloudready-outpost/settings.json"} {
 		if got := r.run("cat " + quoted(r.home+path)); !closed(got) {
 			t.Errorf("a command could open %s: %s", path, got)
 		}
@@ -847,7 +847,7 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		want   string
 	}{
 		{protocol.Never, []string{"/home/sam/.aws"}, ""},
-		{protocol.Ask, nil, "ground-control logins"},
+		{protocol.Ask, nil, "outpost logins"},
 		{protocol.Ask, []string{"/home/sam/.aws"}, "while a deploy command runs"},
 		{protocol.Allow, []string{"/home/sam/.aws"}, "Only use it to deploy"},
 	} {
@@ -884,7 +884,7 @@ func TestOnlyTheseWebsites(t *testing.T) {
 			}
 			got := r.run("curl -sS -m 5 http://neither.example/ 2>&1")
 			listed := is == protocol.Listed
-			if strings.Contains(got, "Ground Control refused") != listed {
+			if strings.Contains(got, "Outpost refused") != listed {
 				t.Error(got)
 			}
 			r.eventually("it is in the log", func() bool { return strings.Contains(r.logged(), "not-on-the-list.example") })

@@ -23,7 +23,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox/psec"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox/psec"
 )
 
 func newLocal() (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") }
@@ -79,10 +79,10 @@ func outer(dir string, argv []string) error {
 	if err != nil {
 		return err
 	}
-	// Everything ends with Ground Control, also when that crashes
+	// Everything ends with Outpost, also when that crashes
 	parent, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(os.Getppid()))
 	if err != nil {
-		return errors.New("Ground Control has ended")
+		return errors.New("Outpost has ended")
 	}
 	go func() {
 		syscall.WaitForSingleObject(parent, syscall.INFINITE)

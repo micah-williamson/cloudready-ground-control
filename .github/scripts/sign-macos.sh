@@ -54,7 +54,7 @@ fi
 
 mkdir "$work/notarize"
 for file in "$@"; do
-  codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp --identifier dev.cloudready.ground-control "$file"
+  codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp --identifier dev.cloudready.outpost "$file"
   codesign --verify --strict --verbose=2 "$file"
   cp "$file" "$work/notarize/"
 done

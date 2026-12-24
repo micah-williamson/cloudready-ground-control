@@ -1,20 +1,20 @@
 # Protocol
 
-This document describes all messages between CloudReady and Ground Control. CloudReady can send seven kinds of requests to a computer:
+This document describes all messages between CloudReady and Outpost. CloudReady can send seven kinds of requests to a computer:
 
 | Message | What it asks for |
 | --- | --- |
 | [`start`](#start) | Start an agent for a chat |
-| [`stop`](#stop) | Stop an agent that Ground Control started |
-| [`end`](#end) | End the agent in a terminal that one of Ground Control took over from |
+| [`stop`](#stop) | Stop an agent that Outpost started |
+| [`end`](#end) | End the agent in a terminal that an agent of Outpost took over from |
 | [`answer`](#answer) | Pass on what the person said to a permission request |
 | [`choose`](#choose) | Pass on what the person chose after Claude's safeguards flagged a message |
 | [`key`](#key) | Give an agent that is here a new key for its chat |
 | [`name`](#name) | Call the chat something else in the menu |
 
-**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, one of two choices, and names to show. The folder and the permissions are looked up on the computer, and only change there. Ground Control says by itself which agents run, so there is no message that asks for it.
+**No message from CloudReady has a command, a path or a setting in it.** What it sends is ids, a key for the chat, yes or no, one of two choices, and names to show. The folder and the permissions are looked up on the computer, and only change there. Outpost says by itself which agents run, so there is no message that asks for it.
 
-**The only program that CloudReady can have ended, apart from the agents of Ground Control, is a Claude Code in a terminal** that is connected to this same CloudReady, and only after an agent was started to take over from it. [`end`](#end) says what Ground Control checks before that.
+**The only program that CloudReady can have ended, apart from the agents of Outpost, is a Claude Code in a terminal** that is connected to this same CloudReady, and only after an agent was started to take over from it. [`end`](#end) says what Outpost checks before that.
 
 This doesn't make an agent harmless. An agent acts on what is said in its chat, and that comes through CloudReady. Whoever controls the account or the server can have it do what its permissions allow, and can answer its permission requests.
 
@@ -22,12 +22,12 @@ This doesn't make an agent harmless. An agent acts on what is said in its chat, 
 
 ## The connection
 
-Ground Control makes one outgoing connection over HTTPS, and opens no port. The address of CloudReady is in its own settings, and never comes from a message.
+Outpost makes one outgoing connection over HTTPS, and opens no port. The address of CloudReady is in its own settings, and never comes from a message.
 
-1. It sends a [`hello`](#hello) to `POST /api/ground-control/connection`, with `Authorization: Bearer <credential>`.
+1. It sends a [`hello`](#hello) to `POST /api/outpost/connection`, with `Authorization: Bearer <credential>`.
 2. The answer has status 200 and the type `text/event-stream`, and stays open. Each event is one line, `data: `, with a message as JSON, and then an empty line. There are no names or ids of events.
 3. The first message is [`connected`](#connected), with an id for this connection.
-4. Everything else that the computer says goes to `POST /api/ground-control/connection/<that id>`, one message in each request, as `application/json`. The credential is needed there too: the id opens nothing.
+4. Everything else that the computer says goes to `POST /api/outpost/connection/<that id>`, one message in each request, as `application/json`. The credential is needed there too: the id opens nothing.
 
 The computer sends its messages one after another, in the order in which things happened.
 
@@ -39,7 +39,7 @@ The computer sends its messages one after another, in the order in which things 
 
 ### What the status says
 
-| Status | On | What Ground Control does |
+| Status | On | What Outpost does |
 | --- | --- | --- |
 | 200, 204 | | It arrived |
 | 400, 413 | A message | It was refused. Writes that in the log, and doesn't send it again |
@@ -52,7 +52,7 @@ The computer sends its messages one after another, in the order in which things 
 
 When someone presses "Disconnect" in CloudReady, the server closes the connection. The computer tries to connect again about a second later, gets 401, and stops its agents. When the connection was lost before in the last minute, that try can come [later](#losing-the-connection). There is no message for it. A computer that is offline then hears it when it is back, and until then its agents have only lost their chats.
 
-**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as the folder or a permission, Ground Control connects anew with another `hello`. Its agents don't notice.
+**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as the folder or a permission, Outpost connects anew with another `hello`. Its agents don't notice.
 
 ## What is refused
 
@@ -63,7 +63,7 @@ Both sides refuse a message when any of this is true. Then nothing in it counts:
 - A field is missing or `null`. Only `reason` and `resets` can be missing, and only where it says so
 - A value doesn't fit, or it is too large
 
-Ground Control writes in its log that it refused something, and of what type, but not what was in it: that could be a key. The connection stays. CloudReady answers with 400.
+Outpost writes in its log that it refused something, and of what type, but not what was in it: that could be a key. The connection stays. CloudReady answers with 400.
 
 | Kind of value | What fits |
 | --- | --- |
@@ -113,14 +113,14 @@ Start an agent for a chat.
 | `chat` | Id of the chat, to open it in the browser |
 | `name` | What the menu calls the chat. Line, 0 to 200 characters. Empty while nothing was said in it |
 | `product` | `id` and `name`, a line of 1 to 200 characters. With them the computer picks where in its folder the agent starts |
-| `key` | Connects one agent to this chat, once. Ground Control makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
+| `key` | Connects one agent to this chat, once. Outpost makes the address of the MCP server from it: `/mcp/<key>` at its own CloudReady |
 | `lasts` | How long the key works when nobody uses it |
 | `takes` | The agent in a terminal that this one takes over from: 64 of `0-9 a-f`, one of those in [`terminals`](#terminals). Empty when there is none |
 
 **The same `start` can arrive twice, and starts one agent.** CloudReady sends it again on each new connection until it has heard an `agent` message about it. The `key` can be another one then.
 
-- Ground Control remembers the ids of starts for 24 hours, also after it was started again.
-- When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Ground Control crashed is `stopped`.
+- Outpost remembers the ids of starts for 24 hours, also after it was started again.
+- When it knows the id, it starts nothing and says again how that agent is doing. While the agent waits for approval, it takes the newer key. One that was there when Outpost crashed is `stopped`.
 - **A chat has one agent.** A `start` with another id, for a chat whose agent is still there, starts nothing. It gets `failed` with `other`. To replace an agent, CloudReady sends `stop` first, and `start` after it has heard `stopped`.
 
 **With `takes`, the new agent starts in the folder that the one in the terminal is in.** That one continues until an [`end`](#end) comes. When the computer doesn't have it on its list any more, nothing starts, and the start gets `failed` with `other`. When new chats are set to Ask, the desktop asks before this one starts as well.
@@ -156,7 +156,7 @@ The agent of this start has taken over, so the one in the terminal can end.
 { "type": "end", "start": "start_n6tk3hx9vq2wz8bm4rdf" }
 ```
 
-It names the start and nothing else. Which program that is about, the computer knows from the `takes` of that start. Ground Control ends the program only when all of this is true:
+It names the start and nothing else. Which program that is about, the computer knows from the `takes` of that start. Outpost ends the program only when all of this is true:
 
 1. It found the program by itself, and it is on the list of its last look.
 2. The agent of this start is `running`, and its `start` named that program in `takes`.
@@ -189,9 +189,9 @@ What the person chose for a [`needs`](#needs) of the kind `safeguard`, in the ch
 | `switch-model` | The other model that Claude Code offers does the message, and the session stays on it |
 | `keep-model` | The message isn't done. The person can write another one |
 
-It counts for that one request, once, and only for a `safeguard`. Any other is ignored. Ground Control passes the choice to Claude Code as it is. It never chooses by itself, however long nobody answers, and it doesn't send the message again or change it.
+It counts for that one request, once, and only for a `safeguard`. Any other is ignored. Outpost passes the choice to Claude Code as it is. It never chooses by itself, however long nobody answers, and it doesn't send the message again or change it.
 
-After `keep-model`, the flagged message stays in the history of the agent, and Ground Control tells the agent to listen to its chat again. Claude's safeguards can flag that as well. Then there is another `needs`, and the person chooses again.
+After `keep-model`, the flagged message stays in the history of the agent, and Outpost tells the agent to listen to its chat again. Claude's safeguards can flag that as well. Then there is another `needs`, and the person chooses again.
 
 ### `key`
 
@@ -247,7 +247,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
 | Field | |
 | --- | --- |
 | `protocol` | See [versions](#versions) |
-| `version` | Of Ground Control. Line, 1 to 40 characters |
+| `version` | Of Outpost. Line, 1 to 40 characters |
 | `name` | Of the computer. Line, 1 to 200 characters |
 | `system` | `linux`, `macos` or `windows` |
 | `folder` | The one that all agents work in. Line, 0 to 400 characters, with `~` for the home folder. Empty while none is chosen |
@@ -287,7 +287,7 @@ How the agent of a start is doing, each time that this changes.
 | `starting` | It was approved, or needs no approval |
 | `running` | The agent runs. Whether it is in its chat, CloudReady sees by itself |
 | `declined` | "Not now" on the desktop |
-| `stopped` | By a `stop`, by the person in the menu, or because Ground Control ends |
+| `stopped` | By a `stop`, by the person in the menu, or because Outpost ends |
 | `failed` | It couldn't start, or it broke. Always has a `reason`, which no other state has |
 
 Nothing comes after `declined`, `stopped` and `failed`. "Try again" is a new `start` with an id of its own.
@@ -321,20 +321,20 @@ An agent wants to do something that is set to Ask.
 
 | Field | |
 | --- | --- |
-| `request` | Id, which Ground Control makes |
+| `request` | Id, which Outpost makes |
 | `start` | Which agent |
 | `permission` | The one behind it: `edit`, `commands`, `commit`, `pullRequest`, `pushMain`, `deploy` or `browser-internet` |
 | `exact` | The exact command, the file for `edit`, or the name of the website for `browser-internet`. 1 to 16,000 characters, of any kind and with line breaks |
 | `folder` | Where it runs. Line, 1 to 400 characters |
 
-An agent has at most 20 of these open. Ground Control keeps what is more until one of them is answered or withdrawn.
+An agent has at most 20 of these open. Outpost keeps what is more until one of them is answered or withdrawn.
 
 - **`exact` is what will run, never what the agent says about it.** Agents write a description next to a command, and that isn't sent.
 - **`browser-internet` isn't in the `hello`.** It is about the browser window that an agent can open, and not about the agent's own internet. The setting stays on the computer, and only its questions come here. A website that was allowed counts until the window closes.
-- **It is never cut.** Ground Control refuses a longer command without asking, and tells the agent why.
+- **It is never cut.** Outpost refuses a longer command without asking, and tells the agent why.
 - Whoever shows it shows all of it, and makes characters visible that can't be seen.
 - CloudReady passes it on to the page of that chat, and doesn't keep it. It only remembers the id and the answer, until the agent has ended.
-- After a new connection, Ground Control sends each request that is still open again, with the same id. If CloudReady has an answer already, it sends that again.
+- After a new connection, Outpost sends each request that is still open again, with the same id. If CloudReady has an answer already, it sends that again.
 
 ### `needs`
 
@@ -356,7 +356,7 @@ An agent can't continue by itself, and why.
 
 | Field | |
 | --- | --- |
-| `request` | Id, which Ground Control makes |
+| `request` | Id, which Outpost makes |
 | `start` | Which agent |
 | `kind` | One of those below |
 | `resets` | When the limit is over: a time in UTC, with seconds. Only for `usage-limit`, and only when Claude Code says it |
@@ -366,12 +366,12 @@ An agent can't continue by itself, and why.
 | `safeguard` | Claude's safeguards flagged a message, and Claude Code asks whether another model should do it. The answer is a [`choose`](#choose) | Claude Code takes the question back |
 | `usage-limit` | The account can't use Claude Code for now | The agent is back at work |
 | `turn-failed` | A turn ended with an error, so the last message may not be done. Also after a flagged message that Claude Code has no other model for | The agent hears a new message, or says something in the chat |
-| `unknown` | It waits for something that Ground Control doesn't know | The agent continues |
+| `unknown` | It waits for something that Outpost doesn't know | The agent continues |
 
 - **What Claude Code says about it isn't sent**, because that can have anything in it. It is in the log on the computer.
 - All of them are also withdrawn when the agent ends.
 - An agent has at most 20 `ask` and `needs` open, both together.
-- After a new connection, Ground Control sends each one that is still open again, with the same id. If CloudReady has a choice already, it sends that again.
+- After a new connection, Outpost sends each one that is still open again, with the same id. If CloudReady has a choice already, it sends that again.
 
 ### `withdraw`
 
@@ -395,7 +395,7 @@ It is for an agent that lost its chat while CloudReady was away, one that is sta
 
 ### `terminals`
 
-The agents that run in terminals on this computer, without Ground Control. It is always the whole list, each time that it changes. CloudReady offers the person to move the chats of those to Ground Control.
+The agents that run in terminals on this computer, without Outpost. It is always the whole list, each time that it changes. CloudReady offers the person to move the chats of those to Outpost.
 
 ```json
 { "type": "terminals", "terminals": ["a5b8ad99093d6d25d05606a8cf13af974719bb6753971c2740836753eeed4a04"] }
@@ -405,7 +405,7 @@ Each is the SHA-256 of the key in the address that the agent is connected to, `/
 
 - **How the computer finds them:** every 10 seconds, while it is connected, it looks through the processes of this user. It reads the command line of those that are Claude Code or Node.js, which older versions of Claude Code run in, and looks for the address of its own CloudReady in `--mcp-config`. Nothing else of a command line is used, and none is stored, logged or sent.
 - **Only the hash is sent.** It opens nothing, and the key can't be found from it. CloudReady knows which connection has that hash, and ignores those that aren't in a chat of the same person.
-- **Not in the list:** agents of Ground Control itself, agents whose folder isn't in the folder of Ground Control, and those that were connected in another way than with the command from CloudReady.
+- **Not in the list:** agents of Outpost itself, agents whose folder isn't in the folder of Outpost, and those that were connected in another way than with the command from CloudReady.
 
 ### `blocked`
 
@@ -432,8 +432,8 @@ The agents in terminals that wait for something which can only be answered there
 | `dialog` | An answer to a dialog of Claude Code itself |
 | `other` | Something else |
 
-- **It can have agents that aren't in `terminals`**: those that are connected to this CloudReady and work outside of the folder of Ground Control. They are only reported. A `start` can't take over from them.
-- **What is asked isn't sent.** Ground Control doesn't know it either: it asks Claude Code with `claude agents --json`, and that only says what kind of thing a session waits for.
+- **It can have agents that aren't in `terminals`**: those that are connected to this CloudReady and work outside of the folder of Outpost. They are only reported. A `start` can't take over from them.
+- **What is asked isn't sent.** Outpost doesn't know it either: it asks Claude Code with `claude agents --json`, and that only says what kind of thing a session waits for.
 - **Not recognised:** the question whether a folder is trusted, and the login when Claude Code starts for the first time. Claude Code has no session yet that it could list.
 
 ### `ended`
@@ -448,7 +448,7 @@ What became of an [`end`](#end).
 | --- | --- |
 | `ended` | The program ended |
 | `gone` | It had ended before |
-| `failed` | It is still there, or Ground Control didn't end it, because one of the checks failed. The person can close it |
+| `failed` | It is still there, or Outpost didn't end it, because one of the checks failed. The person can close it |
 
 ### `alive`
 
@@ -462,7 +462,7 @@ The [sign of life](#signs-of-life).
 
 **The agents continue.** They have a connection of their own.
 
-Ground Control tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a minute. Each pause is between half and one and a half times as long. After sleep, or when the network is back, it tries at once. The pauses only start from the beginning once a connection was there for a minute. Otherwise two programs with the same credential would take it from each other every second.
+Outpost tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a minute. Each pause is between half and one and a half times as long. After sleep, or when the network is back, it tries at once. The pauses only start from the beginning once a connection was there for a minute. Otherwise two programs with the same credential would take it from each other every second.
 
 **Nothing that was on its way is needed.** After each `hello`, both sides say again what counts:
 
@@ -484,7 +484,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 ## Versions
 
-`protocol` is one number for all of this, now 3. It isn't the version of Ground Control.
+`protocol` is one number for all of this, now 3. It isn't the version of Outpost.
 
 | `protocol` | |
 | --- | --- |
@@ -492,19 +492,19 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |
 
 - **Every change is a new number**, also a new field or a new reason, because both sides refuse what they don't know.
-- **Ground Control speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
+- **Outpost speaks 3 and 2.** It says `hello` with 3 first, on each connection. With 2 it sends no `needs` and no `blocked`, and ignores a `choose`: everything else works as before. A message that Claude's safeguards flagged isn't done then, and no other model gets it.
 - **CloudReady speaks several at once**, and to each computer only the one that its `hello` has. Someone who doesn't update keeps what they have.
 - **CloudReady reads `type` and `protocol` first**, before it checks the rest. Those two stay as they are in every version.
-- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2] }`. Ground Control then:
+- When it doesn't speak that one, it answers with 409 and those that it does: `{ "speaks": [1, 2] }`. Outpost then:
   - connects with the highest that it speaks as well, or
   - when all of them are newer than its own, says that there is a new version, and doesn't try again until it was updated, or
   - when all of them are older, tries again once a minute: CloudReady is about to be updated.
 
 ## Setting up
 
-These are plain requests with one answer, for `ground-control install`, `login`, `logout` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
+These are plain requests with one answer, for `outpost install`, `login`, `logout` and `uninstall`. They are read as strictly as the messages. A failed one has a status and a sentence for the log. Only the status counts.
 
-### `POST /api/ground-control/setup/look`
+### `POST /api/outpost/setup/look`
 
 Whose setup key is this? The person sees that on the desktop and has to agree before the computer connects.
 
@@ -516,9 +516,9 @@ Whose setup key is this? The person sees that on the desktop and has to agree be
 { "account": "sam@example.com" }
 ```
 
-`protocol` is that of the Ground Control that asks. 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions), and then Ground Control asks again with 2. The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
+`protocol` is the one that Outpost asks with. 409 says that CloudReady doesn't speak it, as for a [`hello`](#versions), and then Outpost asks again with 2. The request doesn't use the key up. 404 says that the key is unknown, used or over: they aren't told apart.
 
-### `POST /api/ground-control/setup`
+### `POST /api/outpost/setup`
 
 Uses the key up, and connects this computer to the account.
 
@@ -539,15 +539,15 @@ Uses the key up, and connects this computer to the account.
 - So when the answer got lost, the computer sends the same again and gets the same answer, for as long as the key lasts. With another credential, a used key gets 404.
 - The credential only opens the addresses in this document. It can't open the account.
 
-### `DELETE /api/ground-control/computer`
+### `DELETE /api/outpost/computer`
 
 With the credential. Logs this computer out: the credential ends. 204, and 401 when it had ended before.
 
 ## Logging in again
 
-A computer that was logged out keeps its folder and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Ground Control never asks for a password or a code from an email.
+A computer that was logged out keeps its folder and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Outpost never asks for a password or a code from an email.
 
-### `POST /api/ground-control/login`
+### `POST /api/outpost/login`
 
 Without a credential that counts already. Asks for this computer to be logged in.
 
@@ -564,11 +564,11 @@ Without a credential that counts already. Asks for this computer to be logged in
 ```
 
 - **The computer makes a new credential by itself**, as in the setup. It opens nothing until the person said yes, and it is the secret that only this computer has. It is never in the address, in the code or in an answer.
-- `login` goes into the address that Ground Control opens: `/app/login/<login>`, at the CloudReady of the settings. The page shows the code, the name of the computer, and "Log in" and "Cancel". It asks for a login first where there is none.
-- `code` is only there to compare: Ground Control and the page both show it. It opens nothing. 4 capital letters, a dash and 4 digits.
+- `login` goes into the address that Outpost opens: `/app/login/<login>`, at the CloudReady of the settings. The page shows the code, the name of the computer, and "Log in" and "Cancel". It asks for a login first where there is none.
+- `code` is only there to compare: Outpost and the page both show it. It opens nothing. 4 capital letters, a dash and 4 digits.
 - It works once. CloudReady tells the account by email, as with a new computer.
 
-### `GET /api/ground-control/login`
+### `GET /api/outpost/login`
 
 With the new credential, every 2 seconds. 204 until the person said yes, and then:
 
@@ -580,7 +580,7 @@ From then on the credential counts. 404 says that the person said no, or that th
 
 The folder and the permissions belong to the computer, so they stay, also when `account` is another one than before.
 
-### `DELETE /api/ground-control/login`
+### `DELETE /api/outpost/login`
 
 With the new credential. The person cancelled on the computer. 204, and 404 when it was over. If someone said yes in the same moment, the computer is disconnected again.
 
@@ -596,14 +596,14 @@ Pressing a chat in the menu opens this address in the browser, at the CloudReady
 
 ## In the code
 
-| | Ground Control | CloudReady |
+| | Outpost | CloudReady |
 | --- | --- | --- |
-| Types, and what is refused | `internal/protocol` | `packages/shared/src/ground-control.ts` |
-| Examples | `internal/protocol/examples` | `packages/shared/examples/ground-control` |
-| The test that reads them | `internal/protocol/protocol_test.go` | `packages/api/test/ground-control.test.ts` |
+| Types, and what is refused | `internal/protocol` | `packages/shared/src/outpost.ts` |
+| Examples | `internal/protocol/examples` | `packages/shared/examples/outpost` |
+| The test that reads them | `internal/protocol/protocol_test.go` | `packages/api/test/outpost.test.ts` |
 
 The examples are the same files in both, and `refused.json` has messages that each side has to refuse. A change of a message goes in this document, in both codes and in both sets of examples. This shows whether they are still the same:
 
 ```sh
-diff -r internal/protocol/examples <cloudready>/packages/shared/examples/ground-control
+diff -r internal/protocol/examples <cloudready>/packages/shared/examples/outpost
 ```

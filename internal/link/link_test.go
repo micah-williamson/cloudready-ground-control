@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/link"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/link"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 )
 
 // side is an end that only writes down what happens.
@@ -283,7 +283,7 @@ func TestTheCredentialOnlyGoesToTheServer(t *testing.T) {
 	elsewhere := fake.NewServer(t)
 	elsewhere.Refuse(func(*http.Request) int { t.Error("followed it"); return 500 })
 	server := fake.NewServer(t)
-	server.Config.Handler = http.RedirectHandler(elsewhere.URL+"/api/ground-control/setup/look", http.StatusTemporaryRedirect)
+	server.Config.Handler = http.RedirectHandler(elsewhere.URL+"/api/outpost/setup/look", http.StatusTemporaryRedirect)
 	if _, err := link.NewClient(server.URL, credential, "0.1.0").Look(context.Background(), fake.Key); err == nil {
 		t.Error("no error")
 	}

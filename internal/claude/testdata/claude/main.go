@@ -23,7 +23,7 @@ import (
 )
 
 type step struct {
-	Request jsontext.Value `json:"request,omitzero"` // asks Ground Control, and waits for the answer
+	Request jsontext.Value `json:"request,omitzero"` // asks Outpost, and waits for the answer
 	Cancel  string         `json:"cancel,omitzero"`  // takes the request of that step back
 	Line    jsontext.Value `json:"line,omitzero"`    // says this
 	Run     string         `json:"run,omitzero"`     // a command, as Claude Code starts it

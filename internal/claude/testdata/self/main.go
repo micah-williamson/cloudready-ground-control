@@ -1,12 +1,12 @@
-// Stands in for Ground Control in the tests: the part that runs in the sandboxes and holds an agent.
+// Stands in for Outpost in the tests: the part that runs in the sandboxes and holds an agent.
 package main
 
 import (
 	"os"
 
-	"github.com/oknormal/cloudready-ground-control/internal/browser"
-	"github.com/oknormal/cloudready-ground-control/internal/hold"
-	"github.com/oknormal/cloudready-ground-control/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/hold"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
 )
 
 func main() {

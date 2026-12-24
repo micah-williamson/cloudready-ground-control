@@ -269,7 +269,7 @@ func TestWebsites(t *testing.T) {
 		io.Copy(io.Discard, res.Body)
 	}
 	// The answer is passed on, and the new name is another question
-	if got := read(c, "http://good.example/away"); !strings.HasPrefix(got, "403") || !strings.Contains(got, "ground-control websites --add evil.example") {
+	if got := read(c, "http://good.example/away"); !strings.HasPrefix(got, "403") || !strings.Contains(got, "outpost websites --add evil.example") {
 		t.Error(got)
 	}
 	if got := s.talk("GET / HTTP/1.1\r\nHost: good.example\r\n\r\n"); !strings.HasPrefix(got, "400") {

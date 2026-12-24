@@ -13,7 +13,7 @@ import (
 )
 
 // On Wayland, a program doesn't see other windows. But some desktops offer more to every program, such as pictures of the screen, a keyboard to type
-// with, or all that is copied. So the browser gets a socket of Ground Control, which only passes on what a window needs. All else isn't announced to the
+// with, or all that is copied. So the browser gets a socket of Outpost, which only passes on what a window needs. All else isn't announced to the
 // browser, and a connection that asks for it anyway ends.
 
 // offered is what a window needs. xdg_activation_v1 isn't in it: with that, a window can ask for the keyboard.

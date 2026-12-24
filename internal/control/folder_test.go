@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oknormal/cloudready-ground-control/internal/ask"
-	"github.com/oknormal/cloudready-ground-control/internal/fake"
-	"github.com/oknormal/cloudready-ground-control/internal/private"
-	"github.com/oknormal/cloudready-ground-control/internal/protocol"
-	"github.com/oknormal/cloudready-ground-control/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/fake"
+	"github.com/oknormal/cloudready-outpost/internal/private"
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // dirs makes folders in the folder of the agents, and gives them without links, as an agent gets them.
@@ -53,7 +53,7 @@ func (r *trial) stops(n int) {
 	fake.Eventually(r.t, "it stopped", func() bool { return len(r.Look().Agents) == 0 })
 }
 
-// again starts Ground Control anew, for the nth connection. The one before has to be there already, or nobody knows which of them is the nth.
+// again starts Outpost anew, for the nth connection. The one before has to be there already, or nobody knows which of them is the nth.
 func (r *trial) again(connection int) {
 	r.t.Helper()
 	r.quit()
@@ -81,7 +81,7 @@ func TestWhereAnAgentStarts(t *testing.T) {
 		t.Errorf("there are two of that name, and it starts in %s", at)
 	}
 
-	// Where the agent says that it works is where the next one starts, also after Ground Control was started again.
+	// Where the agent says that it works is where the next one starts, also after Outpost was started again.
 	if err := a.Host.Project(docs); err != nil {
 		t.Fatal(err)
 	}
