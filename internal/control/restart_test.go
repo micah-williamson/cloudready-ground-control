@@ -223,8 +223,9 @@ func TestOutpostEndsWhileItRestarts(t *testing.T) {
 	r.restarts(1)
 	<-began
 	r.quit()
-	if got := r.server.States("start_1"); strings.Contains(got, "failed") || len(r.Look().Lost) != 0 {
-		t.Error(got)
+	r.states("start_1", "starting running cut-off") // so CloudReady starts it again with the next Outpost
+	if l := r.Look().Lost; len(l) != 0 {
+		t.Errorf("%+v", l)
 	}
 	if n, err := r.Restart("in a test"); n != 0 || err == nil {
 		t.Error("it restarts agents after its end")
