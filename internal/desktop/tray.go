@@ -26,7 +26,7 @@ func (Desktop) Show(over <-chan struct{}, c *control.Control, quit func()) {
 		systray.SetTitle(name) // before Run, which takes the id of the icon from it
 	}
 	t := &tray{c: c, pressed: make(chan struct{}, 1)}
-	t.hands = view.Hands{Control: c, Quit: quit, ChooseFolder: Desktop{}.ChooseFolder, Where: "in the menu",
+	t.hands = view.Hands{Control: c, Quit: quit, Where: "in the menu",
 		Browse: func(address string) error { return open(address, c.Log) }}
 	systray.SetOnOpen(t.opened)
 	systray.Run(func() {

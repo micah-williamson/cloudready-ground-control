@@ -177,7 +177,7 @@ func TestSettings(t *testing.T) {
 	if v.Limit != 6 || !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 50}) || v.MostAgents != 50 || v.Locked {
 		t.Errorf("%+v", v)
 	}
-	if !slices.Equal(v.Folders, []string{filepath.Join("~", "dev")}) || !slices.Equal(v.Refused, []string{"a.example", "b.example"}) || v.Others.Settings != nil {
+	if !slices.Equal(v.Folders, []Folder{{Path: filepath.Join("~", "dev")}}) || !slices.Equal(v.Refused, []string{"a.example", "b.example"}) || v.Others.Settings != nil {
 		t.Errorf("%+v", v)
 	}
 	if got := words(v.Sandbox); got != "Sandbox: On\nAgent’s internet: Allow\nBrowser, localhost: Restricted ports\nBrowser, public internet: Ask" {

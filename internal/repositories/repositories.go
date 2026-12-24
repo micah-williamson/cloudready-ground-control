@@ -153,6 +153,45 @@ func Paths(ctx context.Context, folder string) ([]string, error) {
 	return paths, nil
 }
 
+// Together gives the folders in a folder that belong to the repository that a path is in: its own, and that of each of its worktrees. It gives none for a
+// path in no repository, and an error when it isn't sure.
+func Together(ctx context.Context, folder, path string) ([]string, error) {
+	found, err := Find(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	of, err := found.Of(path)
+	if err != nil {
+		if of.Path == "" && !found.around(path) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	all := []string{}
+	for _, p := range found.Places {
+		if p.Broken == nil && p.Common == of.Common {
+			all = append(all, p.Path)
+		}
+	}
+	// One whose own folder isn't among them is a worktree of something elsewhere
+	if !slices.ContainsFunc(found.Places, func(p Place) bool { return p.Broken == nil && !p.Worktree && p.Common == of.Common }) {
+		return nil, fmt.Errorf("the repository of %s isn't in %s", path, folder)
+	}
+	return all, nil
+}
+
+// around says whether there is a .git in a path, or in a folder of f above it.
+func (f Found) around(path string) bool {
+	for p := path; ; p = filepath.Dir(p) {
+		if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+			return true
+		}
+		if p == f.Folder || filepath.Dir(p) == p {
+			return false
+		}
+	}
+}
+
 // At says what the .git in exactly this folder is. With an error, the Place still has what is known.
 func At(path string) (Place, error) {
 	path, err := filepath.EvalSymlinks(path)

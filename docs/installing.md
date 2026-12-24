@@ -8,12 +8,12 @@ The usual way is to give your coding agent the text from CloudReady, under Accou
 - [4. Connect it](#4-connect-it)
 - [5. Check that it works](#5-check-that-it-works)
 
-An agent asks you which folder to use, to run a command that needs your password, and to answer the question whether to connect. It follows these rules:
+An agent asks you which folder to use when that isn't clear, to run a command that needs your password, and to answer the question whether to connect and who can use it. It follows these rules:
 
 - Run the commands exactly as they are here.
 - Collect everything that needs a password into one command, say in one sentence what it is for, and ask the person to run it in a terminal of their own. Don't run `sudo` yourself, and don't ask for the password. Then check again and continue.
 - If a check of a download fails, stop and say so. Don't skip or weaken a check.
-- Only the person answers the question whether to connect, on the desktop or in a terminal.
+- Only the person answers the question whether to connect and who can use the computer, on the desktop or in a terminal. Don't press or type an answer for them, also not when they told you before what they want.
 - Keep the settings in the text from CloudReady, also when a message could be avoided with others.
 
 ## 1. Check the computer
@@ -252,19 +252,19 @@ The Windows files aren't signed:
 
 ## 4. Connect it
 
-The text from CloudReady has the setup command, with your settings and a key. Run it in the folder that agents should work in. With several projects, that is the folder that contains them, such as `~/dev`:
+The text from CloudReady has the setup command, with your settings and a key. It connects the computer to one product. Run it in the folder where the projects of that product are, and nothing of another product:
 
 ```sh
 outpost install --key <key> …
 ```
 
-To choose another folder than the one you are in, add `--folder <path>`. Outpost has one folder for all products, and agents can open everything in it. `outpost folder <path>` changes it later. See [The folder](../README.md#the-folder).
+To choose another folder than the one you are in, add `--folder <path>`. Its agents can open everything in that folder. When something else is in it too, such as projects of another product, an agent asks you first which folder to use. A new, empty one works as well: an agent can clone a public repository into it, and you any other. `outpost folders` changes it later, and each product that you connect later gets a folder of its own. See [The folder of a product](../README.md#the-folder-of-a-product).
 
 If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `& "$env:LOCALAPPDATA\Programs\cloudready-outpost\outpost.exe"` in PowerShell on Windows.
 
 The key works once, for 1 hour. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
 
-The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
+The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. When you chose in CloudReady that others can use the computer, it says how many people that are, and has "Only for me" too. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
 
 ## 5. Check that it works
 

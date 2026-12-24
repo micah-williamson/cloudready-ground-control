@@ -151,9 +151,9 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// Another folder.
 	os.Mkdir(filepath.Join(filepath.Dir(r.Folder), "blog"), 0o700)
 	r.person.Answers <- ask.Yes
-	has(t, r.must("folder", "~/blog"), "Agents work in "+filepath.Join("~", "blog"), "from now on")
-	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "blog") {
-		t.Errorf("%q", hello.Folder)
+	has(t, r.must("folder", "~/blog"), "Agents of Shop work in "+filepath.Join("~", "blog"), "from now on")
+	if r.works() != filepath.Join("~", "blog") {
+		t.Error(r.works())
 	}
 
 	has(t, r.must("permissions", "--deploy", "never"), "from now on")
@@ -161,7 +161,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	if got := r.must("websites"); !strings.Contains(got, "docs.example.com\n") || strings.Contains(got, "gitlab.com") {
 		t.Error(got)
 	}
-	if hello := r.server.Connected(3); hello.Permissions.Deploy != protocol.Never || hello.Permissions.NewChat != protocol.Ask {
+	if hello := r.server.Connected(2); hello.Permissions.Deploy != protocol.Never || hello.Permissions.NewChat != protocol.Ask {
 		t.Errorf("%+v", hello.Permissions)
 	}
 
@@ -185,7 +185,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	has(t, r.must("stop"), "isn't running")
 	has(t, r.must("status"), "Not running")
 	r.must("start")
-	r.server.Connected(4)
+	r.server.Connected(3)
 
 	has(t, r.must("uninstall"), "/opt/cloudready-outpost")
 	r.service.over.Wait()
@@ -506,6 +506,9 @@ func TestFolder(t *testing.T) {
 			t.Errorf("%q was taken", bad)
 		}
 	}
+	r.person.Answers <- ask.Yes
+	has(t, r.must("folder", "."), "Agents of Shop work in "+shop) // the folder of all becomes its own
+	asked++
 	has(t, r.must("folder", "."), "already")
 	if len(r.person.Asked()) != asked {
 		t.Error("asked about something that can't be done, or that is so")
@@ -514,9 +517,9 @@ func TestFolder(t *testing.T) {
 
 	r.Repositories = func(context.Context, string) ([]string, error) { return []string{"a", "b"}, nil }
 	r.person.Answers <- ask.Yes
-	has(t, r.must("folder", "../dev"), "Agents work in "+filepath.Join("~", "dev"), "There are 2 Git repositories in it.")
+	has(t, r.must("folder", "../dev"), "Agents of Shop work in "+filepath.Join("~", "dev"), "There are 2 Git repositories in it.")
 	q := r.person.Asked()[asked]
-	want := ask.Question{Title: "Change the folder?", Yes: "Change", No: "Cancel", Text: "Agents for all of your products can then open everything in " +
+	want := ask.Question{Title: "Change the folder?", Yes: "Change", No: "Cancel", Text: "Agents of Shop can then open everything in " +
 		filepath.Join("~", "dev") + ", including keys in files such as .env."}
 	if noSandbox() {
 		want.Text += " There is no sandbox on this system, so they can open whatever you can."
@@ -525,8 +528,8 @@ func TestFolder(t *testing.T) {
 		t.Errorf("asked %+v", q)
 	}
 	kept(filepath.Join("~", "dev"))
-	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "dev") {
-		t.Errorf("%q", hello.Folder)
+	if r.works() != filepath.Join("~", "dev") {
+		t.Error(r.works())
 	}
 
 	// Gone
@@ -534,7 +537,7 @@ func TestFolder(t *testing.T) {
 	has(t, r.must("folder"), "isn't there any more")
 
 	// Without a folder, such as after an update from a version with several of them, no agent starts.
-	r.Store.Change(func(s *settings.Settings) error { s.CommonFolder = ""; return nil })
+	r.Store.Change(func(s *settings.Settings) error { s.Products[0].Folder = ""; return nil })
 	has(t, r.must("folder"), "Shop: no folder yet")
 	has(t, r.must("status"), "Shop: no folder yet")
 	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})

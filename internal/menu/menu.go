@@ -52,8 +52,13 @@ func Of(v view.State) []Item {
 	} else if v.Status.Text == "Connecting" {
 		menu.gray("trouble", v.Status.Text)
 	}
-	if len(v.Needs) > 0 {
+	if len(v.Joining)+len(v.Needs) > 0 {
 		menu.line("needs")
+		if len(v.Joining) == 1 {
+			menu.add(Item{Key: "joining", Text: v.Joining[0].Title, Gray: v.Ending, Press: view.Action{Do: view.AskProducts}})
+		} else if len(v.Joining) > 1 {
+			menu.add(Item{Key: "joining", Text: fmt.Sprintf("%d products wait for your answer", len(v.Joining)), Gray: v.Ending, Press: view.Action{Do: view.AskProducts}})
+		}
 		for _, a := range v.Needs {
 			menu.add(agent(a, v.Ending))
 		}
@@ -80,8 +85,8 @@ func Of(v view.State) []Item {
 	if len(v.Settings.Others.Settings) > 0 {
 		menu.add(Item{Key: "others", Text: "Agents of others", Gray: locked, Items: group(v.Settings.Others)})
 	}
-	if !v.Off {
-		menu.add(folder(v.Settings))
+	if !v.Off && len(v.Settings.Folders) > 0 {
+		menu.add(Item{Key: "folders", Text: "Folders", Gray: locked, Items: folders(v.Settings)})
 	}
 	if len(v.Settings.Refused) > 0 {
 		menu.add(refused(v.Settings))
@@ -236,17 +241,23 @@ func notes(all []string) []Item {
 	return in
 }
 
-// folder is the one that agents work in, or how many there are.
-func folder(s view.Settings) Item {
-	text := "none yet"
-	switch len(s.Folders) {
-	case 0:
-	case 1:
-		text = shortFolder(s.Folders[0])
-	default:
-		text = view.Number(len(s.Folders), "folder")
+// folders has the one of each product.
+func folders(s view.Settings) []Item {
+	in := list{{Key: "about", Text: "Press one to choose another folder", Gray: true}}
+	for _, f := range s.Folders {
+		name, path := short(f.Name), "none yet"
+		if f.ID == "" {
+			name = "All products"
+		}
+		if f.Path != "" {
+			path = shortFolder(f.Path)
+		}
+		if f.With > 0 {
+			path += ", with " + view.Number(f.With, "other product")
+		}
+		in.add(Item{Key: "product " + f.ID, Text: name + ": " + path, Press: view.Action{Do: view.ChooseFolder, ID: f.ID}})
 	}
-	return Item{Key: "folder", Text: "Folder: " + text, Gray: s.Locked, Press: view.Action{Do: view.ChooseFolder}}
+	return in
 }
 
 // refused has the websites that agents couldn't open. A name is always there in full: the start of one says nothing about whose it is.

@@ -160,6 +160,20 @@ func TestNotification(t *testing.T) {
 		t.Error(n.shown[0])
 	}
 
+	// One with a third button
+	third := q
+	third.Other = "Later"
+	got := make(chan ask.Answer, 1)
+	go func() {
+		answer, _ := (Desktop{}).Ask(t.Context(), third)
+		got <- answer
+	}()
+	fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == 4 })
+	c.Emit(notesPath, notes+".ActionInvoked", uint32(4), "other")
+	if answer := <-got; answer != ask.Other || !strings.HasSuffix(n.shown[3], "|yes,Start,other,Later,no,Not now") {
+		t.Errorf("%v: %s", answer, n.shown[3])
+	}
+
 	// It is taken back before the desktop has said which one it is
 	n.mu.Lock()
 	n.slow = 100 * time.Millisecond
@@ -173,11 +187,30 @@ func TestNotification(t *testing.T) {
 			t.Errorf("%v, %v", got, err)
 		}
 	}()
-	fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == 4 })
+	fake.Eventually(t, "it is shown", func() bool { shown, _ := n.count(); return shown == 5 })
 	stop()
 	<-over
 	if _, open := n.count(); open != before {
 		t.Error("the question is still there")
+	}
+}
+
+func TestZenity(t *testing.T) {
+	folder := t.TempDir()
+	t.Setenv("PATH", folder)
+	t.Setenv("DISPLAY", ":99")
+	q := ask.Question{Title: "Connect?", Text: "-- <b>Shop</b>", Yes: "Connect", No: "Don’t connect", Other: "Only for me"}
+	for then, want := range map[string]ask.Answer{"exit 0": ask.Yes, "exit 1": ask.No, "echo Only for me; exit 1": ask.Other, "echo Something; exit 1": ask.No} {
+		script := "#!/bin/sh\necho \"$@\" > '" + folder + "/asked'\n" + then + "\n"
+		if err := os.WriteFile(filepath.Join(folder, "zenity"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := zenity(t.Context(), q); got != want || err != nil {
+			t.Errorf("%s: %v, %v", then, got, err)
+		}
+		if asked, _ := os.ReadFile(folder + "/asked"); !strings.Contains(string(asked), "--extra-button=Only for me") || !strings.Contains(string(asked), "--no-markup") {
+			t.Errorf("%s", asked)
+		}
 	}
 }
 
@@ -186,6 +219,7 @@ func TestChooseFolder(t *testing.T) {
 	c := ownBus(t)
 	n := &notifications{can: []string{"body", "body-markup", "actions"}}
 	own(t, c, notes, notesPath, n)
+	const prompt = "Choose the folder of Shop"
 	dialogs, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
 	t.Setenv("PATH", dialogs)
 	// dialog puts a program there that writes down how it was called, and then does what `then` says.
@@ -200,7 +234,7 @@ func TestChooseFolder(t *testing.T) {
 		t.Helper()
 		os.Remove(asked)
 		before, _ := n.count()
-		got, err := (Desktop{}).ChooseFolder(t.Context(), "/home/sam/dev")
+		got, err := (Desktop{}).ChooseFolder(t.Context(), prompt, "/home/sam/dev")
 		if err != nil || got != want {
 			t.Errorf("%q, %v", got, err)
 		}
@@ -209,7 +243,7 @@ func TestChooseFolder(t *testing.T) {
 		for line := range strings.Lines(string(made)) {
 			program, _, _ := strings.Cut(line, " ")
 			programs = append(programs, program)
-			has := "--file-selection --directory --title=" + folderPrompt + " --filename=/home/sam/dev/"
+			has := "--file-selection --directory --title=" + prompt + " --filename=/home/sam/dev/"
 			if program == "kdialog" {
 				has = "--getexistingdirectory /home/sam/dev"
 			}
@@ -224,7 +258,7 @@ func TestChooseFolder(t *testing.T) {
 			t.Errorf("told: %v", after > before)
 		}
 	}
-	const command = "To change the folder|Run: outpost folder &lt;path&gt;|"
+	const command = prompt + "|Run in a terminal: outpost connect, or: outpost folders|"
 
 	// Without a screen, no dialog is tried.
 	dialog("zenity", "echo /home/sam/other")
@@ -443,7 +477,7 @@ func TestTray(t *testing.T) {
 	}
 
 	see("office-desktop: No agents")
-	see("Folder: " + filepath.Join("~", "shop"))
+	see("Folders > Shop: " + filepath.Join("~", "shop"))
 	see("Permissions > Deploy: Ask > *Ask")
 	press("Permissions > Deploy: Ask > Never")
 	see("Permissions > Deploy: Never > *Never")

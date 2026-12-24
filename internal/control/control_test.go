@@ -42,6 +42,8 @@ type trial struct {
 	terminals func(server string) control.Terminals
 	open      func(address string) error // in the browser
 	show      func(protocol.Shown)
+	pick      control.Picker
+	together  func(ctx context.Context, folder, path string) ([]string, error)
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
@@ -81,7 +83,23 @@ func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	if err := r.store.LogIn(credential); err != nil {
 		t.Fatal(err)
 	}
+	r.knows()
 	r.run()
+}
+
+// knows makes CloudReady know the products of the settings, all of them only for the runner.
+func (r *trial) knows() {
+	s, err := r.store.Load()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var all []protocol.ForProduct
+	for _, p := range s.Products {
+		all = append(all, protocol.ForProduct{ID: p.ID, Name: p.Name, Others: protocol.Nobody})
+	}
+	if len(all) > 0 {
+		r.server.Has(all...)
+	}
 }
 
 func (r *trial) change(change func(*settings.Settings)) {
@@ -93,7 +111,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Show: r.show})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show})
 	if err != nil {
 		r.t.Fatal(err)
 	}

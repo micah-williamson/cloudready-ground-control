@@ -16,8 +16,8 @@ type Settings struct {
 	MostAgents int
 	// Permissions, Sandbox and Others are what agents may do. Others is only there while agents of others can start here.
 	Permissions, Sandbox, Others Group
-	// Folders are all that agents work in, as people see them.
-	Folders []string
+	// Folders are where agents work, one for each product.
+	Folders []Folder
 	// Refused are websites that agents couldn't open, and that the person can add to the list.
 	Refused []string
 	Account string
@@ -44,6 +44,16 @@ type Setting struct {
 	Gray bool
 }
 
+// Folder is where the agents of a product work.
+type Folder struct {
+	// ID is that of the product, and what ChooseFolder names. It is empty, and so is Name, for the one of all products with a CloudReady that doesn't name them.
+	ID, Name string
+	// Path is how people see it, or empty while there is none.
+	Path string
+	// With is how many other products are in the same one.
+	With int
+}
+
 // Value is one that a setting can have.
 type Value struct{ Value, Word string }
 
@@ -54,8 +64,19 @@ func settingsOf(s control.State) Settings {
 		Limit: s.Settings.AgentLimit, Limits: s.Settings.AgentLimits(), MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
 		Locked: s.Broken != "" || s.Ending,
 	}
-	for _, folder := range s.Settings.Folders() {
-		v.Folders = append(v.Folders, settings.Show(folder))
+	for _, p := range s.Settings.Products {
+		one := Folder{ID: p.ID, Name: p.Name}
+		folder, own := s.Settings.FolderOf(p.ID)
+		if folder != "" {
+			one.Path = settings.Show(folder)
+		}
+		if !own {
+			one.With = max(0, len(s.Settings.Common())-1)
+		}
+		v.Folders = append(v.Folders, one)
+	}
+	if len(v.Folders) == 0 && s.Settings.CommonFolder != "" {
+		v.Folders = []Folder{{Path: settings.Show(s.Settings.CommonFolder)}}
 	}
 	for _, name := range s.Refused {
 		if name != "" {

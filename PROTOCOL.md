@@ -88,7 +88,7 @@ Outpost writes in its log that it refused something, and of what type, but not w
 | A message from CloudReady | At most 64 KB |
 | A message from the computer | At most 128 KB |
 
-Lengths are in characters (Unicode code points), not in bytes. **A name is only ever shown.** It is never part of a command, a path or an address.
+Lengths are in characters (Unicode code points), not in bytes. **A name is only ever shown.** It is never part of a command, a path or an address, with one exception: Outpost suggests a new folder for a product, such as `~/products/lumen-shop`. It takes only the letters and digits of the name for that, and makes the folder only when the person at the computer agrees to it.
 
 ## From CloudReady
 
@@ -134,7 +134,7 @@ All products that this computer is connected to. It comes after each `connected`
 | `others` | Who else should be able to use the computer for it, as the person who runs it chose in CloudReady: `none`, `people` for single people, or `everyone` in the product, also who joins later |
 | `people` | How many that are now, 0 to 100,000. It is only for the question |
 
-At most 50. **Being in this list opens nothing.** For a new product, and when `others` isn't `none` any more, Outpost asks the person at this computer. Only their yes there counts, and closing the question isn't a yes. They can also agree to the product and not to agents of others: that counts, whatever CloudReady says. Then they choose the folder of the product. Until then no agent starts for it.
+At most 50. **Being in this list opens nothing.** For a new product, and when `others` isn't `none` any more, Outpost asks the person at this computer. Only their yes there counts, and closing the question isn't a yes. They can also agree to the product and not to agents of others: that counts, whatever CloudReady says. Then they choose the folder of the product: a new, empty one, or one that is there and has no other product in it or around it. Until then no agent starts for it.
 
 A product that isn't in the list any more is disconnected. Its agents here stop, and what was agreed to about it is forgotten. Its folder stays as it is.
 
@@ -784,7 +784,7 @@ With the credential. Logs this computer out: the credential ends. 204, and 401 w
 
 ## Logging in again
 
-A computer that was logged out keeps its folders and permissions. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. Outpost never asks for a password or a code from an email.
+A computer that was logged out keeps its permissions, and remembers which product was in which folder. "Log in" brings it back without a new setup: a person says yes in the browser, where they are logged in to CloudReady. To CloudReady it is a new computer then, connected to no product. Each one that is connected again is asked about at the computer again, with the folder that it had before as the suggestion. Outpost never asks for a password or a code from an email.
 
 ### `POST /api/outpost/login`
 

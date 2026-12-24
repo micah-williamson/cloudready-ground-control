@@ -84,7 +84,7 @@ func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 		if named := hashes(c.movable()); !slices.Equal(named, c.named) {
 			c.named = named
 			c.out.Put(protocol.Terminals{Terminals: named})
-			maps.DeleteFunc(c.asked, func(hash string, _ bool) bool { return !slices.Contains(named, hash) })
+			maps.DeleteFunc(c.migrating, func(hash string, _ bool) bool { return !slices.Contains(named, hash) })
 			c.tell()
 		}
 	}
@@ -153,7 +153,7 @@ func (c *Control) terminals() []Terminal {
 	}
 	for _, t := range c.movable() {
 		if !slices.ContainsFunc(c.live, func(a *agent) bool { return a.takes != nil && a.takes.Hash == t.Hash }) {
-			list = append(list, Terminal{Hash: t.Hash, Folder: settings.Show(t.Folder), Asked: c.asked[t.Hash]})
+			list = append(list, Terminal{Hash: t.Hash, Folder: settings.Show(t.Folder), Asked: c.migrating[t.Hash]})
 		}
 	}
 	return list
@@ -168,10 +168,10 @@ func (c *Control) Migrate(hash string) bool {
 		return false
 	}
 	c.log("Asked CloudReady to migrate the agent in a terminal in %s", c.terminals()[i].Folder)
-	if c.asked == nil {
-		c.asked = map[string]bool{}
+	if c.migrating == nil {
+		c.migrating = map[string]bool{}
 	}
-	c.asked[hash] = true
+	c.migrating[hash] = true
 	c.out.Put(protocol.Migrate{Terminal: hash})
 	c.tell()
 	return true

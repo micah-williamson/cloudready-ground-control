@@ -230,30 +230,51 @@ func (s Store) Usable(folder string, programs ...string) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s isn't a folder", Show(full))
 	}
-	home, err := os.UserHomeDir()
+	if err := s.refuses(full, programs); err != nil {
+		return "", err
+	}
+	return full, nil
+}
+
+// New is Usable for a folder that isn't there yet. It gives where that would be, and makes nothing.
+func (s Store) New(folder string, programs ...string) (string, error) {
+	full, err := filepath.Abs(folder)
 	if err != nil {
 		return "", err
 	}
+	full = resolved(full)
+	if err := s.refuses(full, programs); err != nil {
+		return "", err
+	}
+	return full, nil
+}
+
+// refuses says why agents can't work in a folder, or nothing.
+func (s Store) refuses(full string, programs []string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
 	const instead = "Choose a folder for your projects, such as ~/dev"
 	if filepath.Dir(full) == full || holds(full, home) {
-		return "", fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
+		return fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
 	}
 	if holds(s.Folder, full) || holds(full, s.Folder) {
-		return "", fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
+		return fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
 	}
 	if name, private := privateFolder(home, full); private {
-		return "", fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)
+		return fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)
 	}
 	if systemFolder(full) {
-		return "", fmt.Errorf("%s is a folder of the system. %s", Show(full), instead)
+		return fmt.Errorf("%s is a folder of the system. %s", Show(full), instead)
 	}
 	for _, program := range programs {
 		if program != "" && (holds(full, program) || holds(full, resolved(program))) {
-			return "", fmt.Errorf("%s has the program %s in it, which runs outside of the sandbox, so an agent could replace it. Move the program, or choose another folder",
+			return fmt.Errorf("%s has the program %s in it, which runs outside of the sandbox, so an agent could replace it. Move the program, or choose another folder",
 				Show(full), Show(program))
 		}
 	}
-	return full, nil
+	return nil
 }
 
 // holds says whether path is the folder or something in it. It compares the files themselves, so that other upper and lower case, or another way to

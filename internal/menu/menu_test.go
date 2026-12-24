@@ -66,8 +66,7 @@ func text(items []Item) string {
 
 func same(t *testing.T, got, want string) {
 	t.Helper()
-	want = strings.ReplaceAll(strings.TrimSpace(want), "~/dev", filepath.Join("~", "dev"))
-	if got != want {
+	if want = strings.TrimSpace(want); filepath.ToSlash(got) != want {
 		t.Errorf("got\n%s\n\nwant\n%s", got, want)
 	}
 }
@@ -94,7 +93,7 @@ func all(items []Item) []Item {
 
 func TestAsDrawn(t *testing.T) {
 	s := state(runs("Gift wrapping", true), runs("Console agent, Shop", false))
-	s.Settings.Products = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}
+	s.Settings.Products = []settings.Product{{ID: "prod_shop", Name: "Shop", Folder: filepath.Join(s.Settings.CommonFolder, "shop"), Others: protocol.Yes}}
 	s.Terminals = []control.Terminal{{Hash: strings.Repeat("a", 64), Folder: "~/dev/shop"}, {Hash: strings.Repeat("b", 64), Folder: "~/dev/blog", Asked: true}}
 	same(t, text(of(s)), `
 (sam-desktop: 2 of 6 agents, 1 working)
@@ -190,7 +189,9 @@ Agents of others
     They are asked
     Never
   (They never may more than your own agents)
-Folder: ~/dev
+Folders
+  (Press one to choose another folder)
+  Shop: ~/dev/shop
 ---
 Stop all agents
 Log out sam@example.com
@@ -206,7 +207,7 @@ func top(s control.State) string {
 	return text(items)
 }
 
-const rest = "---\nOpen CloudReady\n---\nAgent limit: 6\nPermissions\nFolder: ~/dev\n---\n"
+const rest = "---\nOpen CloudReady\n---\nAgent limit: 6\nPermissions\nFolders\n---\n"
 
 func TestWhatIsGoingOn(t *testing.T) {
 	waits := control.Agent{Start: "start_1", Chat: "chat_1", Product: "Shop", State: protocol.Waiting}
@@ -242,10 +243,10 @@ New chat in Shop (starting)
 	same(t, top(s), "(sam-desktop: Logged out)\n(The code is KDRT-4821)\nLog in\n---\nOpen CloudReady\n---\nAgent limit: 6\nPermissions\n---\nQuit Outpost")
 	s = state()
 	s.Broken = "a comma is missing"
-	same(t, top(s), "(sam-desktop: No agents)\n(The settings are broken, so no agent starts)\n---\nOpen CloudReady\n---\n(Agent limit: 6)\n(Permissions)\n(Folder: ~/dev)\n---\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
+	same(t, top(s), "(sam-desktop: No agents)\n(The settings are broken, so no agent starts)\n---\nOpen CloudReady\n---\n(Agent limit: 6)\n(Permissions)\n(Folders)\n---\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
 	s = state(runs("a", true))
 	s.Ending = true
-	same(t, top(s), "(sam-desktop: Stopping…)\n---\n(Shop)\n(a (working))\n---\nOpen CloudReady\n---\n(Agent limit: 6)\n(Permissions)\n(Folder: ~/dev)\n---\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
+	same(t, top(s), "(sam-desktop: Stopping…)\n---\n(Shop)\n(a (working))\n---\nOpen CloudReady\n---\n(Agent limit: 6)\n(Permissions)\n(Folders)\n---\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
 }
 
 func TestPress(t *testing.T) {
@@ -255,20 +256,20 @@ func TestPress(t *testing.T) {
 	s.Refused = [control.Refused]string{2: "a.example"}
 	menu := of(s)
 	for text, want := range map[string]view.Action{
-		"Works (working)":                      {},
-		"Open chat":                            {Do: view.OpenChat, ID: "start_Works"},
-		"Open page":                            {Do: view.OpenPage, ID: "start_Works"},
-		"Stop this agent":                      {Do: view.Stop, ID: "start_Works"},
-		"In ~/shop":                            {Do: view.Migrate, ID: "abc"},
-		"Open CloudReady":                      {Do: view.OpenSite},
-		"15":                                   {Do: view.Limit, Value: "15"},
-		"Restricted ports":                     {Do: view.Set, ID: "browser-localhost", Value: "own-ports"},
-		"Off":                                  {Do: view.Set, ID: "sandbox", Value: "off"},
-		"Folder: " + filepath.Join("~", "dev"): {Do: view.ChooseFolder},
-		"Add a.example":                        {Do: view.AddSite, ID: "a.example"},
-		"Stop all agents":                      {Do: view.StopAll},
-		"Log out sam@example.com":              {Do: view.LogOut},
-		"Quit Outpost":                         {Do: view.Quit},
+		"Works (working)":  {},
+		"Open chat":        {Do: view.OpenChat, ID: "start_Works"},
+		"Open page":        {Do: view.OpenPage, ID: "start_Works"},
+		"Stop this agent":  {Do: view.Stop, ID: "start_Works"},
+		"In ~/shop":        {Do: view.Migrate, ID: "abc"},
+		"Open CloudReady":  {Do: view.OpenSite},
+		"15":               {Do: view.Limit, Value: "15"},
+		"Restricted ports": {Do: view.Set, ID: "browser-localhost", Value: "own-ports"},
+		"Off":              {Do: view.Set, ID: "sandbox", Value: "off"},
+		"All products: " + filepath.Join("~", "dev"): {Do: view.ChooseFolder},
+		"Add a.example":           {Do: view.AddSite, ID: "a.example"},
+		"Stop all agents":         {Do: view.StopAll},
+		"Log out sam@example.com": {Do: view.LogOut},
+		"Quit Outpost":            {Do: view.Quit},
 	} {
 		if got := find(t, menu, text).Press; got != want {
 			t.Errorf("%s: %+v", text, got)
@@ -365,22 +366,50 @@ func TestLongNames(t *testing.T) {
 	find(t, menu, "Add "+strings.Repeat("a", 80)+".example")
 }
 
-func TestFolderEntry(t *testing.T) {
+func TestFolders(t *testing.T) {
 	s := state()
-	s.Settings.CommonFolder = ""
-	if got := find(t, of(s), "Folder: none yet"); got.Gray || got.Press != (view.Action{Do: view.ChooseFolder}) {
+	home, _ := os.UserHomeDir()
+	entries := func() string { return text(find(t, of(s), "Folders").Items) }
+	same(t, entries(), "(Press one to choose another folder)\nAll products: ~/dev") // a CloudReady from before
+	s.Settings.Products = []settings.Product{{ID: "prod_shop", Name: "Shop"}, {ID: "prod_blog", Name: "Blog"}, {ID: "prod_notes", Name: "Notes", Folder: filepath.Join(home, "notes")}}
+	same(t, entries(), "(Press one to choose another folder)\nShop: ~/dev, with 1 other product\nBlog: ~/dev, with 1 other product\nNotes: ~/notes")
+	if got := find(t, of(s), "Notes: "+filepath.Join("~", "notes")); got.Press != (view.Action{Do: view.ChooseFolder, ID: "prod_notes"}) {
 		t.Errorf("%+v", got)
 	}
-	s.Settings.Products = []settings.Product{{ID: "prod_a", Folder: "/home/sam/a"}, {ID: "prod_b", Folder: "/home/sam/b"}}
-	find(t, of(s), "Folder: 2 folders")
-	s.Settings.Products = nil
+	s.Settings.CommonFolder = ""
+	same(t, entries(), "(Press one to choose another folder)\nShop: none yet\nBlog: none yet\nNotes: ~/notes")
 	// The end of a long one says the most.
-	home, _ := os.UserHomeDir()
-	s.Settings.CommonFolder = filepath.Join(home, strings.Repeat("a", 90), "projects")
-	at := slices.IndexFunc(of(s), func(item Item) bool { return item.Press.Do == view.ChooseFolder })
-	got := []rune(strings.TrimPrefix(of(s)[at].Text, "Folder: "))
+	s.Settings.Products[2].Folder = filepath.Join(home, strings.Repeat("a", 90), "projects")
+	got := []rune(strings.TrimPrefix(find(t, of(s), "Folders").Items[3].Text, "Notes: "))
 	if len(got) != longestFolder || got[0] != '…' || !strings.HasSuffix(string(got), filepath.Join("a", "projects")) {
 		t.Errorf("%d: %s", len(got), string(got))
+	}
+	s.Settings.Products = nil
+	if strings.Contains(text(of(s)), "Folders") {
+		t.Error("there are no folders yet")
+	}
+}
+
+func TestProductsThatWait(t *testing.T) {
+	s := state()
+	s.Open = []control.Joining{{Product: "prod_shop", Name: "Shop", Connected: true, Others: protocol.Everyone, Refused: true}}
+	if strings.Contains(text(of(s)), "Shop") {
+		t.Error("it asks again after \"Only for me\"")
+	}
+	s.Open = append(s.Open, control.Joining{Product: "prod_blog", Name: "Blog"})
+	if got := find(t, of(s), "Connect this computer to Blog?"); got.Gray || got.Press != (view.Action{Do: view.AskProducts}) {
+		t.Errorf("%+v", got)
+	}
+	if status := view.Of(s).Status.Text; status != "1 needs you" {
+		t.Error(status)
+	}
+	s.Open[0].Refused = false
+	find(t, of(s), "2 products wait for your answer")
+	s.Open = s.Open[:1]
+	find(t, of(s), "Let others use this computer for Shop?")
+	s.Link.State = link.LoggedOut
+	if strings.Contains(text(of(s)), "Shop") {
+		t.Error("it is there without a login")
 	}
 }
 

@@ -31,6 +31,8 @@ type State struct {
 	Status Status
 	// Trouble is why no agent can start, or nil.
 	Trouble *Trouble
+	// Joining are products that the person has to answer something about. AskProducts brings the questions to the desktop.
+	Joining []Joining
 	// Needs are the agents that wait for the person, of all products. They aren't in Products.
 	Needs []Agent
 	// Products have all other agents. One without agents isn't there.
@@ -105,6 +107,12 @@ type Question struct {
 	Yes, No string // what the answers are called
 }
 
+// Joining is a product that the person has to answer something about: whether this computer is connected to it, or whether others can use it here.
+type Joining struct {
+	ID    string // of the product
+	Title string // the question, such as "Connect this computer to Shop?"
+}
+
 // Terminal is an agent in a terminal. Outpost doesn't know which chat it is in.
 type Terminal struct {
 	ID string
@@ -132,13 +140,19 @@ func Of(s control.State) State {
 		}
 		v.Products[i].Agents = append(v.Products[i].Agents, one)
 	}
+	for _, j := range s.Open {
+		if !j.Refused && !v.Off {
+			q, _ := j.Question(s.Settings, false)
+			v.Joining = append(v.Joining, Joining{j.Product, q.Title})
+		}
+	}
 	for _, t := range s.Terminals {
 		v.Terminals = append(v.Terminals, Terminal{ID: t.Hash, Folder: t.Folder, Asked: t.Asked})
 	}
 	// Those that are answered here come first, and the products always have the same order
 	slices.SortStableFunc(v.Needs, func(a, b Agent) int { return min(len(b.Questions), 1) - min(len(a.Questions), 1) })
 	slices.SortStableFunc(v.Products, func(a, b Product) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	v.Status, v.Trouble = status(s, len(v.Needs))
+	v.Status, v.Trouble = status(s, len(v.Joining)+len(v.Needs))
 	return v
 }
 

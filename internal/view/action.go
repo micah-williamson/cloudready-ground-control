@@ -26,7 +26,8 @@ const (
 	LogIn        Do = "log-in"        //
 	LogOut       Do = "log-out"       //
 	Quit         Do = "quit"          //
-	ChooseFolder Do = "choose-folder" // opens the question of the system for a folder
+	ChooseFolder Do = "choose-folder" // ID is the product. Asks for its folder on the desktop
+	AskProducts  Do = "ask-products"  // brings the questions about products back to the desktop
 	Set          Do = "set"           // ID is the setting, and Value what it is from now on
 	Limit        Do = "limit"         // Value is the number
 	AddSite      Do = "add-site"      // ID is one of the refused websites
@@ -50,9 +51,8 @@ type Action struct {
 type Hands struct {
 	Control *control.Control
 	// Browse shows an address in the browser of the person.
-	Browse       func(address string) error
-	ChooseFolder control.Picker
-	Quit         func()
+	Browse func(address string) error
+	Quit   func()
 	// Where it was pressed, for the log: "in the menu".
 	Where string
 }
@@ -127,7 +127,12 @@ func (h Hands) do(a Action) error {
 	case Quit:
 		h.Quit()
 	case ChooseFolder:
-		c.ChooseFolder(h.ChooseFolder)
+		if !slices.ContainsFunc(settingsOf(now).Folders, func(f Folder) bool { return f.ID == a.ID }) {
+			return errGone
+		}
+		c.ChooseFolder(a.ID)
+	case AskProducts:
+		c.AskProducts()
 	case Set:
 		return c.Change("--"+a.ID+" "+a.Value+", "+h.Where, func(s *settings.Settings) error { return change(s, a.ID, a.Value) })
 	case Limit:

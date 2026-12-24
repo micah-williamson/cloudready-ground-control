@@ -133,6 +133,8 @@ func TestWhatIsPressed(t *testing.T) {
 		return strings.HasSuffix(server.States("start_2"), " stopped") && len(c.Look().Agents) == 2
 	})
 	cant(Action{Do: Stop, ID: "start_2"})
+	cant(Action{Do: ChooseFolder, ID: "prod_other"})
+	must(Action{Do: AskProducts})
 	cant(Action{Do: AddSite, ID: "evil.example"}) // it wasn't refused to anyone
 	cant(Action{Do: Migrate, ID: strings.Repeat("a", 64)})
 	cant(Action{Do: "run", Value: "rm"})
