@@ -235,7 +235,7 @@ type held struct {
 	size   Size
 	open   *Open // what it is open with, or opens with as soon as the page has its size
 	shown  bool
-	told   bool // Outpost knows that it is open
+	told   bool          // Outpost knows that it is open
 	left   time.Time     // when something else took the keyboard, and it closed for that
 	answer chan struct{} // closes when it is open, or closed again
 	idle   *time.Timer
