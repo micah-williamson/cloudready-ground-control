@@ -16,7 +16,7 @@ func withDocker(t *testing.T, c *Config, push docker.Push) {
 	if programs == "" {
 		leaveOut(t, "OUTPOST_TEST_DOCKER is no folder for the programs of Docker")
 	}
-	c.Docker = &Docker{Programs: programs, Images: filepath.Join(os.Getenv("HOME"), ".cache/outpost/images"), Push: push, Fetch: &docker.Fetcher{Folder: programs, Log: t.Logf}}
+	c.Docker = &Docker{Programs: programs, Images: filepath.Join(os.Getenv("HOME"), ".cache/outpost/images"), Push: push, Fetch: &docker.Fetcher{Folder: programs}}
 	if err := os.MkdirAll(c.Docker.Images, 0o700); err != nil {
 		t.Fatal(err)
 	}

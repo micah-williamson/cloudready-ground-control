@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 	"github.com/oknormal/cloudready-outpost/internal/sandbox"
@@ -245,10 +246,24 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	if box != nil && p.Deploy != protocol.Never {
 		deploying(say, job)
 	}
+	if box != nil && docker.Supported() {
+		withDocker(say, job)
+	}
 	if text := ofProject(job.Folder, at); text != "" {
 		say("\n%s", text)
 	}
 	return b.String()
+}
+
+// withDocker says what is different from the Docker that everybody knows.
+func withDocker(say func(string, ...any), job agents.Job) {
+	say("\n# Docker\n")
+	say("- `docker` works in your sandbox: it builds, runs, pulls and pushes images. It is only for you, and no other Docker can be reached. Images and layers are kept for the next agent of this product. The first use on a computer downloads about %d MB.", docker.Megabytes())
+	say("- Containers have the network of your sandbox. So leave out -p: their servers are at 127.0.0.1 with their own ports. There are no other networks and no Compose, so start what belongs together one by one.")
+	say("- They can only mount what is in your folder and in /tmp. Images for another platform can be built, which is slow, and not started.")
+	if job.Settings.Permissions.Internet == protocol.Listed {
+		say("- The websites of a registry have to be on the list too. For Docker Hub these are %s.", strings.Join(docker.Hub, ", "))
+	}
 }
 
 // deploying is how an agent deploys from its sandbox.
@@ -276,6 +291,10 @@ func deploying(say func(string, ...any), job agents.Job) {
 	case len(job.Logins) > 0:
 		say("- The person opened a login for deploying to all your commands, for reading. Only use it to deploy, and never show, copy or send what is in it.")
 	}
-	say("- Docker doesn't run in the sandbox. What needs it, such as building an image, goes through GitHub.")
+	if docker.Supported() {
+		say("- `docker push`, and a build with --push, are deploys too. Write them in the command itself, because a push from a script of yours is refused. `docker login` only counts for the command that it is in, so log in and push in one. `cdk` builds and pushes images by itself, also in the command below such a line.")
+	} else {
+		say("- Docker doesn't run in the sandbox on this kind of computer yet. What needs it, such as building an image, goes through GitHub.")
+	}
 	say("- Never ask the person to run a command, open a terminal, copy a key or edit a setting. When something can't work this way, say in the chat what is missing, and what you can do instead.")
 }

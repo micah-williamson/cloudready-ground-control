@@ -20,6 +20,7 @@ import (
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -906,7 +907,11 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}
-		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, "Docker doesn't run") && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
+		pushes := "Docker doesn't run"
+		if docker.Supported() {
+			pushes = "`docker push`"
+		}
+		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, pushes) && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
 			t.Errorf("%s: %s", c.is, got)
 		}
 	}

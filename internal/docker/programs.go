@@ -101,7 +101,6 @@ func others() set { return sets[runtime.GOARCH][1] }
 // what is fetched is written down above.
 type Fetcher struct {
 	Folder string
-	Log    func(format string, values ...any)
 
 	usual, others set // of a test
 	client        *http.Client
@@ -181,6 +180,13 @@ func (f *Fetcher) answer(c net.Conn) {
 	}
 }
 
+// Busy says whether something is being fetched, also when the agent that wanted it has ended.
+func (f *Fetcher) Busy() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.now) > 0
+}
+
 // get fetches a set, once for all that ask for it at the same time.
 func (f *Fetcher) get(s set) *getting {
 	f.mu.Lock()
@@ -197,9 +203,6 @@ func (f *Fetcher) get(s set) *getting {
 		ctx, end := context.WithTimeout(context.Background(), patience)
 		defer end()
 		g.err = f.fetch(ctx, s, g)
-		if g.err != nil && f.Log != nil {
-			f.Log("%s couldn't be downloaded: %v", s.about, g.err)
-		}
 		f.mu.Lock()
 		delete(f.now, s.name()) // so it is tried again after an error
 		f.mu.Unlock()

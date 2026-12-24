@@ -55,6 +55,12 @@ type Inside struct {
 	Keep   bool   // the images stay for the next agent
 }
 
+// Hub are the websites that Docker Hub needs. Which of the last two has an image depends on where the computer is.
+var Hub = []string{"registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "production.cloudflare.docker.com"}
+
+// Megabytes is what the first use downloads.
+func Megabytes() int64 { return usual().megabytes() }
+
 // Supported says whether agents have it on this system. On others nothing of it was built yet: gVisor only runs on Linux.
 func Supported() bool {
 	return runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
