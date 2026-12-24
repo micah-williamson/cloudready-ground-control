@@ -155,6 +155,9 @@ func (c *Control) Run(ctx context.Context) {
 	<-ctx.Done()
 	c.mu.Lock()
 	c.ending = true
+	for _, a := range c.live {
+		a.cut = a.ctx.Err() == nil
+	}
 	c.tell()
 	c.mu.Unlock()
 	c.over()
@@ -716,6 +719,7 @@ type agent struct {
 	back              chan struct{}       // closes when it is there again
 	ctx               context.Context
 	stop              context.CancelFunc
+	cut               bool // it only stops because Outpost ends: nobody had stopped it before
 	gone              chan struct{}
 }
 
@@ -959,6 +963,9 @@ func (c *Control) run(a *agent) {
 	var failure *agents.Failure
 	switch {
 	case a.ctx.Err() != nil:
+		if a.cut {
+			state = protocol.CutOff
+		}
 		c.log("Stopped %s", a.about())
 	case errors.Is(err, errDeclined):
 		state = protocol.Declined

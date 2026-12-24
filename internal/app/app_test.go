@@ -196,7 +196,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 
 	has(t, r.must("stop"), "stopped")
 	r.service.over.Wait()
-	if got := r.server.States("start_1"); got != "waiting starting running stopped" {
+	if got := r.server.States("start_1"); got != "waiting starting running cut-off" {
 		t.Error(got)
 	}
 	has(t, r.must("stop"), "isn't running")

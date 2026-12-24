@@ -283,4 +283,8 @@ func TestSpeaksWithAnOlderCloudReady(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"other"`) {
 		t.Errorf("wrote %s, %v", data, err)
 	}
+	data, err = Write(Agent{Start: "start_a", State: CutOff}, Waking)
+	if err != nil || !strings.Contains(string(data), `"stopped"`) {
+		t.Errorf("wrote %s, %v", data, err)
+	}
 }
