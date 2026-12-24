@@ -298,6 +298,7 @@ func (d *daemon) write() error {
 	images := filepath.Join(state(), "store")
 	mounts := []mount{{"/proc", "proc", "proc", nil}, {"/dev", "tmpfs", "tmpfs", nil}, {"/sys", "sysfs", "sysfs", nil}, {"/sys/fs/cgroup", "cgroup", "cgroup", nil},
 		{"/run", "tmpfs", "tmpfs", nil}, {data, "bind", images, []string{"rbind", "rw"}}, {"/programs", "bind", Programs, []string{"rbind", "ro"}},
+		{Folder, "bind", Folder, []string{"rbind", "ro"}},
 		{"/share", "bind", filepath.Dir(d.raw), []string{"rbind", "rw"}}, {"/tmp", "bind", "/tmp", []string{"rbind", "rw"}}}
 	if !strings.HasPrefix(d.in.Folder, "/tmp/") {
 		mounts = append(mounts, mount{d.in.Folder, "bind", d.in.Folder, []string{"rbind", "rw"}})
@@ -324,7 +325,7 @@ func (d *daemon) write() error {
 			"user": map[string]any{"uid": 0, "gid": 0}, "cwd": "/", "capabilities": has,
 			"rlimits": []any{map[string]any{"type": "RLIMIT_NOFILE", "hard": 65536, "soft": 65536}},
 			"env":     append(proxy(), "PATH="+in+":/programs/"+others().name(), "HOME=/root"),
-			"args": []string{in + "/dockerd", "--host=unix:///share/docker.sock", "--group=root", "--data-root=" + data, "--exec-root=/run/docker", "--pidfile=/run/docker.pid",
+			"args": []string{Command, asInit, in + "/dockerd", "--host=unix:///share/docker.sock", "--group=root", "--data-root=" + data, "--exec-root=/run/docker", "--pidfile=/run/docker.pid",
 				// Containers have the network of the sandbox, see running. gVisor can't make others here
 				"--bridge=none", "--iptables=false", "--ip6tables=false", "--userland-proxy=false", "--storage-driver=overlay2"},
 		},
@@ -338,6 +339,44 @@ func (d *daemon) write() error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(d.bundle, "config.json"), config, 0o600)
+}
+
+// begin is the first program in gVisor, and becomes the daemon. Containers of the agent before can be among the saved images, and the daemon would start
+// those that are to run always, also beside a command that got a login.
+func begin(containers string, daemon []string) error {
+	files, err := filepath.Glob(filepath.Join(containers, "*", "hostconfig.json"))
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := never(f); err != nil { // then the daemon doesn't know the container
+			if err := os.RemoveAll(filepath.Dir(f)); err != nil {
+				return err
+			}
+		}
+	}
+	return unix.Exec(daemon[0], daemon, os.Environ())
+}
+
+// never writes into the settings of a container that it isn't started again.
+func never(file string) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	settings := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return err
+	}
+	for name := range settings { // Docker reads names without looking at the case
+		if strings.EqualFold(name, "RestartPolicy") {
+			delete(settings, name)
+		}
+	}
+	if data, err = json.Marshal(settings); err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o600)
 }
 
 // certificates are those that the computer trusts. Each distribution has them elsewhere.

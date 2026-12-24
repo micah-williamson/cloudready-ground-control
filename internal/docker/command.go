@@ -26,12 +26,17 @@ import (
 const (
 	asDaemon = "outpost-docker-daemon"
 	asForget = "outpost-docker-forget"
+	asInit   = "outpost-docker-init" // in gVisor
 )
 
 // Hook has to be called right after sandbox.Hook: this program is also the command `docker` of an agent, and what starts its daemon. It doesn't
 // return from here then, whatever name the command was called by.
 func Hook() {
 	program, _ := os.Executable()
+	if program == Command && len(os.Args) > 2 && os.Args[1] == asInit {
+		fmt.Fprintln(os.Stderr, begin(filepath.Join(data, "containers"), os.Args[2:]))
+		os.Exit(1)
+	}
 	if _, err := os.Lstat(Settings); err != nil || program != Command && filepath.Base(program) != "docker" {
 		return
 	}

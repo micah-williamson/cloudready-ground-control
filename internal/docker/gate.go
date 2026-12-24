@@ -19,9 +19,9 @@ import (
 	"time"
 )
 
-// gate passes on what clients want from the daemon. The daemon itself can't be reached by commands, so also a client under another name has to have been
-// asked about before it pushes. It isn't what keeps an agent from publishing something: a command can speak to a registry without any Docker. That is
-// up to the logins, which are closed, and to the filter for websites.
+// gate passes on what clients want from the daemon. Commands can't reach the daemon itself, so also a client under another name has to have been asked
+// about before it pushes. It isn't what keeps an agent from publishing something: a command can speak to a registry without any Docker, and a container
+// with all rights can reach the daemon. That is up to the logins, which are closed, and to the filter for websites.
 type gate struct {
 	in   Inside
 	next *httputil.ReverseProxy

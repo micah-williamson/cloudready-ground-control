@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/docker"
 )
@@ -230,11 +231,18 @@ func TestDockerOfTheNextAgent(t *testing.T) {
 	_, c := computer(t)
 	withDocker(t, &c, docker.Never)
 	write(t, c.Folder+"/Dockerfile", "FROM "+alpine+"\nRUN cat /proc/sys/kernel/random/uuid > /f\nCMD cat /f\n")
-	saved := func() bool { all, _ := filepath.Glob(c.Docker.Images + "/*/fscheckpoint.pb"); return len(all) == 1 }
 	a := start(t, c)
-	a.works("docker build -q -t mine .; docker run -d --name left mine sleep 1000")
-	made := a.works("docker run --rm mine")
-	until(t, "the images are saved", saved)
+	a.works("docker build -q -t mine .; docker run -d --name left mine sleep 1000; docker run -d --restart=always -v $PWD:/w --name always mine sh -c 'while true; do date > /w/alive; sleep 0.2; done'")
+	began := time.Now()
+	made := a.works("docker tag mine other; docker run --rm mine")
+	until(t, "the images are saved, and the containers with them", func() bool {
+		all, _ := filepath.Glob(c.Docker.Images + "/*/fscheckpoint.pb")
+		if len(all) != 1 {
+			return false
+		}
+		info, err := os.Stat(all[0])
+		return err == nil && info.ModTime().After(began.Add(time.Second))
+	})
 	// One with a login has them too, and changes nothing of them
 	same(t, "with a login", a.works(lend(t, a, "docker run --rm mine; docker rmi -f mine >/dev/null; sleep 3", c.Folder)), made)
 	a.cmd.Process.Kill()
@@ -245,9 +253,13 @@ func TestDockerOfTheNextAgent(t *testing.T) {
 	}
 
 	c.Dir += "-2"
+	os.Remove(c.Folder + "/alive")
 	b := start(t, c)
 	if got := b.works("docker build -q -t again . >/dev/null; docker run --rm mine; docker run --rm again; docker ps -aq"); got != made+"\n"+made {
 		t.Errorf("%q, and before it was %q", got, made)
+	}
+	if _, err := os.Stat(c.Folder + "/alive"); err == nil {
+		t.Error("a container of the agent before ran")
 	}
 	// Broken ones are only gone
 	files, _ := filepath.Glob(c.Docker.Images + "/*/*")
