@@ -117,7 +117,7 @@ sha256sum outpost
 - `GOTOOLCHAIN` is the version in `go.mod` of that source. It also replaces a Go that a distribution has modified.
 - `-trimpath` leaves out the path of the source folder.
 - `-buildvcs=false` leaves out the state of the Git repository.
-- `main.version` is the version that `outpost version` shows. Without it, the version is `0.1.0-dev`.
+- `main.version` is the version that `outpost version` shows. Without it, the version is `0.2.0-dev`.
 
 ### Compare with a release
 

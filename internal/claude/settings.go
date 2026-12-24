@@ -185,6 +185,9 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	if box != nil {
 		say("- You and your commands are in a sandbox. Other folders, the home folder and logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
 		say("- `git config` and `git push -u` don't work in repositories that were there when you started, because the settings of git are closed for changes.")
+		if runtime.GOOS == "windows" {
+			say("- In Git Bash, a `sh` or `bash` that another program starts, such as Git, Node.js or PowerShell, crashes when its output goes to a file. So `git clone ../other 2>log` fails. Use a pipe instead: `git clone ../other 2>&1 | cat >log`.")
+		}
 		say("- Test your changes yourself. A server that you start in the background keeps running for later commands and for a browser without a window. Bind it to 127.0.0.1.")
 		if ports := box.Ports(); page {
 			say("- When you made something that the person should look at, use a port from %d to %d (OUTPOST_PORTS), and then the tool %s of %s with that port. It opens a window for them. Do it by yourself, without asking first, once it works. They can't open the page in their own browser, so don't give them an address. When you change the page, use the tool again.", ports[0], ports[len(ports)-1], showPage, own)

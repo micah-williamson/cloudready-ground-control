@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
 // python is the program itself. /usr/bin/python3 looks for it each time, in all of Xcode, and can't keep what it found when it is in the sandbox. On a busy
@@ -39,6 +41,12 @@ func TestCommandsOnAMac(t *testing.T) {
 		os.MkdirAll(filepath.Dir(filepath.Join(home, p)), 0o755)
 		os.WriteFile(filepath.Join(home, p), []byte("SECRET"), 0o644)
 	}
+	place, err := settings.Place()
+	if err != nil || !strings.HasPrefix(place.Folder, home+"/Library/") {
+		t.Fatal(place.Folder, err)
+	}
+	os.MkdirAll(place.Folder, 0o700)
+	os.WriteFile(place.File(), []byte("SECRET"), 0o600)
 	shop := home + "/dev/shop"
 	os.MkdirAll(home+"/dot", 0o755)
 	os.WriteFile(home+"/dot/npmrc", []byte("LINKED"), 0o644)
@@ -69,6 +77,7 @@ func TestCommandsOnAMac(t *testing.T) {
 		}
 		for _, c := range []string{"cat " + home + "/.ssh/id", "cat " + home + "/.agent/login", "ls " + home + "/dev/other", "cat " + home + "/dot/other", "echo x > " + home + "/x", "echo x > .mcp.json", "echo x > .MCP.json", "echo x > m && mv m .mcp.json", "ln -s code .mcp.json",
 			"mkdir .claude", "mkdir c && echo x > c/settings.json && mv c .claude", "mv c .Claude",
+			"cat '" + place.File() + "'", "ls '" + place.Folder + "'", "echo x > '" + place.File() + "'", "echo x > '" + place.Folder + "/x'",
 			"cat " + home + "/box/box.json", "env | grep AGENT_KEY", "open -g http://127.0.0.1:9/", "osascript -e 'tell application \"Finder\" to get name'", "launchctl list", "security list-keychains",
 			"cp /usr/bin/open o && ./o -g http://127.0.0.1:9/"} {
 			if out, ok := run(c); ok {

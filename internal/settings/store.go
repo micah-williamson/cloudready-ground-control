@@ -74,15 +74,7 @@ func (s Store) Load() (Settings, error) {
 		return Settings{}, err
 	}
 	found := Defaults()
-	var written struct {
-		Version int `json:"version"`
-	}
-	err = json.Unmarshal(data, &written)
-	if err == nil && written.Version == 1 {
-		err = fromVersion1(data, &found)
-	} else if err == nil {
-		err = json.Unmarshal(data, &found, json.RejectUnknownMembers(true))
-	}
+	err = json.Unmarshal(data, &found, json.RejectUnknownMembers(true))
 	if err == nil {
 		err = found.check()
 	}
@@ -90,30 +82,6 @@ func (s Store) Load() (Settings, error) {
 		return Settings{}, fmt.Errorf("the settings in %s are broken: %w", s.File(), err)
 	}
 	return found, nil
-}
-
-// fromVersion1 reads settings from before 0.2, which had folders and logins by product. The one folder of one product stays, with its logins. With
-// more than that there is no folder until the person chose one, so that no agent ever gets more than they said yes to.
-func fromVersion1(data []byte, into *Settings) error {
-	old := struct {
-		Settings
-		Products []struct {
-			ID      string   `json:"id"`
-			Name    string   `json:"name"`
-			Folders []string `json:"folders"`
-			Logins  []string `json:"logins"`
-		} `json:"products"`
-	}{Settings: *into}
-	if err := json.Unmarshal(data, &old, json.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	*into = old.Settings
-	into.Version, into.Folder, into.Logins = version, "", []string{}
-	if len(old.Products) == 1 && len(old.Products[0].Folders) == 1 {
-		into.Folder = old.Products[0].Folders[0]
-		into.Logins = append(into.Logins, old.Products[0].Logins...)
-	}
-	return nil
 }
 
 // Allows is for filter.ForAgent. It reads the list each time, so a website that the person adds or removes counts at once, also for agents that run.

@@ -860,6 +860,16 @@ func TestInstructionsAboutLogins(t *testing.T) {
 	}
 }
 
+func TestInstructionsAboutGitBash(t *testing.T) {
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	for _, box := range []sandbox.Box{noPorts{}, nil} { // it only crashes in the sandbox
+		want := runtime.GOOS == "windows" && box != nil
+		if got := instructions(job, repositories.Found{}, job.Folder, box, false); strings.Contains(got, "2>&1 | cat >log") != want {
+			t.Errorf("in a sandbox: %v: %s", box != nil, got)
+		}
+	}
+}
+
 type noPorts struct{ sandbox.Box }
 
 func (noPorts) Ports() []int { return nil }

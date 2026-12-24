@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -85,20 +84,19 @@ func TestBrokenSettingsNeverBecomeTheDefaults(t *testing.T) {
 		"not JSON":               `{"version":2`,
 		"empty":                  ``,
 		"an unknown field":       `{"version":2,"allowAll":true}`,
-		"one in the old format":  `{"version":1,"allowAll":true}`,
+		"the old format":         `{"version":1}`,
 		"products in the new":    `{"version":2,"products":[]}`,
 		"a folder that is null":  `{"version":2,"folder":null,"logins":null,"sandbox":null}`,
-		"an unknown permission":  `{"version":1,"permissions":{"psuhMain":"never"}}`,
-		"an unknown value":       `{"version":1,"permissions":{"commands":"no"}}`,
-		"null":                   `{"version":1,"permissions":{"commands":null}}`,
-		"asks for each website":  `{"version":1,"permissions":{"internet":"ask"}}`,
-		"sandbox none":           `{"version":1,"sandbox":"none"}`,
+		"an unknown permission":  `{"version":2,"permissions":{"psuhMain":"never"}}`,
+		"an unknown value":       `{"version":2,"permissions":{"commands":"no"}}`,
+		"null":                   `{"version":2,"permissions":{"commands":null}}`,
+		"asks for each website":  `{"version":2,"permissions":{"internet":"ask"}}`,
+		"sandbox none":           `{"version":2,"sandbox":"none"}`,
 		"a newer version":        `{"version":3}`,
-		"a server without https": `{"version":1,"server":"http://example.com"}`,
+		"a server without https": `{"version":2,"server":"http://example.com"}`,
 		"a folder of nowhere":    `{"version":2,"folder":"shop"}`,
-		"an old folder nowhere":  `{"version":1,"products":[{"id":"prod_1","name":"Shop","folders":["shop"]}]}`,
 		"an address as website":  `{"version":2,"websites":["127.0.0.1"]}`,
-		"all websites":           `{"version":1,"websites":["*"]}`,
+		"all websites":           `{"version":2,"websites":["*"]}`,
 	} {
 		if err := private.Write(s.File(), []byte(text)); err != nil {
 			t.Fatal(err)
@@ -170,60 +168,6 @@ func TestServer(t *testing.T) {
 		"https://a.example/", "ftp://a.example", "https://"} {
 		if CheckServer(bad) == nil {
 			t.Errorf("%s was accepted", bad)
-		}
-	}
-}
-
-func TestOldSettingsAreConverted(t *testing.T) {
-	s := store(t)
-	if err := private.Folder(s.Folder); err != nil {
-		t.Fatal(err)
-	}
-	home, _ := os.UserHomeDir()
-	q := func(path string) string { // as 0.1 wrote it, so with \ on Windows
-		text, _ := json.Marshal(filepath.Join(home, path))
-		return string(text)
-	}
-	shop := func(folders, logins string) string {
-		return `{"id":"prod_1","name":"Shop","folders":[` + folders + `]` + logins + `}`
-	}
-	blog := `{"id":"prod_2","name":"Blog","folders":[` + q("blog") + `],"logins":[` + q(".npmrc") + `]}`
-	for what, one := range map[string]struct {
-		products, folder string
-		logins           []string
-	}{
-		"one product with one folder": {shop(q("shop"), `,"logins":[`+q(".aws")+`]`), "shop", []string{".aws"}},
-		"one without logins":          {shop(q("shop"), ""), "shop", nil},
-		"one with two folders":        {shop(q("shop")+","+q("app"), `,"logins":[`+q(".aws")+`]`), "", nil},
-		"two products":                {shop(q("shop"), `,"logins":[`+q(".aws")+`]`) + "," + blog, "", nil},
-		"no product":                  {"", "", nil},
-	} {
-		text := `{"version":1,"account":"sam@example.com","permissions":{"deploy":"never"},"mostAgents":3,"products":[` + one.products + `]}`
-		if err := private.Write(s.File(), []byte(text)); err != nil {
-			t.Fatal(err)
-		}
-		found, err := s.Load()
-		if err != nil {
-			t.Errorf("%s: %v", what, err)
-			continue
-		}
-		folder, logins := "", []string{}
-		if one.folder != "" {
-			folder = filepath.Join(home, one.folder)
-		}
-		for _, l := range one.logins {
-			logins = append(logins, filepath.Join(home, l))
-		}
-		if found.Version != 2 || found.Folder != folder || !slices.Equal(found.Logins, logins) ||
-			found.Account != "sam@example.com" || found.Permissions.Deploy != protocol.Never || found.Permissions.Commands != protocol.Allow || found.MostAgents != 3 {
-			t.Errorf("%s: %+v", what, found)
-		}
-		// The next change writes the new form
-		if _, err := s.Change(func(*Settings) error { return nil }); err != nil {
-			t.Errorf("%s: %v", what, err)
-		}
-		if data, _ := os.ReadFile(s.File()); strings.Contains(string(data), "products") || !strings.Contains(string(data), `"version": 2`) {
-			t.Errorf("%s: written as %s", what, data)
 		}
 	}
 }
