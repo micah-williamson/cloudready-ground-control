@@ -30,7 +30,7 @@ func Folder(path string) error {
 
 // Read gives a file, and refuses one that others could have written, or that has more than `most` bytes.
 func Read(path string, most int64) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -76,10 +76,23 @@ func Write(path string, data []byte) error {
 
 // replace tries for a moment: Windows refuses it while another program reads the file.
 func replace(from, to string) error {
-	err := os.Rename(from, to)
-	for tries := 0; err != nil && runtime.GOOS == "windows" && tries < 20; tries++ {
+	return patient(func() error { return os.Rename(from, to) })
+}
+
+// open tries for a moment: Windows refuses it while the file is replaced.
+func open(path string) (file *os.File, err error) {
+	err = patient(func() error {
+		file, err = os.Open(path)
+		return err
+	})
+	return file, err
+}
+
+func patient(do func() error) error {
+	err := do()
+	for tries := 0; err != nil && !errors.Is(err, os.ErrNotExist) && runtime.GOOS == "windows" && tries < 20; tries++ {
 		time.Sleep(10 * time.Millisecond)
-		err = os.Rename(from, to)
+		err = do()
 	}
 	return err
 }

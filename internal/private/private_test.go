@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestFilesAreOnlyForThePerson(t *testing.T) {
@@ -79,4 +80,35 @@ func TestSeal(t *testing.T) {
 		t.Errorf("%q, %v", open, err)
 	}
 	Administrator() // doesn't break
+}
+
+// Windows refuses to open a file in the moment that it is replaced. That must not look like settings that can't be read.
+func TestReadWhileItIsReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := Write(path, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		for range 300 {
+			if err := Write(path, []byte("one")); err != nil {
+				written <- err
+				return
+			}
+		}
+		written <- nil
+	}()
+	for {
+		if data, err := Read(path, 10); err != nil || string(data) != "one" {
+			t.Fatalf("%q, %v", data, err)
+		}
+		select {
+		case err := <-written:
+			if err != nil {
+				t.Error(err)
+			}
+			return
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
