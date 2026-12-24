@@ -132,13 +132,11 @@ func (l *lender) run(ctx context.Context, name string, g lent, out []*os.File) (
 		}
 	}()
 	b.quit = ctx.Done()
-	cmd, started, end, err := b.only(g.Command)
+	cmd, started, end, err := b.only(g.Command, out)
 	if err != nil {
 		return 0, err
 	}
 	defer end()
-	// Without an input: nobody saw what would come from there
-	cmd.Stdout, cmd.Stderr = out[0], out[1]
 	if err := b.Start(cmd); err != nil {
 		return 0, err
 	}

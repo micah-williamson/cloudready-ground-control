@@ -60,6 +60,7 @@ func computer(t *testing.T) (home string, c Config) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, p := range []string{".ssh/id", ".aws/credentials", ".agent/login", ".bash_history", ".config/gh/hosts.yml", "dev/other/code", "Documents/letter"} {
 		write(t, filepath.Join(home, p), "SECRET")
 	}
@@ -452,7 +453,6 @@ func TestInternet(t *testing.T) {
 func TestSettingsOfOutpostAreClosed(t *testing.T) {
 	home, c := computer(t)
 	place := home + "/.config/cloudready-outpost"
-	t.Setenv("XDG_CONFIG_HOME", "")
 	for _, f := range []string{"settings.json", "credential", "log", "starts.json"} {
 		write(t, place+"/"+f, "SECRET")
 	}

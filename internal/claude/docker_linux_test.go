@@ -13,7 +13,7 @@ import (
 func TestDockerOfAProduct(t *testing.T) {
 	programs := os.Getenv("OUTPOST_TEST_DOCKER")
 	if programs == "" {
-		leaveOut(t, "OUTPOST_TEST_DOCKER is no folder for the programs of Docker")
+		t.Skip("OUTPOST_TEST_DOCKER is no folder for the programs of Docker")
 	}
 	r := computer(t, true)
 	own := filepath.Join(r.runner.Store.Docker(), "programs")

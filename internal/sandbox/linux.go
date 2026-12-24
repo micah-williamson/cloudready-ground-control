@@ -511,6 +511,8 @@ func addresses() (list []string, err error) {
 	return list, nil
 }
 
+const startIt = `exec "$0" "$@"`
+
 func (b *box) Agent(argv ...string) *exec.Cmd {
 	ports := "none"
 	if len(b.ports) > 0 && !b.Net {
@@ -524,7 +526,7 @@ func (b *box) Agent(argv ...string) *exec.Cmd {
 	args := []string{"--config-net", "--quiet", "--foreground", "--no-map-gw", "--dns-forward", dns, "-t", ports, "-u", "none", "-T", local, "-U", "none", "--",
 		// The AppArmor profile that comes with pasta only lets it start what is in the folders for programs, so bash starts this
 		// program. With -p, no variable makes it run something else first
-		b.bash, "-p", "-c", `exec "$0" "$@"`, b.config.Helper, "sandbox-net", b.Dir}
+		b.bash, "-p", "-c", startIt, b.config.Helper, "sandbox-net", b.Dir}
 	cmd := exec.Command(b.pasta, append(args, argv...)...)
 	cmd.Dir = b.Dir
 	cmd.Env = append(slices.Clone(b.env), append([]string{"TMPDIR=/tmp"}, b.config.AgentEnv...)...)
@@ -640,8 +642,13 @@ func insideWatch() error {
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
 // only is the start of a command that has this box for itself. All that is left of it ends with the box, which ends with the command.
-func (b *box) only(command string) (cmd *exec.Cmd, started func() error, end func(), err error) {
+func (b *box) only(command string, out []*os.File) (cmd *exec.Cmd, started func() error, end func(), err error) {
 	cmd = b.Agent(b.Prefix(), command)
+	// What pasta says about the network, older versions also with --quiet, isn't what the command says. So pasta has the place for that as its input, and
+	// what it starts turns that around. The command has no input: nobody saw what would come from there
+	i := slices.Index(cmd.Args, startIt)
+	cmd.Args[i] = startIt + " 2>&0 </dev/null"
+	cmd.Stdin, cmd.Stdout = out[1], out[0]
 	return cmd, func() error { return nil }, func() {
 		if cmd.Process != nil {
 			kill(cmd)

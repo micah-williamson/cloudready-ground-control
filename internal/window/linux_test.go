@@ -264,8 +264,12 @@ func TestRealWindow(t *testing.T) {
 	saw := &watch{}
 	w := window.New(window.Config{Program: program, Version: "1.2.3", Times: window.Usual,
 		Environment: func() []string {
-			return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + home, "DISPLAY=:" + fmt.Sprint(display), "GDK_BACKEND=x11", "NO_AT_BRIDGE=1",
-				"DBUS_SESSION_BUS_ADDRESS=unix:path=" + home + "/none", "__EGL_VENDOR_LIBRARY_FILENAMES=" + os.Getenv("__EGL_VENDOR_LIBRARY_FILENAMES")}
+			env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + home, "DISPLAY=:" + fmt.Sprint(display), "GDK_BACKEND=x11", "NO_AT_BRIDGE=1",
+				"DBUS_SESSION_BUS_ADDRESS=unix:path=" + home + "/none"}
+			if drivers := os.Getenv("__EGL_VENDOR_LIBRARY_FILENAMES"); drivers != "" { // an empty one means none
+				env = append(env, "__EGL_VENDOR_LIBRARY_FILENAMES="+drivers)
+			}
+			return env
 		},
 		Act:   func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
 		Shown: func(open bool) {},
