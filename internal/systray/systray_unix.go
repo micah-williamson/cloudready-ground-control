@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	path     = "/org/ayatana/NotificationItem/cloudready_outpost" // Cinnamon opens the menu with a left click only below this path
-	menuPath = path + "/Menu"
+	menuItemPath = "/org/ayatana/NotificationItem/cloudready_outpost" // Cinnamon opens the menu with a left click only below this path
+	itemPath     = "/StatusNotifierItem"                              // and only passes on a click elsewhere
+	menuPath     = menuItemPath + "/Menu"
+	noMenu       = "/NO_DBUSMENU" // desktops know this name for an icon without a menu
 )
 
 var (
@@ -72,7 +74,7 @@ func SetIcon(iconBytes []byte) {
 	}
 
 	err := notifier.Emit(conn, &notifier.StatusNotifierItem_NewIconSignal{
-		Path: path,
+		Path: instance.path(),
 		Body: &notifier.StatusNotifierItem_NewIconSignalBody{},
 	})
 	if err != nil {
@@ -115,7 +117,7 @@ func SetTitle(t string) {
 	}
 
 	err := notifier.Emit(conn, &notifier.StatusNotifierItem_NewTitleSignal{
-		Path: path,
+		Path: instance.path(),
 		Body: &notifier.StatusNotifierItem_NewTitleSignalBody{},
 	})
 	if err != nil {
@@ -148,13 +150,47 @@ func SetTooltip(tooltipTitle string) {
 	}
 
 	err := notifier.Emit(conn, &notifier.StatusNotifierItem_NewToolTipSignal{
-		Path: path,
+		Path: instance.path(),
 		Body: &notifier.StatusNotifierItem_NewToolTipSignalBody{},
 	})
 	if err != nil {
 		log.Printf("systray error: failed to emit new tooltip signal: %s\n", err)
 		return
 	}
+}
+
+// SetOnPressed has f called when the icon is pressed, with whichever button, instead of opening the menu. It gets the place on the screen that the desktop
+// says, which is at the icon. nil brings the menu back. After Run, the icon goes away for a moment and comes back: a desktop only looks once at
+// what a click does.
+func SetOnPressed(f func(x, y int)) {
+	instance.lock.Lock()
+	same := (f == nil) == (instance.pressed == nil)
+	instance.pressed = f
+	conn := instance.conn
+	if same || conn == nil {
+		instance.lock.Unlock()
+		return
+	}
+	instance.conn, instance.props, instance.menuProps = nil, nil, nil
+	instance.lock.Unlock()
+	conn.Close()
+	instance.menuLock.Lock()
+	firstGetLayoutDone = false
+	instance.menuLock.Unlock()
+	connect()
+}
+
+// opens says where the icon is on D-Bus, what menu it has, and whether a click opens that. The caller holds the lock.
+func (t *tray) opens() (path, menu dbus.ObjectPath, only bool) {
+	if t.pressed != nil {
+		return itemPath, noMenu, false
+	}
+	return menuItemPath, menuPath, tappedLeft == nil && tappedRight == nil
+}
+
+func (t *tray) path() dbus.ObjectPath {
+	path, _, _ := t.opens()
+	return path
 }
 
 // SetTemplateIcon sets the icon of a menu item as a template icon (on macOS). On Windows and
@@ -197,11 +233,20 @@ func quit() {
 
 func nativeStart() {
 	systrayReady()
-	conn, err := dbus.SessionBus()
+	connect()
+}
+
+func connect() {
+	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		log.Printf("systray error: failed to connect to DBus: %v\n", err)
 		return
 	}
+	instance.lock.Lock()
+	path := instance.path()
+	instance.connects++
+	id := instance.connects
+	instance.lock.Unlock()
 	err = notifier.ExportStatusNotifierItem(conn, path, newLeftRightNotifierItem())
 	if err != nil {
 		log.Printf("systray error: failed to export status notifier item: %v\n", err)
@@ -212,7 +257,7 @@ func nativeStart() {
 		return
 	}
 
-	name := fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid()) // register id 1 for this process
+	name := fmt.Sprintf("org.kde.StatusNotifierItem-%d-%d", os.Getpid(), id)
 	_, err = conn.RequestName(name, dbus.NameFlagDoNotQueue)
 	if err != nil {
 		log.Printf("systray error: failed to request name: %s\n", err)
@@ -234,7 +279,7 @@ func nativeStart() {
 	}
 
 	node := introspect.Node{
-		Name: path,
+		Name: string(path),
 		Interfaces: []introspect.Interface{
 			introspect.IntrospectData,
 			prop.IntrospectData,
@@ -268,12 +313,12 @@ func nativeStart() {
 	instance.menuProps = menuProps
 	instance.lock.Unlock()
 
-	go stayRegistered()
+	go stayRegistered(conn, path)
 }
 
-func register() bool {
-	obj := instance.conn.Object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
-	call := obj.Call("org.kde.StatusNotifierWatcher.RegisterStatusNotifierItem", 0, path)
+func register(conn *dbus.Conn, path dbus.ObjectPath) bool {
+	obj := conn.Object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
+	call := obj.Call("org.kde.StatusNotifierWatcher.RegisterStatusNotifierItem", 0, string(path))
 	if call.Err != nil {
 		log.Printf("systray error: failed to register: %v\n", call.Err)
 		return false
@@ -282,8 +327,7 @@ func register() bool {
 	return true
 }
 
-func stayRegistered() {
-	conn := instance.conn
+func stayRegistered(conn *dbus.Conn, path dbus.ObjectPath) {
 	if err := conn.AddMatchSignal(
 		dbus.WithMatchObjectPath("/org/freedesktop/DBus"),
 		dbus.WithMatchInterface("org.freedesktop.DBus"),
@@ -292,13 +336,13 @@ func stayRegistered() {
 		dbus.WithMatchArg(0, "org.kde.StatusNotifierWatcher"),
 	); err != nil {
 		log.Printf("systray error: failed to register signal matching: %v\n", err)
-		register()
+		register(conn, path)
 		return
 	}
 
 	sc := make(chan *dbus.Signal, 10)
 	conn.Signal(sc)
-	register() // only now, so that a tray that comes at this moment isn't missed
+	register(conn, path) // only now, so that a tray that comes at this moment isn't missed
 
 	for {
 		select {
@@ -311,7 +355,7 @@ func stayRegistered() {
 
 			// sig.Body has the args, which are [name old_owner new_owner]
 			if s, ok := sig.Body[2].(string); ok && s != "" {
-				register()
+				register(conn, path)
 			}
 		case <-quitChan:
 			return
@@ -355,6 +399,10 @@ type tray struct {
 	iconData []byte
 	// title and tooltip state
 	title, tooltipTitle string
+	// what a click does instead of opening the menu
+	pressed func(x, y int)
+	// how often it was connected
+	connects int
 
 	lock             sync.Mutex
 	menu             *menuLayout
@@ -370,6 +418,7 @@ func (t *tray) createPropSpec() map[string]map[string]*prop.Prop {
 	if id == "" {
 		id = fmt.Sprintf("systray_%d", os.Getpid())
 	}
+	_, menu, only := t.opens()
 	return map[string]map[string]*prop.Prop{
 		"org.kde.StatusNotifierItem": {
 			"Status": {
@@ -415,13 +464,13 @@ func (t *tray) createPropSpec() map[string]map[string]*prop.Prop {
 				Callback: nil,
 			},
 			"ItemIsMenu": {
-				Value:    tappedLeft == nil && tappedRight == nil,
+				Value:    only,
 				Writable: false,
 				Emit:     prop.EmitTrue,
 				Callback: nil,
 			},
 			"Menu": {
-				Value:    dbus.ObjectPath(menuPath),
+				Value:    menu,
 				Writable: true,
 				Emit:     prop.EmitTrue,
 				Callback: nil,

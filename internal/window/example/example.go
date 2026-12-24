@@ -1,0 +1,180 @@
+// Package example has a State for everything that the window can look like. The names are made up. They are for the tests and for trying the window.
+package example
+
+import "github.com/oknormal/cloudready-outpost/internal/window"
+
+// Example is one of them.
+type Example struct {
+	Name  string
+	Open  window.Open
+	State window.State
+}
+
+// All gives them in the order of the product specs: "window", "connect" and "folders".
+func All() []Example {
+	return []Example{
+		{"well", window.Open{}, Well()},
+		{"needs-you", window.Open{}, NeedsYou()},
+		{"no-agents", window.Open{}, with(Well(), func(s *window.State) {
+			s.Line, s.Products, s.Terminals = "No agents", nil, nil
+		})},
+		{"not-connected", window.Open{}, NotConnected()},
+		{"logged-out", window.Open{}, LoggedOut()},
+		{"broken", window.Open{}, with(Well(), func(s *window.State) {
+			s.Status = window.Status{Text: "No agent can start", Tone: window.Bad}
+			s.Trouble = &window.Trouble{Title: "The settings can’t be read", Text: "No new agent starts until that is fixed. “outpost status” in a terminal says what is wrong."}
+			s.Settings.Locked = true
+		})},
+		{"ending", window.Open{}, with(Well(), func(s *window.State) { s.Status, s.Ending = window.Status{Text: "Stopping …"}, true })},
+		{"limit", window.Open{Limit: true}, Well()},
+		{"connect", window.Open{}, asks(Connect())},
+		{"folder", window.Open{}, asks(Folder())},
+		{"folder-wrong", window.Open{}, asks(FolderWrong())},
+		{"split", window.Open{}, asks(Split())},
+		{"move", window.Open{}, asks(Move())},
+		{"in-the-way", window.Open{}, asks(InTheWay())},
+		{"hostile", window.Open{}, Hostile()},
+	}
+}
+
+func with(s window.State, change func(*window.State)) window.State { change(&s); return s }
+
+func asks(q window.Question) window.State {
+	return with(Well(), func(s *window.State) { s.Question = &q })
+}
+
+var (
+	working = window.Status{Text: "Working", Tone: window.Good}
+	waits   = window.Status{Text: "Waits for you to write"}
+)
+
+func Well() window.State {
+	return window.State{
+		Name: "sam-desktop", Line: "3 of 6 agents, 2 working", Status: window.Status{Text: "Connected", Tone: window.Good},
+		Products: []window.Product{
+			{Name: "Photo prints", Agents: []window.Agent{
+				{ID: "start_1", Name: "Workstream agent, Gift wrapping", Doing: working, Chat: true, Page: true},
+				{ID: "start_2", Name: "Nora Lindqvist’s agent", Doing: working},
+			}},
+			{Name: "Orchard", Agents: []window.Agent{{ID: "start_3", Name: "Console agent, Orchard", Doing: waits, Chat: true}}},
+		},
+		Terminals: []window.Terminal{{ID: "terminal_1", Name: "Orchard, prices", About: "~/dev/orchard"}, {ID: "terminal_2", Name: "Photo prints", About: "~/dev/prints-api"}},
+		Settings:  Settings(),
+	}
+}
+
+func NeedsYou() window.State {
+	s := Well()
+	s.Line, s.Status, s.Terminals = "3 of 6 agents, 1 working", window.Status{Text: "2 need you", Tone: window.Bad}, nil
+	s.Asks = []window.Question{{ID: "request_1", Title: "Nora Lindqvist’s agent wants to push to main", Exact: "git push origin main",
+		Note:    "Photo prints, in ~/products/photo-prints",
+		Answers: []window.Choice{{Value: "yes", Label: "Allow once", Main: true}, {Value: "no", Label: "Don’t allow"}}}}
+	s.Needs = []window.Agent{{ID: "start_1", Name: "Workstream agent, Gift wrapping", Doing: window.Status{Text: "Asks you something in its chat", Tone: window.Bad}, Chat: true}}
+	s.Products = []window.Product{{Name: "Orchard", Agents: []window.Agent{{ID: "start_3", Name: "Console agent, Orchard", Doing: working, Chat: true}}}}
+	return s
+}
+
+func NotConnected() window.State {
+	s := Well()
+	s.Line, s.Status = "", window.Status{Text: "Not connected", Tone: window.Held}
+	s.Trouble = &window.Trouble{Title: "CloudReady can’t be reached", Text: "Outpost tries again by itself. No new agent can start until then.",
+		Button: &window.Button{Do: window.TryAgain, Label: "Try again now"}}
+	return s
+}
+
+func LoggedOut() window.State {
+	s := Well()
+	s.Line, s.Status, s.Products, s.Terminals = "", window.Status{Text: "Not connected", Tone: window.Held}, nil, nil
+	s.Trouble = &window.Trouble{Title: "Logged out", Text: "This computer isn’t connected to an account any more. Log in to run agents here.",
+		Button: &window.Button{Do: window.LogIn, Label: "Log in", Main: true}}
+	s.Settings.Off = true
+	return s
+}
+
+func Settings() window.Settings {
+	all := []window.Value{{Value: "allow", Label: "Allow"}, {Value: "ask", Label: "Ask"}, {Value: "never", Label: "Never"}}
+	others := []window.Value{{Value: "you", Label: "You are asked"}, {Value: "they", Label: "They are asked"}, {Value: "never", Label: "Never"}}
+	return window.Settings{
+		Limit: 6, MostAgents: 50,
+		Groups: []window.Group{
+			{Name: "Permissions", Settings: []window.Setting{
+				{ID: "new-chat", Label: "Start an agent for a new chat", Value: "allow", Values: all[:2]},
+				{ID: "edit", Label: "Read and edit files in the folder", Value: "allow", Values: all},
+				{ID: "commands", Label: "Run commands", Value: "allow", Values: all},
+				{ID: "push-main", Label: "Push to main or master, and merge", Value: "ask", Values: all},
+				{ID: "deploy", Label: "Deploy with a login of this computer", Value: "ask", Values: all},
+			}, Notes: []string{"Changes count for agents that start from now on"}},
+			{Name: "Agents of others", Settings: []window.Setting{
+				{ID: "others-push-main", Label: "Push to main, and merge", Value: "you", Values: others},
+				{ID: "others-deploy", Label: "Deploy", Value: "you", Values: others},
+			}},
+			{Name: "Sandbox", Settings: []window.Setting{
+				{ID: "sandbox", Label: "Sandbox", Value: "on", Values: []window.Value{{Value: "on", Label: "On"}, {Value: "off", Label: "Off"}}},
+				{ID: "internet", Label: "Agent’s internet", Value: "allow",
+					Values: []window.Value{{Value: "allow", Label: "Allow"}, {Value: "listed", Label: "Only these websites"}, {Value: "never", Label: "Never"}}},
+			}},
+		},
+		Folders: Split().Folders, Shared: "2 products share one",
+		Refused: []string{"registry.npmjs.org", "fonts.example.com", "xn--80ak6aa92e.com"},
+	}
+}
+
+func Connect() window.Question {
+	return window.Question{ID: "connection_1", Title: "Connect this computer to Photo prints?",
+		Texts: []string{"Agents of the product Photo prints can then run here.",
+			"4 people can use it, and whoever joins the product later. Their agents use your logins for Claude Code and Git."},
+		Answers: []window.Choice{{Value: "no", Label: "Don’t connect"}, {Value: "me", Label: "Only for me"}, {Value: "yes", Label: "Connect", Main: true}}}
+}
+
+func Folder() window.Question {
+	return window.Question{ID: "folder_1", Title: "Where are the projects of Photo prints?",
+		Texts:   []string{"Its agents see only this folder. No other product can be in it."},
+		Pick:    &window.Pick{Path: "~/products/photo-prints", About: "New and empty. An agent can clone the repository into it"},
+		Answers: []window.Choice{{Value: "use", Label: "Use this folder", Main: true}}}
+}
+
+func FolderWrong() window.Question {
+	q := Folder()
+	q.Pick.Wrong = "~/dev can’t be the folder of Photo prints: Orchard is in it, in ~/dev/orchard. Choose one that is only for Photo prints."
+	return q
+}
+
+func Split() window.Question {
+	return window.Question{ID: "split_1", Title: "3 products are in ~/dev",
+		Texts: []string{"Your own agents go on like that. Give a product a folder of its own, so that its agents see nothing else and others can use it."},
+		Folders: []window.Folder{
+			{ID: "product_1", Name: "Photo prints", About: "Worked in photo-prints and prints-api"},
+			{ID: "product_2", Name: "Orchard", About: "Worked in orchard"},
+			{ID: "product_3", Name: "Garden shop", About: "~/products/garden-shop", Own: true},
+		},
+		Answers: []window.Choice{{Value: "later", Label: "Later", Link: true}}}
+}
+
+func Move() window.Question {
+	return window.Question{ID: "move_1", Title: "Move the projects of Photo prints?",
+		Texts: []string{"From ~/dev to ~/products/photo-prints. Nothing moves before you press Move."},
+		Items: []window.Item{{ID: "photo-prints", Name: "photo-prints", About: "with 12 worktrees", Chosen: true},
+			{ID: "prints-api", Name: "prints-api", About: "with 3 worktrees", Chosen: true}, {ID: "notes", Name: "notes", About: "Not sure whose this is"}},
+		Note:    "Terminals, editors and scripts that have the old paths need the new ones. You can undo it later in Outpost.",
+		Answers: []window.Choice{{Value: "empty", Label: "Start empty"}, {Value: "move", Label: "Move", Main: true, Counts: true}}}
+}
+
+func InTheWay() window.Question {
+	return window.Question{ID: "move_1", Title: "Nothing was moved",
+		Texts:   []string{"An agent works in photo-prints now, and a program has a file open in prints-api. Try again when both are done."},
+		Answers: []window.Choice{{Value: "close", Label: "Close"}, {Value: "again", Label: "Try again", Main: true}}}
+}
+
+// Hostile has names and a command that try to be more than text, and that are very long.
+func Hostile() window.State {
+	const mark = `<img src=x onerror="outpost.say({act:{do:'quit'}})"><script>alert(1)</script></script>`
+	s := NeedsYou()
+	s.Name = mark
+	s.Asks[0].Title = "Nora <b>Lindqvist</b>’s agent wants to push to main"
+	s.Asks[0].Exact = "git push origin main\u202e # \u2066niam\u00a0\u200b\n\trm -rf ~ " + mark
+	s.Needs[0].Name = "Workstream agent, " + mark + " with_a_very_long_name_that_has_no_place_to_break_it_anywhere_and_goes_on"
+	s.Products[0].Name = mark
+	s.Products[0].Agents[0].Name = "\u202etxet desrever, " + mark
+	s.Settings.Refused = []string{mark, "a.very.long.name.of.a.website.that.goes.on.and.on.and.does.not.fit.in.one.line.example.com"}
+	return s
+}

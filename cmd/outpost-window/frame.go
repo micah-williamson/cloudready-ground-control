@@ -1,0 +1,222 @@
+//go:build linux
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+
+	"github.com/oknormal/cloudready-outpost/internal/window"
+	"github.com/oknormal/cloudready-outpost/internal/window/page"
+)
+
+const (
+	name = "CloudReady Outpost"
+	// again is how long a press on the icon still belongs to the window that it closed: some desktops take the keyboard from the window first.
+	again = 400 * time.Millisecond
+	// patience is how long the window waits for the page to say how large it is.
+	patience = 1000
+)
+
+// frame is what holds the page.
+type frame struct {
+	tell   func(window.Event)
+	window uintptr
+	view   uintptr
+	x11    bool
+	failed error
+
+	version string
+	loading bool // the page itself, which is the only thing that is ever loaded
+	ready   bool
+	size    window.Size
+	state   []byte
+	open    *window.Open // what it is open with, or opens with as soon as the page has its size
+	shown   bool
+	closed  time.Time // when it lost the keyboard and closed for that
+}
+
+func newFrame(tell func(window.Event)) (*frame, error) {
+	gSetProgram("cloudready-outpost") // the desktop puts the window to the icon of Outpost by this
+	if !gInitCheck(0, 0) {
+		return nil, errors.New("there is no screen")
+	}
+	f := &frame{tell: tell, x11: gTypeName(displayDefault()) == "GdkX11Display" && serverTime != nil, loading: true}
+	settings, context := settingsNew(), contextNew()
+	if err := quiet(settings); err != nil {
+		return nil, err
+	}
+	f.view = object(viewType(), []property{{"web-context", contextType(), context}, {"settings", settingsType(), settings}})
+	f.window = windowNew(0)
+	windowTitle(f.window, name)
+	windowResizable(f.window, false)
+	containerAdd(f.window, f.view)
+
+	// The page talks with alert(), and no dialog comes up for that. The other way that WebKit has would run JavaScript in this program, and that takes a
+	// signal from Go
+	f.on(f.view, "script-dialog", func(_, dialog uintptr) uintptr { f.heard(dialogText(dialog)); return 1 })
+	f.on(f.view, "decide-policy", func(_, decision uintptr) uintptr { f.decide(decision); return 1 })
+	f.on(f.view, "context-menu", func(_, _ uintptr) uintptr { return 1 })
+	f.on(f.view, "web-process-terminated", func(_, _ uintptr) uintptr { f.fail(errors.New("the web view ended")); return 0 })
+	f.on(f.window, "delete-event", func(_, _ uintptr) uintptr { f.close(); return 1 })
+	f.on(f.window, "focus-out-event", func(_, _ uintptr) uintptr {
+		if f.shown && f.open.At != nil {
+			f.closed = time.Now()
+			f.close()
+		}
+		return 0
+	})
+	f.follow()
+	widgetSize(f.view, 400, 400)
+	widgetShow(f.view)
+	widgetRealize(f.window)
+	viewLoad(f.view, page.HTML(), 0)
+	return f, nil
+}
+
+// on calls do for a signal with the object that sent it and the next argument. There are few, and they stay until the program ends.
+func (f *frame) on(object uintptr, signal string, do func(from, what uintptr) uintptr) {
+	gConnect(object, signal, purego.NewCallback(func(from, what, _, _, _ uintptr) uintptr { return do(from, what) }), 0, 0, 0)
+}
+
+func (f *frame) fail(err error) { f.failed = err; gMainQuit() }
+
+// decide lets the page load once. After that nothing is ever loaded: no link, no form and nothing that was dropped on it.
+func (f *frame) decide(decision uintptr) {
+	if f.loading && !f.ready {
+		policyUse(decision)
+	} else {
+		policyIgnore(decision)
+	}
+}
+
+func (f *frame) heard(text string) {
+	said, err := window.Hear(text)
+	switch {
+	case err != nil:
+		f.fail(err)
+	case said.Ready:
+		f.ready = true
+		f.tell(window.Event{Hello: &window.Hello{Version: version}})
+	case said.Size != nil:
+		f.size = *said.Size
+		if f.open != nil {
+			f.place()
+		}
+	case said.Close:
+		f.close()
+	default:
+		f.tell(window.Event{Act: said.Act})
+	}
+}
+
+func (f *frame) do(o window.Order) {
+	switch {
+	case o.State != nil:
+		f.run("state", o.State)
+	case o.Close:
+		f.close()
+	case o.Open.Toggle && (f.shown || time.Since(f.closed) < again):
+		f.close()
+	default:
+		f.shown = false
+		f.open = o.Open
+		f.size = window.Size{}
+		f.run("open", o.Open)
+	}
+}
+
+// run calls a function of the page. JSON is also JavaScript, and Go writes it so that it can't end the script that it is in.
+func (f *frame) run(function string, value any) {
+	text, err := json.Marshal(value)
+	if err != nil {
+		f.fail(err)
+		return
+	}
+	viewRun(f.view, "outpost."+function+"("+string(text)+")", -1, 0, 0, 0, 0, 0)
+}
+
+func (f *frame) close() {
+	if f.shown {
+		f.tell(window.Event{Open: new(bool)})
+	}
+	f.open, f.shown = nil, false
+	widgetHide(f.window)
+}
+
+// place puts the window where it belongs, with the size that the page has now.
+func (f *frame) place() {
+	first := !f.shown
+	at := f.open.At
+	if first {
+		windowDecorated(f.window, at == nil)
+		windowSkipTaskbar(f.window, at != nil)
+		windowSkipPager(f.window, at != nil)
+		windowKeepAbove(f.window, at != nil)
+		windowFocusOnMap(f.window, at != nil) // a question that comes by itself must not get what someone types elsewhere
+		if at == nil {
+			windowPosition(f.window, 1) // in the middle
+		}
+	}
+	where := f.where()
+	widgetSize(f.view, int32(where.W), int32(where.H))
+	if f.x11 && at != nil {
+		windowMove(f.window, int32(where.X), int32(where.Y))
+	}
+	if !first {
+		return
+	}
+	f.shown = true
+	if at != nil && f.x11 {
+		widgetShow(f.window)
+		windowPresent(f.window, serverTime(widgetWindow(f.window)))
+	} else {
+		widgetShow(f.window)
+	}
+	widgetFocus(f.view)
+	f.tell(window.Event{Open: &f.shown})
+}
+
+func (f *frame) where() rect {
+	display := displayDefault()
+	at := f.open.At
+	var monitor uintptr
+	if at != nil {
+		monitor = displayMonitorAt(display, int32(at.X), int32(at.Y))
+	} else if monitor = displayPrimary(display); monitor == 0 {
+		monitor = displayMonitor(display, 0)
+	}
+	var area [4]int32
+	monitorWorkarea(monitor, unsafe.Pointer(&area))
+	free := rect{int(area[0]), int(area[1]), int(area[2]), int(area[3])}
+	return beside(at, f.size, free)
+}
+
+// later runs something on the thread of GTK.
+func later(do func()) {
+	waiting.Lock()
+	waiting.all = append(waiting.all, do)
+	waiting.Unlock()
+	gIdleAdd(next, 0)
+}
+
+var waiting struct {
+	sync.Mutex
+	all []func()
+}
+
+var next = purego.NewCallback(func(uintptr) uintptr {
+	waiting.Lock()
+	all := waiting.all
+	waiting.all = nil
+	waiting.Unlock()
+	for _, do := range all {
+		do()
+	}
+	return 0 // once
+})
