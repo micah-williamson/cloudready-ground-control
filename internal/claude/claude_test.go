@@ -96,7 +96,7 @@ type host struct {
 	base     string // where CloudReady is, for the addresses with a new key
 }
 
-func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
+func (h *host) Running(string)         { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
 func (h *host) Working(is bool)        { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
 func (h *host) Page(open func() error) { h.mu.Lock(); defer h.mu.Unlock(); h.page = open }
 func (h *host) Project(folder string) error {
@@ -1188,7 +1188,7 @@ func TestCrash(t *testing.T) {
 		if len(r.starts()) != 2 {
 			t.Error("it was started again and again")
 		}
-		if r.running != 1 {
+		if r.running != 2 { // once for each time that it began
 			t.Error(r.running)
 		}
 	})

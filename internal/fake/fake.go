@@ -2,6 +2,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -524,6 +525,14 @@ func (p *Person) Open() int {
 type Runner struct {
 	mu     sync.Mutex
 	agents []*Agent
+	before func(context.Context, agents.Job) error
+}
+
+// Before is what happens before one runs. With an error it doesn't come up.
+func (r *Runner) Before(do func(context.Context, agents.Job) error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.before = do
 }
 
 // Agent is one that runs.
@@ -539,7 +548,15 @@ func (a *Agent) End(err error) { a.end <- err }
 
 func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) error {
 	a := &Agent{job, host, ctx, make(chan error, 1)}
-	host.Running()
+	r.mu.Lock()
+	wait, session := r.before, cmp.Or(job.Resume, fmt.Sprintf("session-%d", len(r.agents)+1))
+	r.mu.Unlock()
+	if wait != nil {
+		if err := wait(ctx, job); err != nil {
+			return err
+		}
+	}
+	host.Running(session)
 	r.mu.Lock()
 	r.agents = append(r.agents, a)
 	r.mu.Unlock()

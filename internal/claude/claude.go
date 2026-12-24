@@ -112,9 +112,9 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	}
 	at := &project{path: job.Project}
 	page := r.newPage(job, host, work, at)
-	resume := ""
-	for again := false; ; again = true {
-		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
+	resume, restarted := job.Resume, job.Resume != ""
+	for again := false; ; {
+		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, restarted: restarted, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
 			tools: map[string]*use{}, needs: map[protocol.Need]func(){}}
 		err := s.run(ctx, work)
 		if ctx.Err() != nil {
@@ -124,14 +124,18 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 		if errors.As(err, &failure) {
 			return err
 		}
-		if again {
+		if restarted && s.id == "" { // that is no crash
+			host.Log("It can't go on with its session, so it starts anew: %v", err)
+		} else if again {
 			return &agents.Failure{Reason: protocol.Crashed, Err: err}
+		} else {
+			again = true
+			host.Log("It ended by itself, so it is started once more: %v", err)
 		}
-		host.Log("It ended by itself, so it is started once more: %v", err)
 		if job.Address, err = host.NewKey(ctx); err != nil {
 			return err
 		}
-		resume = s.id
+		resume, restarted = s.id, false
 	}
 }
 
@@ -205,7 +209,12 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	args, err := arguments(s.job, own, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil), s.resume)
+	s.about = instructions(s.job, s.found, s.project.now(), s.box, s.page != nil)
+	text := s.about
+	if of := ofProject(s.job.Folder, s.project.now()); of != "" {
+		text += "\n" + of + "\n"
+	}
+	args, err := arguments(s.job, own, text, s.resume)
 	if err != nil {
 		return nil, err
 	}
