@@ -15,30 +15,78 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/menu"
 	"github.com/oknormal/cloudready-outpost/internal/systray"
 	"github.com/oknormal/cloudready-outpost/internal/view"
+	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
 // Show has the icon there until over is closed. Without a desktop it only waits. It has to be called by main, because a Mac only takes that thread.
-func (Desktop) Show(over <-chan struct{}, c *control.Control, quit func()) {
+func (d *Desktop) Show(over <-chan struct{}, c *control.Control, quit func()) {
 	if !ready(over) {
 		return
 	}
 	if runtime.GOOS == "linux" {
 		systray.SetTitle(name) // before Run, which takes the id of the icon from it
 	}
-	t := &tray{c: c, pressed: make(chan struct{}, 1)}
+	t := &tray{c: c, desktop: d, pressed: make(chan struct{}, 1)}
 	t.hands = view.Hands{Control: c, Quit: quit, Where: "in the menu",
 		Browse: func(address string) error { return open(address, c.Log) }}
 	systray.SetOnOpen(t.opened)
+	ended := make(chan struct{})
 	systray.Run(func() {
 		t.update()
 		go t.stay(over)
+		go func() {
+			defer close(ended)
+			t.window(over)
+		}()
 	}, nil)
 	<-over
+	<-ended
 }
+
+// window has a click on the icon open the window from when it is sure that it can, until it can't any more. Until then and after that there is the menu.
+func (t *tray) window(over <-chan struct{}) {
+	for screen() == nil { // Outpost can start before the desktop
+		select {
+		case <-over:
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
+	p := &panel{hands: t.hands, lost: make(chan struct{})}
+	p.hands.Where = "in the window"
+	w := window.New(window.Config{
+		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Times: window.Usual, Environment: screen, Act: p.act, Shown: p.shown, Log: t.c.Log,
+		Lost: func(error) {
+			t.desktop.panel.Store(nil)
+			onPressed(nil)
+			close(p.lost)
+			t.again()
+		},
+	})
+	defer w.End()
+	p.window = w
+	p.show(view.Of(t.c.Look()))
+	if w.Try() == nil {
+		t.desktop.panel.Store(p)
+		onPressed(p.pressed)
+		select {
+		case <-p.lost: // just now
+			t.desktop.panel.Store(nil)
+			onPressed(nil)
+		default:
+		}
+		t.again()
+	}
+	<-over
+}
+
+// openWindow is pressed in the menu, where a desktop shows that although there is a window.
+const openWindow view.Do = "open-window"
 
 // tray is the icon while it is there.
 type tray struct {
 	c       *control.Control
+	desktop *Desktop
 	hands   view.Hands
 	pressed chan struct{} // an entry was pressed, so its check mark can be another one on the screen. Or the menu opened or closed
 	later   <-chan time.Time
@@ -96,7 +144,12 @@ func (t *tray) update() {
 	if t.later = nil; left > 0 {
 		t.later = time.After(left)
 	}
-	systray.Together(func() { t.menu = t.show(nil, t.menu, menu.Of(v), left > 0) })
+	items := menu.Of(v)
+	if p := t.desktop.panel.Load(); p != nil {
+		p.show(v)
+		items = append([]menu.Item{{Key: "window", Text: "Open Outpost", Press: view.Action{Do: openWindow}}, {Key: "line window", Line: true}}, items...)
+	}
+	systray.Together(func() { t.menu = t.show(nil, t.menu, items, left > 0) })
 	if now := (look{agents: v.Agents, away: s.Link.State != link.Connected, light: light()}); !t.drawn || now != t.look {
 		t.look, t.drawn = now, true
 		setIcon(now)
@@ -228,7 +281,11 @@ func (t *tray) listen(e *entry) {
 		press, off := e.shown.Press, e.shown.Gray
 		e.pressed = true
 		e.mu.Unlock()
-		if !off && press.Do != "" {
+		if p := t.desktop.panel.Load(); press.Do == openWindow {
+			if p != nil {
+				go p.comes(window.Open{})
+			}
+		} else if !off && press.Do != "" {
 			t.hands.Do(press) // a failure is in the log, and the menu goes on showing what counts
 		}
 		t.again()

@@ -36,6 +36,8 @@ type Settings struct {
 	Products []Product `json:"products"`
 	// CommonFolder has all products in it that have no folder of their own. It is from before there was a folder for each: nothing new comes into it.
 	CommonFolder string `json:"commonFolder"`
+	// KeepFolders says that the person chose "Later" when they were asked whether each product should have a folder of its own.
+	KeepFolders bool `json:"keepFolders"`
 	// Earlier are the folders of products that were here before. They open nothing.
 	Earlier []Earlier `json:"earlier"`
 	// What the agents of everyone who uses this computer may do.

@@ -35,6 +35,8 @@ type Config struct {
 	Environment func() []string
 	// Act does what was pressed. It only gets what State.Allows, one at a time. Nothing else is heard until it returns, and it must not call End.
 	Act func(Action)
+	// Shown is called when the window opened and when it closed, however that came. It must not call End or Open.
+	Shown func(open bool)
 	// Lost is called once when the window can't open any more. Then the menu takes over.
 	Lost func(error)
 	Log  func(string, ...any)
@@ -103,6 +105,15 @@ func (w *Window) Open(o Open) error {
 	}
 }
 
+// Close closes the window, when it is open.
+func (w *Window) Close() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.runs != nil {
+		w.runs.push(Order{Close: true})
+	}
+}
+
 // End ends the program of the window. It doesn't open any more.
 func (w *Window) End() {
 	w.mu.Lock()
@@ -164,6 +175,7 @@ type process struct {
 	mu     sync.Mutex
 	orders []Order
 	ending bool // Outpost wants it to end
+	shown  bool // the window is open
 	idle   *time.Timer
 }
 
@@ -236,6 +248,7 @@ func (w *Window) heard(p *process, e Event) {
 		} else {
 			p.rest(w.config.Times.Idle)
 		}
+		w.shows(p, *e.Open)
 		offer(p.open, *e.Open)
 	default:
 		w.mu.Lock()
@@ -255,6 +268,17 @@ func (w *Window) heard(p *process, e Event) {
 	}
 }
 
+// shows tells Outpost when that is new.
+func (w *Window) shows(p *process, open bool) {
+	p.mu.Lock()
+	same := p.shown == open
+	p.shown = open
+	p.mu.Unlock()
+	if !same {
+		w.config.Shown(open)
+	}
+}
+
 // over is after the program has ended. Once can happen, such as when the memory was full: then the next press starts it again.
 func (w *Window) over(p *process, err error) {
 	wanted := p.wanted()
@@ -268,6 +292,7 @@ func (w *Window) over(p *process, err error) {
 	}
 	often := w.deaths > 1
 	w.mu.Unlock()
+	defer w.shows(p, false)
 	close(p.over)
 	if !was || wanted {
 		return

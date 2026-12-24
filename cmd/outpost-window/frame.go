@@ -139,9 +139,7 @@ func (f *frame) run(function string, value any) {
 }
 
 func (f *frame) close() {
-	if f.shown {
-		f.tell(window.Event{Open: new(bool)})
-	}
+	f.tell(window.Event{Open: new(bool)}) // also when it was closed already: Outpost waits for this after each press on the icon
 	f.open, f.shown = nil, false
 	widgetHide(f.window)
 }

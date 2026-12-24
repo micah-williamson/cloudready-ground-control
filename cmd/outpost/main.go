@@ -49,11 +49,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	person := &desktop.Desktop{Program: program, Version: version}
 	return app.App{
 		Version: version, Out: os.Stdout, Store: store, Folder: folder, Program: program, Administrator: private.Administrator(),
-		Desktop: desktop.Desktop{}, Icon: desktop.Desktop{}, Open: desktop.Desktop{}.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
+		Desktop: person, Icon: person, Open: person.Open, Runner: &claude.Runner{Store: store, Screen: desktop.Screen}, Service: background.AtLogin{}, Times: link.Usual, Problems: sandbox.Problems,
 		PageProblems: func() []sandbox.Problem { return browser.Problems(desktop.Screen()) },
-		Repositories: repositories.Paths, Together: repositories.Together, Pick: desktop.Desktop{}.ChooseFolder, ChooseLimit: desktop.Desktop{}.ChooseLimit,
+		Repositories: repositories.Paths, Together: repositories.Together, Pick: person.ChooseFolder, ChooseLimit: person.ChooseLimit,
 		Terminals: func(server string) control.Terminals {
 			return &terminals.Finder{Server: server, Program: claude.Installed, States: claude.States}
 		},

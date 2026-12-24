@@ -60,8 +60,9 @@ button.agent:hover b { color: var(--brand); }
 .text { padding: 10px 18px; display: grid; gap: 8px; justify-items: start; }
 .ask { display: grid; gap: 10px; padding: 16px 18px; background: var(--ground); }
 .answers { display: flex; flex-wrap: wrap; gap: 8px; }
-.ask .answers .btn { flex: 1; background-color: var(--card); }
+.ask .answers .btn { flex: 1 0 40%; background-color: var(--card); }
 .ask .answers .btn.blue { background-color: var(--blue); }
+.ask .answers .link { margin: 2px 10px 0 0; font-size: 14px; }
 code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font: 14px/1.45 ui-monospace, monospace; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 mark { padding: 0 3px; border-radius: 3px; background: var(--held); color: var(--card); font-size: 12px; }
 footer { display: flex; justify-content: space-between; gap: 18px; padding: 14px 18px; }
@@ -80,8 +81,6 @@ button.row:hover:enabled { background: var(--ground); }
 .step:hover:enabled { border-color: var(--brand); }
 output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-align: center; }
 .note { padding: 2px 18px 8px; }
-form { display: grid; gap: 12px; padding: 18px; }
-input[type='text'] { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: inherit; font: inherit; }
 .question { display: grid; gap: 14px; padding: 28px; }
 .question h1 { font-size: 22px; line-height: 1.2; }
 .question .answers { justify-content: flex-end; }
@@ -110,7 +109,7 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
   // A press right after a question came or moved was meant for what was there before. The site has the same time
   const SETTLE = 600;
   const root = document.getElementById('window');
-  let state, view = 'home', unfolded = '', settled = 0, order = '', wide = 400, said = '', limit;
+  let state, view = 'home', before = 'home', unfolded = '', settled = 0, order = '', wide = 400, said = '', limit;
   const chosen = new Map(); // of a question with items: what is chosen, by the id of the question
   const sent = new Set(); // questions that were answered just now
 
@@ -147,7 +146,7 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
   }
   const keyOf = (node) => (node.nodeType === 1 && node.getAttribute('key')) || '';
 
-  /** Makes `is` like `will`, and keeps the elements that stay: the keyboard, a press that began and what someone types survive a new state. */
+  /** Makes `is` like `will`, and keeps the elements that stay: the keyboard and a press that began survive a new state. */
   function change(is, will) {
     for (const { name } of [...is.attributes]) if (!will.hasAttribute(name)) is.removeAttribute(name);
     for (const { name, value } of [...will.attributes]) if (is.getAttribute(name) !== value) is.setAttribute(name, value);
@@ -178,7 +177,7 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
     unfolded = '';
     draw();
     scrollTo(0, 0);
-    (root.querySelector('input[type=text]') ?? root).focus();
+    root.focus();
   };
   const status = (s) => el('span', { class: s.tone || 'mute' }, s.text);
   const back = (title, to) =>
@@ -229,9 +228,10 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
       button('btn', 'Stop', () => act('stop', a.id), { 'aria-label': `Stop ${a.name}` }));
   };
 
-  const folders = (all, locked) => el('div', { class: 'box' }, all.map((f) => el('div', { class: 'in', key: f.id },
-    el('div', { class: 'grow' }, el('b', {}, f.name), el('small', {}, f.about)),
-    f.own ? el('span', { class: 'good small' }, el('b', {}, 'Only this product'))
+  /** Products with their folders. In a question, one that has its own needs nothing more. In the settings, all can get another one. */
+  const folders = (all, asked, locked) => el('div', { class: 'box' }, all.map((f) => el('div', { class: 'in', key: f.id },
+    el('div', { class: 'grow' }, el('b', {}, f.name), el('small', {}, f.about), f.own && !asked && el('b', { class: 'good small' }, 'Only this product')),
+    f.own && asked ? el('span', { class: 'good small' }, el('b', {}, 'Only this product'))
       : button('btn', 'Choose a folder', () => act('choose-folder', f.id), { 'aria-label': `Choose a folder for ${f.name}`, disabled: locked }))));
 
   // ---- Its views
@@ -245,6 +245,8 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
           q.texts?.map((text) => el('p', { class: 'small' }, text)), q.note && el('small', { key: 'note' }, q.note), answers(q))),
         t && el('section', { key: 'trouble' }, el('div', { class: 'text' }, el('b', {}, t.title), el('p', {}, t.text),
           t.button && button(t.button.main ? 'btn large blue' : 'link', t.button.label, () => act(t.button.do)))),
+        s.joining?.length && el('section', { key: 'joining', 'aria-label': 'Products' }, s.joining.map((j) => el('div', { class: 'set', key: j.id }, el('b', { class: 'grow' }, j.title),
+          button('btn', 'Answer', () => act('ask-products'), { 'aria-label': `Answer: ${j.title}` })))),
         s.needs?.length && el('section', { key: 'needs', 'aria-label': 'Need you' }, s.needs.map((a) => agent(a, a.chat && button('btn', 'Open', () => act('open-chat', a.id), { 'aria-label': `Open the chat of ${a.name}` })))),
         s.products?.map((p, i) => el('section', { key: `product ${i}`, class: i && 'near' }, el('h2', {}, p.name), p.agents.map((a) => agent(a)))),
         !some && !s.settings.off && !t && el('section', { key: 'none' }, el('p', { class: 'text' }, 'No agent runs here now. A new chat in CloudReady starts one.')),
@@ -274,16 +276,16 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
         el('section', { key: 'rest', class: 'rows' },
           s.folders?.length && row('Folders', go('folders'), [s.shared && el('b', { class: 'held' }, s.shared), further()]),
           s.refused?.length && row('Refused websites', go('sites'), [el('small', {}, String(s.refused.length)), further()]),
-          row('Rename this Outpost', go('rename'), further(), { disabled: locked }),
+          !s.off && row('Rename this Outpost', () => act('rename'), el('small', {}, 'In CloudReady')),
           !s.off && row('Stop all agents', () => act('stop-all')),
-          !s.off && row('Log out', () => act('log-out')),
+          !s.off && row('Log out', () => act('log-out'), s.account && el('small', {}, s.account)),
           row('Quit Outpost', () => act('quit'))),
       ];
     },
 
     folders() {
-      return [back('Folders', 'settings'), el('section', { key: 'folders' }, el('div', { class: 'text' }, el('p', { class: 'small' }, 'Agents see only the folder of their product. Products that share one see all that is in it.')),
-        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], state.settings.locked)))];
+      return [back('Folders', 'settings'), el('section', { key: 'folders' }, el('div', { class: 'text' }, el('p', { class: 'small' }, state.settings.shared ? 'Your own agents go on in a folder that products share. Give a product a folder of its own, so that its agents see nothing else and others can use it.' : 'Agents see only the folder of their product.')),
+        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], false, state.settings.locked)))];
     },
 
     sites() {
@@ -293,20 +295,8 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
 
     terminals() {
       return [back('Migrate terminal agents', 'home'), el('section', { key: 'terminals' }, el('p', { class: 'text small' }, 'Each writes a handover, and an agent of Outpost goes on in its chat.'),
-        state.terminals?.map((t) => el('div', { class: 'line', key: t.id }, el('div', { class: 'agent' }, el('b', { class: 'name' }, t.name), t.about && el('small', {}, t.about)),
-          button('btn', 'Migrate', () => act('migrate', t.id), { 'aria-label': `Migrate ${t.name}` }))))];
-    },
-
-    rename() {
-      const input = el('input', { type: 'text', 'aria-label': 'Name', maxlength: 60, value: state.name, autocomplete: 'off', spellcheck: 'false', key: 'input' });
-      const save = () => {
-        const now = root.querySelector('input').value.trim();
-        if (!now) return;
-        if (now !== state.name) act('rename', undefined, now);
-        go('settings')();
-      };
-      return [back('Rename this Outpost', 'settings'), el('form', { key: 'form', change: save }, input, el('small', {}, 'The site and the chats show this name.'),
-        el('div', { class: 'answers' }, button('btn large blue', 'Rename', save, { disabled: state.settings.locked })))];
+        state.terminals?.map((t) => el('div', { class: 'line', key: t.id }, el('div', { class: 'agent' }, el('b', { class: 'name' }, t.folder), t.asked && el('small', {}, 'Moves once it has finished its task')),
+          !t.asked && button('btn', 'Migrate', () => act('migrate', t.id), { 'aria-label': `Migrate the agent in ${t.folder}` }))))];
     },
 
     question() {
@@ -315,7 +305,7 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
         q.pick && el('div', { class: 'box on', key: 'pick' }, el('div', { class: 'in' }, el('div', { class: 'grow' }, el('b', {}, q.pick.path), el('small', {}, q.pick.about)))),
         q.pick && button('link pick', 'Choose another folder', () => act('choose-folder', q.id)),
         q.pick?.wrong && el('div', { class: 'wrong', role: 'alert' }, el('i', {}), el('span', {}, q.pick.wrong)),
-        q.folders && folders(q.folders),
+        q.folders && folders(q.folders, true),
         q.items && items(q), q.note && el('small', { key: 'note' }, q.note), answers(q))];
     },
   };
@@ -331,9 +321,12 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
   // ---- Drawing
   function draw() {
     if (!state) return;
-    if (state.question) view = 'question';
-    else if (view === 'question' || (view === 'terminals' && !state.terminals?.length) || (view === 'folders' && !state.settings.folders?.length) || (view === 'sites' && !state.settings.refused?.length))
-      view = view === 'folders' || view === 'sites' ? 'settings' : 'home';
+    if (state.question) {
+      if (view !== 'question') before = view;
+      view = 'question';
+    } else if (view === 'question') view = before === 'folders' ? before : 'home';
+    if ((view === 'folders' && !state.settings.folders?.length) || (view === 'sites' && !state.settings.refused?.length)) view = 'settings';
+    if (view === 'terminals' && !state.terminals?.length) view = 'home';
     const now = JSON.stringify([view, state.question?.id, state.asks?.map((q) => q.id)]);
     if (now !== order) settled = performance.now() + SETTLE;
     order = now;
@@ -367,7 +360,6 @@ input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: va
     if (one && !one.disabled) one.press?.();
   });
   document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') e.target.change?.(e.target.checked); });
-  document.addEventListener('submit', (e) => { e.preventDefault(); e.target.change?.(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault(); // otherwise WebKit on Linux gives it to the window, which is closed by then, and swallows the next key instead

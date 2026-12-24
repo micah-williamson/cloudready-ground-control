@@ -43,8 +43,9 @@ func main() {
 				systray.Quit()
 			}
 		},
-		Lost: func(error) { systray.SetOnPressed(nil); fmt.Println("lost") },
-		Log:  func(format string, values ...any) { fmt.Printf("log "+format+"\n", values...) },
+		Shown: func(open bool) { fmt.Println("shown", open) },
+		Lost:  func(error) { systray.SetOnPressed(nil); fmt.Println("lost") },
+		Log:   func(format string, values ...any) { fmt.Printf("log "+format+"\n", values...) },
 	})
 	w.Show(now.State)
 	systray.SetTitle("CloudReady Outpost")

@@ -14,6 +14,19 @@ type Question struct {
 	No    string
 	// Other is a third button, such as "Only for me". Without it there are two.
 	Other string
+	// Listed says that it is about an agent, so the window of Outpost has it among what needs the person, with the same answers. It doesn't come up for it.
+	Listed bool
+	// Folder is there for a question about one: the same that is in Text, by its parts, for the window. Other is the way to another folder then.
+	Folder *Folder
+}
+
+// Folder is one that is suggested.
+type Folder struct {
+	Text string // what it is for
+	Path string // as people see it
+	Says string // what is in it
+	// Wrong is why the one that was chosen before can't be used.
+	Wrong string
 }
 
 type Answer int

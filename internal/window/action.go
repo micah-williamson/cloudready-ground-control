@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // Do is what someone pressed. These are all the things that the window can ask for.
@@ -27,7 +26,8 @@ const (
 	ChooseFolder Do = "choose-folder" // opens the question of the system for a folder. ID is the product, or the question with a Pick
 	Set          Do = "set"           // ID is the setting, and Value what it is from now on
 	Limit        Do = "limit"         // Value is the number
-	Rename       Do = "rename"        // Value is the new name
+	Rename       Do = "rename"        // opens where the site has the name
+	AskProducts  Do = "ask-products"  // brings the questions of Joining back
 	AddSite      Do = "add-site"      // ID is one of the refused websites
 )
 
@@ -39,13 +39,10 @@ type Action struct {
 	Items []string `json:"items,omitempty"`
 }
 
-// LongestName is how many characters the name of an Outpost can have.
-const LongestName = 60
-
 // has says which fields an action has, as "id", "value" and "items". Only Items can be left out.
 var has = map[Do]string{
 	OpenSite: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
-	Answer: "id value items", ChooseFolder: "id", Set: "id value", Limit: "value", Rename: "value", AddSite: "id",
+	Answer: "id value items", ChooseFolder: "id", Set: "id value", Limit: "value", Rename: "", AskProducts: "", AddSite: "id",
 }
 
 func (a Action) check() error {
@@ -85,7 +82,9 @@ func (s State) Allows(a Action) error {
 	case OpenChat, OpenPage, Stop:
 		one := s.agent(a.ID)
 		ok = one != nil && (a.Do != OpenChat || one.Chat) && (a.Do != OpenPage || one.Page)
-	case StopAll, LogOut:
+	case AskProducts:
+		ok = len(s.Joining) > 0
+	case StopAll, LogOut, Rename:
 		ok = !s.Settings.Off
 	case Migrate:
 		ok = slices.ContainsFunc(s.Terminals, func(t Terminal) bool { return t.ID == a.ID })
@@ -106,8 +105,6 @@ func (s State) Allows(a Action) error {
 	case Limit:
 		n, err := strconv.Atoi(a.Value)
 		ok = err == nil && n >= 1 && n <= s.Settings.MostAgents && !s.Settings.Locked
-	case Rename:
-		ok = strings.TrimSpace(a.Value) == a.Value && utf8.RuneCountInString(a.Value) <= LongestName && !s.Settings.Locked
 	case AddSite:
 		ok = slices.Contains(s.Settings.Refused, a.ID) && !s.Settings.Locked
 	}

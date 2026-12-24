@@ -127,8 +127,8 @@ func TestQuestions(t *testing.T) {
 	})
 	one, _ = agent(pushes)
 	for i, want := range []Question{
-		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "> git push origin main", "Allow once", "Don’t allow"},
-		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command, and all code of the project that it runs, can read your logins: AWS.", "> make deploy[U+202E]", "Allow once", "Don’t allow"},
+		{"request_1", "Nora Lindqvist’s agent wants to push to main, or merge", "Shop, in ~/shop. It uses your login for Git.", "git push origin main", "Allow once", "Don’t allow"},
+		{"request_2", "Nora Lindqvist’s agent wants to deploy", "Shop, in ~/shop. The command, and all code of the project that it runs, can read your logins: AWS.", "make deploy\u202e", "Allow once", "Don’t allow"},
 	} {
 		if one.Questions[i] != want {
 			t.Errorf("%+v", one.Questions[i])
