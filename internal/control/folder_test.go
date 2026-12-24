@@ -275,6 +275,13 @@ func TestWhichFoldersAreSuggested(t *testing.T) {
 	if got := strings.Join(suggests("b", true), " "); got != "products/blog" { // others can't use it while more products are around it
 		t.Error(got)
 	}
+	// The last one in the folder of all, when another product got a folder in it
+	all := s.Products
+	s.Products = []settings.Product{{ID: "b", Name: "Blog"}, {ID: "x", Name: "Notes", Folder: at("notes")}}
+	if got := strings.Join(suggests("b", false), " "); got != "dev/blog products/blog" {
+		t.Error(got)
+	}
+	s.Products = all
 	// Something has that name already
 	os.MkdirAll(filepath.Join(home, "products", "shop", "old"), 0o700)
 	os.MkdirAll(filepath.Join(home, "products", "blog"), 0o700)

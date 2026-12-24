@@ -96,7 +96,8 @@ func (f Folders) Suggest(ctx context.Context, s settings.Settings, id, name stri
 	if s.CommonFolder != "" {
 		if s.Unused(id) {
 			add(s.CommonFolder)
-		} else if own := f.own(ctx, s, id); own != "" {
+		}
+		if own := f.own(ctx, s, id); own != "" && len(list) == 0 {
 			add(own)
 		}
 	}
