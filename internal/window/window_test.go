@@ -53,6 +53,13 @@ func TestAllows(t *testing.T) {
 		{state("well"), window.Action{Do: window.Migrate, ID: "terminal_1"}, true},
 		{state("well"), window.Action{Do: window.Migrate, ID: "start_1"}, false},
 		{state("ending"), window.Action{Do: window.Quit}, false},
+		{state("earlier"), window.Action{Do: window.Restarts}, true},
+		{state("earlier"), window.Action{Do: window.Restarts, ID: "start_1"}, false},
+		{state("well"), window.Action{Do: window.Restarts}, false},
+		{state("restarting"), window.Action{Do: window.Seen, ID: "start_4"}, true},
+		{state("restarting"), window.Action{Do: window.OpenChat, ID: "start_4"}, true},
+		{state("restarting"), window.Action{Do: window.Stop, ID: "start_4"}, false},
+		{state("restarting"), window.Action{Do: window.Seen, ID: "start_1"}, false},
 
 		{state("needs-you"), window.Action{Do: window.Answer, ID: "request_1", Value: "yes"}, true},
 		{state("needs-you"), window.Action{Do: window.Answer, ID: "request_2", Value: "yes"}, false},

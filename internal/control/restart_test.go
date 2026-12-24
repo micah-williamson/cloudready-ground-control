@@ -3,12 +3,10 @@ package control_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/control"
@@ -24,34 +22,6 @@ func (r *trial) deploys(is protocol.Permission) {
 		r.t.Fatal(err)
 	}
 }
-
-// keys gives each agent that asks for a key the next one, as CloudReady does.
-func (r *trial) keys() {
-	given := 0
-	over, stopped := make(chan struct{}), make(chan struct{})
-	r.t.Cleanup(func() { close(stopped); <-over })
-	go func() {
-		defer close(over)
-		for {
-			select {
-			case <-stopped:
-				return
-			case <-time.After(2 * time.Millisecond):
-			}
-			var asked []string
-			for _, m := range r.server.Got() {
-				if k, ok := m.(protocol.NewKey); ok {
-					asked = append(asked, k.Start)
-				}
-			}
-			for ; given < len(asked); given++ {
-				r.server.Send(protocol.Key{Start: asked[given], Key: key(given + 1), Lasts: 600_000})
-			}
-		}
-	}()
-}
-
-func key(n int) string { return fmt.Sprintf("%032d", n) }
 
 func (r *trial) restarts(want int) {
 	r.t.Helper()
@@ -82,7 +52,7 @@ func (r *trial) earlier(want string) {
 func TestRestart(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	a := running(t, r)
 	a.Host.Working(true)
 	r.restarts(0) // nothing is different
@@ -106,7 +76,7 @@ func TestRestart(t *testing.T) {
 	if a.Ctx.Err() == nil {
 		t.Error("the program of before is still there")
 	}
-	if b.Job.Start != "start_1" || b.Job.Resume != "session-1" || b.Job.Settings.Permissions.Deploy != protocol.Never || b.Job.Address != r.server.URL+"/mcp/"+key(1) {
+	if b.Job.Start != "start_1" || b.Job.Resume != "session-1" || b.Job.Settings.Permissions.Deploy != protocol.Never || b.Job.Address != r.server.URL+"/mcp/"+fake.KeyNumber(1) {
 		t.Errorf("%+v", b.Job)
 	}
 	r.earlier("")
@@ -124,7 +94,7 @@ func TestRestart(t *testing.T) {
 	a.Host.Page(nil)
 	r.deploys(protocol.Allow)
 	r.restarts(1)
-	if c := r.runner.Agent(t, 3); c.Job.Resume != "session-1" || c.Job.Address != r.server.URL+"/mcp/"+key(2) {
+	if c := r.runner.Agent(t, 3); c.Job.Resume != "session-1" || c.Job.Address != r.server.URL+"/mcp/"+fake.KeyNumber(2) {
 		t.Errorf("%+v", c.Job)
 	}
 	r.server.Send(protocol.Stop{Start: "start_1"})
@@ -134,7 +104,7 @@ func TestRestart(t *testing.T) {
 func TestRestartTakesTheQuestionBack(t *testing.T) {
 	r := set(t, func(s *settings.Settings) { s.Permissions.Deploy = protocol.Ask })
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	a := running(t, r)
 	said := make(chan error, 1)
 	go func() {
@@ -169,7 +139,7 @@ func TestRestartTakesTheQuestionBack(t *testing.T) {
 func TestRestartOneAfterTheOther(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	for n := range 3 {
 		r.server.Send(start(n + 1))
 		r.runner.Agent(t, n+1)
@@ -224,7 +194,7 @@ func TestRestartOneAfterTheOther(t *testing.T) {
 func TestRestartThatIsTakenBack(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	for n := range 2 {
 		r.server.Send(start(n + 1))
 		r.runner.Agent(t, n+1)
@@ -245,7 +215,7 @@ func TestRestartThatIsTakenBack(t *testing.T) {
 func TestOutpostEndsWhileItRestarts(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	running(t, r)
 	r.deploys(protocol.Never)
 	began := make(chan struct{})
@@ -274,7 +244,7 @@ func TestRestartWithoutAConnection(t *testing.T) {
 	fake.Never(t, "another one began", func() bool { return r.runner.Count() > 1 })
 	r.earlier("+start_1")
 	r.server.Refuse(nil)
-	r.keys()
+	r.server.GiveKeys()
 	r.runner.Agent(t, 2)
 	r.earlier("")
 }
@@ -284,7 +254,7 @@ func TestRestartOfOneThatEnds(t *testing.T) {
 	for range 20 {
 		r := set(t, nil)
 		r.server.Connected(1)
-		r.keys()
+		r.server.GiveKeys()
 		a := running(t, r)
 		r.deploys(protocol.Never)
 		go a.End(errors.New("something broke"))
@@ -303,7 +273,7 @@ func TestRestartOfOneThatEnds(t *testing.T) {
 func TestRestartOfAnAgentOfSomeoneElse(t *testing.T) {
 	r := set(t, sharing)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	r.server.Send(ofNora(1))
 	r.runner.Agent(t, 1)
 	if err := r.Change("a test", func(s *settings.Settings) error { s.BrowserLocalhost = protocol.Never; return nil }); err != nil {
@@ -334,7 +304,7 @@ func TestRestartOfAnAgentOfSomeoneElse(t *testing.T) {
 func TestRestartInAnotherFolder(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	running(t, r)
 	other := t.TempDir()
 	other, err := r.store.Usable(other)
@@ -372,7 +342,7 @@ func TestRestartInAnotherFolder(t *testing.T) {
 func TestRestartOfOneThatTakesOver(t *testing.T) {
 	r, f, _ := setTerminals(t, nil)
 	r.server.Connected(1)
-	r.keys()
+	r.server.GiveKeys()
 	r.server.Send(taking(1, hashA))
 	r.runner.Agent(t, 1)
 	r.deploys(protocol.Never)

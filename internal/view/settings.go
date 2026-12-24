@@ -31,7 +31,7 @@ type Settings struct {
 	Locked bool
 }
 
-// Restart offers to start those agents again, which is the Action RestartAgents. Label is for its button.
+// Restart offers to start those agents again, which is the Action Restarts. Label is for its button.
 type Restart struct {
 	Agents             int
 	Title, Text, Label string

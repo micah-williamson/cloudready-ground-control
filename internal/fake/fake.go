@@ -75,6 +75,8 @@ type Server struct {
 	products   []protocol.ForProduct
 	runner     string
 	keyFor     *protocol.ForProduct
+	gives      bool
+	given      int
 }
 
 // Product is one of the account.
@@ -243,6 +245,16 @@ func (s *Server) Drop() {
 		s.drop, s.line = nil, nil
 	}
 }
+
+// GiveKeys gives each agent that asks for a key the next one of KeyNumber from now on, without the test.
+func (s *Server) GiveKeys() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gives = true
+}
+
+// KeyNumber is the nth key that was given, counted from 1.
+func KeyNumber(n int) string { return fmt.Sprintf("%032d", n) }
 
 // Send sends a message.
 func (s *Server) Send(m protocol.FromServer) {
@@ -470,6 +482,16 @@ func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
 			s.alive++
 		} else {
 			s.got = append(s.got, m)
+		}
+		if asks, ok := m.(protocol.NewKey); ok && s.gives {
+			s.given++
+			data, _ := protocol.Write(protocol.Key{Start: asks.Start, Key: KeyNumber(s.given), Lasts: 600_000}, s.newest)
+			go func(line chan string) {
+				select {
+				case line <- "data: " + string(data) + "\n\n":
+				case <-s.t.Context().Done():
+				}
+			}(s.line)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

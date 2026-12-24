@@ -23,8 +23,8 @@ const (
 	Reload = "reload"
 	// Restart starts the agents again that have earlier settings.
 	Restart = "restart"
-	Decide = "decide"
-	Answer = "answer"
+	Decide  = "decide"
+	Answer  = "answer"
 	// Connect and Leave are the answers to one of State.Open.
 	Connect = "connect"
 	Leave   = "leave"

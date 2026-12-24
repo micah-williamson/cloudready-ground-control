@@ -53,7 +53,7 @@ Each product that a computer is connected to has a folder of its own there. `out
 
 - **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
 - **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
-- **To change it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. Your agents that run keep what they started with, and those of others stop.
+- **To change it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. Your agents that run keep the earlier one until you [restart them](#after-a-change), and those of others stop.
 - **After an update from Outpost 0.3**, your products go on in the one folder that they share, for your own agents only. Their agents can open each other's projects until you give each product its own. When a product worked in one project there, and all worktrees of that are in it, Outpost suggests that project.
 - **Projects can move along** when you give one of these products a new folder. See [Moving projects](#moving-projects).
 - **An agent starts in the project that was used last for its product**, or else in the repository with the same name as the product. When there is neither, it starts in the folder itself. It can go to another project at any time, and push and create pull requests there.
@@ -89,7 +89,7 @@ The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on i
 - **Your agents** come next, by product. A click on one opens its chat, and "Stop" stops it.
 - **Agents of others** show whose they are and for which product, and nothing of their chats. You can stop them.
 - **Migrate** is there when some of your agents run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
-- **Settings** has the agent limit, permissions, folders and refused websites. There you can also stop all agents, log out and quit.
+- **Settings** has the agent limit, permissions, folders and refused websites. After a change, it offers to [restart your agents](#after-a-change). There you can also stop all agents, log out and quit.
 - **The agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
 
 It closes with Escape or a click beside it, and all of it works with the keyboard. It is light or dark as your system is. Questions that can't wait, such as whether to connect a product, open it by themselves.
@@ -156,6 +156,17 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 - To open logins only with an answer on your computer, run `outpost permissions --chat-logins never`. An agent of yours then hears that it can't get one.
 - **Claude Code settings**, hooks and plugins of your own aren't used. `CLAUDE.md` and `AGENTS.md` of the project are.
 
+### After a change
+
+An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, in its menu, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying and the folder. The agent limit and the list of websites count at once.
+
+- **They pick up where they left off**, in the same chat, and still know what was said. Each hears that it was restarted and what it may do now. One that waited for you goes on waiting.
+- **What an agent started is stopped**, such as a command that runs right now, a server in the background, and its own agents. Nothing of that goes on with the earlier permissions. The agent looks at how far it got.
+- **A question that was open goes away**, and the agent asks again if it still needs that. Messages that you write meanwhile wait.
+- **They restart one after the other.** When one doesn't come back, Outpost and its chat say so and why.
+- **When you leave it for later**, they go on as before. When you take the change back, there is nothing left to restart.
+- **Agents of others** are restarted too, when others can still use this computer.
+
 ## Sandbox
 
 The sandbox is on by default.
@@ -205,7 +216,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost folders` | Show the folder of each product, choose others, and move projects there or back |
 | `outpost folder` | Change the folder of one product with a command |
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
-| `outpost permissions` | Show or change permissions |
+| `outpost permissions` | Show or change permissions. `--restart` also restarts the agents that still have earlier ones |
 | `outpost limit` | Show or change how many agents run at a time |
 | `outpost approve` | Answer what waits for you |
 | `outpost websites` | Show or change the list of allowed websites |

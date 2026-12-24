@@ -177,6 +177,23 @@ func TestFromInstallToUninstall(t *testing.T) {
 	fake.Eventually(t, "it runs", func() bool { return r.server.States("start_1") == "waiting starting running" })
 	has(t, r.must("approve"), "Nothing waits for you")
 
+	// One that runs has what was before, until it is started again.
+	const how = "Run: outpost permissions --restart"
+	has(t, r.must("permissions", "--deploy", "ask"), "1 agent still has the earlier permissions. Restart it", how)
+	has(t, r.must("permissions"), how)
+	has(t, r.must("status"), how)
+	r.server.GiveKeys()
+	has(t, r.must("permissions", "--restart"), "Restarting 1 agent")
+	if job := r.Runner.(*fake.Runner).Agent(t, 2).Job; job.Settings.Permissions.Deploy != protocol.Ask || job.Resume != "session-1" {
+		t.Errorf("%+v", job)
+	}
+	has(t, r.must("permissions", "--restart"), "All agents have these settings")
+	if got := r.must("status"); strings.Contains(got, how) {
+		t.Error(got)
+	}
+	has(t, r.must("permissions", "--deploy", "never", "--restart"), "Never", "Restarting 1 agent")
+	r.Runner.(*fake.Runner).Agent(t, 3)
+
 	has(t, r.must("stop"), "stopped")
 	r.service.over.Wait()
 	if got := r.server.States("start_1"); got != "waiting starting running stopped" {
@@ -185,7 +202,7 @@ func TestFromInstallToUninstall(t *testing.T) {
 	has(t, r.must("stop"), "isn't running")
 	has(t, r.must("status"), "Not running")
 	r.must("start")
-	r.server.Connected(3)
+	r.server.Connected(5)
 
 	has(t, r.must("uninstall"), "/opt/cloudready-outpost")
 	r.service.over.Wait()

@@ -31,6 +31,21 @@ func All() []Example {
 		})},
 		{"ending", window.Open{}, with(Well(), func(s *window.State) { s.Status, s.Ending = window.Status{Text: "Stopping …"}, true })},
 		{"limit", window.Open{Limit: true}, Well()},
+		{"earlier", window.Open{}, with(Well(), func(s *window.State) {
+			s.Settings.Groups[0].Notes = nil
+			s.Settings.Restart = &window.Restart{Agents: 3, Title: "3 agents still have the earlier permissions",
+				Text: "Restart them to use the new ones. They pick up where they left off. A command that runs right now is stopped.", Label: "Restart 3 agents"}
+		})},
+		{"restarting", window.Open{}, with(Well(), func(s *window.State) {
+			s.Status = window.Status{Text: "1 needs you", Tone: window.Bad}
+			for _, p := range s.Products {
+				for i := range p.Agents {
+					p.Agents[i].Doing = window.Status{Text: "Restarting"}
+				}
+			}
+			s.Needs = []window.Agent{{ID: "start_4", Name: "Prices", Chat: true, Lost: true,
+				Doing: window.Status{Text: "Didn’t come back after the restart: Claude Code isn’t logged in", Tone: window.Bad}}}
+		})},
 		{"connect", window.Open{}, asks(Connect())},
 		{"folder", window.Open{}, asks(Folder())},
 		{"folder-wrong", window.Open{}, asks(FolderWrong())},
@@ -108,7 +123,7 @@ func Settings() window.Settings {
 				{ID: "commands", Label: "Run commands", Value: "allow", Values: all},
 				{ID: "push-main", Label: "Push to main or master, and merge", Value: "ask", Values: all},
 				{ID: "deploy", Label: "Deploy or publish", Value: "ask", Values: all},
-			}, Notes: []string{"Changes count for agents that start from now on"}},
+			}, Notes: []string{"Agents that run get a change when you restart them"}},
 			{Name: "Agents of others", Settings: []window.Setting{
 				{ID: "others-push-main", Label: "Push to main, and merge", Value: "you", Values: others},
 				{ID: "others-deploy", Label: "Deploy or publish", Value: "you", Values: others},

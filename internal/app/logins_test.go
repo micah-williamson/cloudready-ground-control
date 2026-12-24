@@ -87,7 +87,7 @@ func TestLogins(t *testing.T) {
 	}
 
 	r.person.Answers <- ask.Yes
-	has(t, r.must("logins", "--add", "~/.aws"), ".aws", "from now on")
+	has(t, r.must("logins", "--add", "~/.aws"), ".aws", "This counts for all agents")
 	q := r.person.Asked()[asked]
 	has(t, q.Text, "Agents can then read", filepath.Join("~", ".aws"))
 	if strings.Contains(q.Text, "Git") {

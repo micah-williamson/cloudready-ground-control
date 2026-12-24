@@ -178,7 +178,7 @@ Permissions
     * Ask
     Allow
   ---
-  (Changes count for agents that start from now on)
+  (Agents that run get a change when you restart them)
 Agents of others
   Push to main, and merge: You are asked
     * You are asked
@@ -275,6 +275,16 @@ func TestPress(t *testing.T) {
 			t.Errorf("%s: %+v", text, got)
 		}
 	}
+	s.Agents[0].Earlier = true
+	s.Lost = []control.Lost{{Start: "start_lost", Chat: "chat_lost", Name: "Prices", Product: "Shop", Reason: protocol.Crashed}}
+	menu = of(s)
+	if got := find(t, menu, "Restart 1 agent").Press; got != (view.Action{Do: view.Restarts}) {
+		t.Errorf("%+v", got)
+	}
+	if got := text([]Item{find(t, menu, "Prices (didn’t come back)")}); got != "Prices (didn’t come back)\n  Open chat\n  Don’t show this any more" {
+		t.Error(got)
+	}
+	s.Agents[0].Earlier, s.Lost = false, nil
 	for state, want := range map[link.State]view.Do{link.LoggedOut: view.LogIn, link.Pausing: view.TryAgain} {
 		s.Link.State = state
 		if got := of(s)[2].Press; got != (view.Action{Do: want}) {

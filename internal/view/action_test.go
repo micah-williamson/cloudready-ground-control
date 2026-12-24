@@ -128,6 +128,13 @@ func TestWhatIsPressed(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 
+	server.GiveKeys()
+	must(Action{Do: Restarts})
+	if job := runner.Agent(t, 4).Job; job.Start != "start_2" || job.Settings.OthersDeploy != protocol.NeverMay {
+		t.Errorf("%+v", job)
+	}
+	cant(Action{Do: Restarts}) // that change was only about agents of others
+	cant(Action{Do: Seen, ID: "start_1"})
 	must(Action{Do: Stop, ID: "start_2"})
 	fake.Eventually(t, "only that one stopped", func() bool {
 		return strings.HasSuffix(server.States("start_2"), " stopped") && len(c.Look().Agents) == 2

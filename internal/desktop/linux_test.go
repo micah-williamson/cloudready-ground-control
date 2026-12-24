@@ -565,7 +565,11 @@ func TestTray(t *testing.T) {
 
 	press("Permissions > Sandbox: On > Off")
 	see("Permissions > Sandbox: Off > *Off")
-	see("Permissions > 1 agent that runs keeps its earlier ones")
+	see("Permissions > 1 agent still has the earlier permissions")
+	server.GiveKeys()
+	press("Permissions > Restart 1 agent")
+	runner.Agent(t, 5)
+	see("Permissions > Agents that run get a change when you restart them")
 	press("Stop all agents")
 	see("office-desktop: No agents")
 	press("Log out sam@example.com")

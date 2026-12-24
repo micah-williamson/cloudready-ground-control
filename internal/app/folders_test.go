@@ -155,7 +155,7 @@ func TestFoldersInATerminal(t *testing.T) {
 
 	var shown *bytes.Buffer
 	r.Terminal, shown = types("1", "~/dev", "~/dev/blog", "1", "4")
-	has(t, r.must("folders"), "Agents of Shop work in "+filepath.Join("~", "dev", "shop"), "those of others stop")
+	has(t, r.must("folders"), "Agents of Shop work in "+filepath.Join("~", "dev", "shop"), "Agents of others that run in the folder of before stop")
 	has(t, shown.String(),
 		"1  "+filepath.Join("~", "dev", "shop"), "2  "+filepath.Join("~", "products", "shop"), // what is there comes first, then a new one
 		filepath.Join("~", "dev")+" can’t be the folder of Shop: Blog is in it, in "+filepath.Join("~", "dev", "blog"),

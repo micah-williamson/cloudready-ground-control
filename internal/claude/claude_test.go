@@ -355,6 +355,7 @@ func (r *try) start() *try {
 		}
 		select {
 		case <-r.over:
+			r.over = nil // it can have been started more than once
 		case <-time.After(time.Minute):
 			all := make([]byte, 1<<20)
 			r.Errorf("it doesn't end. %s\n%s", r.logged(), all[:runtime.Stack(all, true)])
