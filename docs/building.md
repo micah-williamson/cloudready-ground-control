@@ -31,7 +31,7 @@ This creates the file `outpost`. It is statically linked, so the same file runs 
 CGO_ENABLED=0 go build -trimpath ./cmd/outpost-window
 ```
 
-This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon has a menu. `outpost-window check` says whether it finds its libraries, and needs no screen.
+This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon only has a small menu. `outpost-window check` says whether it finds its libraries, and needs no screen.
 
 It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when it has something to show, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
 
@@ -49,7 +49,7 @@ To run it, the desktop needs one of these packages, which many have already:
 | Fedora | `webkit2gtk4.1` |
 | Arch Linux | `webkit2gtk-4.1` |
 
-It needs glibc, so Alpine Linux has the menu.
+It needs glibc, so Alpine Linux only has the small menu.
 
 To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`.
 
@@ -91,7 +91,7 @@ This creates `outpost.exe`. A C compiler isn't required.
 
 ### The window on Windows
 
-The window is a part of `outpost.exe`, with the same page as on Linux. It is in WebView2, the web view of Microsoft Edge. Windows 11 has it, and so do most computers with Windows 10. Outpost doesn't install it: without it, the icon has a menu.
+The window is a part of `outpost.exe`, with the same page as on Linux. It is in WebView2, the web view of Microsoft Edge. Windows 11 has it, and so do most computers with Windows 10. Outpost doesn't install it: without it, the icon only has a small menu.
 
 Programs mostly use WebView2 with a library around it and with Microsoft's `WebView2Loader.dll`. Outpost holds a login, so it has neither. [`webview2.go`](../internal/window/webview2.go) calls the few functions that it needs by itself, without cgo, so the build stays reproducible. Their numbers are from `WebView2.h` of the [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) 1.0.4443.33. Microsoft doesn't change them, and adds what is new under new names. WebView2 itself is updated by Windows, and 112 is the oldest version that has all of them.
 

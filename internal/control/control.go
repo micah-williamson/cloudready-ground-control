@@ -70,7 +70,7 @@ type Control struct {
 	told     []protocol.ToldProduct
 	starts   *memory
 	projects *projects
-	choosing bool // a folder is being asked for, from the menu
+	choosing bool // a folder is being asked for, in the window
 	limiting bool // and so is the agent limit
 	undoing  bool // and so is whether projects move back
 	// Projects that move into the folder of their product.
@@ -335,7 +335,7 @@ type State struct {
 	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
 	// what is under the mouse must not become another name. An empty one is a free place.
 	Refused [Refused]string `json:"refused"`
-	// Notice is about logging in or out, such as the code. It is for the menu while nobody is logged in.
+	// Notice is about logging in or out, such as the code. It is for the window while nobody is logged in.
 	Notice string `json:"notice"`
 	// Ending says that Outpost stops its agents and then ends.
 	Ending bool `json:"ending"`
@@ -503,7 +503,7 @@ func (c *Control) AddWebsite(name string) error {
 	if shown := c.Look().Refused; name == "" || !slices.Contains(shown[:], name) {
 		return fmt.Errorf("%q wasn't refused", name)
 	}
-	return c.Change("the website "+name+" was added, in the menu", func(s *settings.Settings) error {
+	return c.Change("the website "+name+" was added, in the window", func(s *settings.Settings) error {
 		_, err := s.AddWebsite(name)
 		return err
 	})

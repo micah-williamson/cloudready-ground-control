@@ -104,15 +104,12 @@ func (t *tray) has(over <-chan struct{}, tried chan<- error) (lost bool) {
 	}
 }
 
-// openWindow is pressed in the menu, where a desktop shows that although there is a window.
-const openWindow view.Do = "open-window"
-
 // tray is the icon while it is there.
 type tray struct {
 	c       *control.Control
 	desktop *Desktop
 	hands   view.Hands
-	pressed chan struct{} // an entry was pressed, so its check mark can be another one on the screen. Or the menu opened or closed
+	pressed chan struct{} // the menu opened or closed, or something was pressed in it
 	later   <-chan time.Time
 	changed <-chan struct{}
 	menu    []*entry
@@ -132,9 +129,8 @@ type entry struct {
 	item  *systray.MenuItem
 	items []*entry
 
-	mu      sync.Mutex
-	shown   menu.Item
-	pressed bool
+	mu    sync.Mutex
+	shown menu.Item
 }
 
 // stay keeps the icon as Outpost is. It goes after the window, which needs the main thread of a Mac for its end.
@@ -170,12 +166,10 @@ func (t *tray) update() {
 	if t.later = nil; left > 0 {
 		t.later = time.After(left)
 	}
-	items := menu.Of(v)
 	if p, _ := t.desktop.inWindow(); p != nil {
 		p.show(v)
-		items = append([]menu.Item{{Key: "window", Text: "Open Outpost", Press: view.Action{Do: openWindow}}, {Key: "line window", Line: true}}, items...)
 	}
-	systray.Together(func() { t.menu = t.show(nil, t.menu, items, left > 0) })
+	systray.Together(func() { t.menu = t.show(nil, t.menu, menu.Of(v), left > 0) })
 	if now := (look{agents: v.Agents, away: s.Link.State != link.Connected, light: light()}); !t.drawn || now != t.look {
 		t.look, t.drawn = now, true
 		setIcon(now)
@@ -231,7 +225,7 @@ func setIcon(l look) {
 }
 
 // show makes the entries on the screen into these. An entry stays for as long as there is one with its key, so what is pressed always means what was
-// shown. With `still`, all keep their places, and only the words and check marks are new.
+// shown. With `still`, all keep their places, and only the words are new.
 func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, still bool) []*entry {
 	if still {
 		for _, e := range all {
@@ -264,7 +258,7 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 			e.update(item)
 		} else {
 			e = &entry{key: item.Key, shown: item}
-			e.item = systray.Insert(above, next, systray.Entry{Title: label(runtime.GOOS, item.Text), Separator: item.Line, Disabled: item.Gray, Checkable: item.Choice, Checked: item.Chosen})
+			e.item = systray.Insert(above, next, systray.Entry{Title: label(runtime.GOOS, item.Text), Separator: item.Line, Disabled: item.Gray})
 		}
 		e.items = t.show(e.item, e.items, item.Items, false)
 		if !stay[item.Key] && !item.Line && len(item.Items) == 0 {
@@ -278,8 +272,8 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 // update changes what is different.
 func (e *entry) update(item menu.Item) {
 	e.mu.Lock()
-	before, pressed := e.shown, e.pressed
-	e.shown, e.pressed = item, false
+	before := e.shown
+	e.shown = item
 	e.mu.Unlock()
 	if item.Text != before.Text {
 		e.item.SetTitle(label(runtime.GOOS, item.Text))
@@ -291,13 +285,6 @@ func (e *entry) update(item menu.Item) {
 			e.item.Enable()
 		}
 	}
-	if item.Choice && (item.Chosen != before.Chosen || pressed) {
-		if item.Chosen {
-			e.item.Check()
-		} else {
-			e.item.Uncheck()
-		}
-	}
 }
 
 // listen does what the entry says, until it is taken away.
@@ -305,16 +292,21 @@ func (t *tray) listen(e *entry) {
 	for range e.item.ClickedCh {
 		e.mu.Lock()
 		press, off := e.shown.Press, e.shown.Gray
-		e.pressed = true
 		e.mu.Unlock()
-		if p, _ := t.desktop.inWindow(); press.Do == openWindow {
-			if p != nil {
-				go p.comes(window.Open{Token: token()})
-			}
+		if press.Do == menu.OpenWindow {
+			go t.openWindow(token())
 		} else if !off && press.Do != "" {
-			t.hands.Do(press) // a failure is in the log, and the menu goes on showing what counts
+			t.hands.Do(press) // a failure is in the log, and the menu goes on with what counts
 		}
 		t.again()
+	}
+}
+
+// openWindow does the same as Outpost among the apps, also where the window couldn't open so far. When it still can't, it says what is missing.
+func (t *tray) openWindow(token string) {
+	if err := t.desktop.Front(token); err != nil {
+		t.c.Log("The window was opened in the menu, but %v", err)
+		t.desktop.Tell("Outpost can’t open", err.Error())
 	}
 }
 

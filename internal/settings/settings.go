@@ -70,7 +70,7 @@ const (
 type Choice struct {
 	Flag   string
 	Label  string
-	Menu   string // the shorter label in the menu of the icon
+	Menu   string // the shorter label in the window
 	Values []protocol.Permission
 	// Default is what it is when nobody chose.
 	Default protocol.Permission
@@ -143,7 +143,7 @@ func (c Choice) Word(value protocol.Permission) string {
 	return "Never"
 }
 
-// Name is what the permission that is behind a question is called in the menu, and in CloudReady.
+// Name is what the permission that is behind a question is called in the window, and in CloudReady.
 func Name(of protocol.Asked) string {
 	flag := map[protocol.Asked]string{protocol.AskedPullRequest: "pull-request", protocol.AskedPushMain: "push-main"}[of]
 	for _, c := range Choices {

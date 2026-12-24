@@ -98,15 +98,17 @@ It closes with Escape or a click beside it, and all of it works with the keyboar
 
 ### When there is a menu instead
 
-Where the window can't open, the icon has a menu with the same in it. The window needs WebKitGTK 4.1 on Linux and WebView2 on Windows, which many computers have already. See [The window](docs/building.md#the-window) for the package.
+Where a click on the icon can't open the window, there is a small menu: "Open Outpost", what waits for you, "Stop all agents" and "Quit Outpost". "Open Outpost" says what is missing when the window can't open at all. The window needs WebKitGTK 4.1 on Linux and WebView2 on Windows, which many computers have already. See [The window](docs/building.md#the-window) for the package.
+
+While the menu is open, its entries stay where they are. On Cinnamon this ends after 15 seconds, because it doesn't tell Outpost when a menu closes.
+
+Without the window, settings are changed with commands: `outpost permissions`, `limit`, `folders`, `websites`, `login` and `logout`. `outpost help` shows all of them.
 
 ### On GNOME, and with Wayland
 
 - **GNOME** always opens a menu when you click the icon. "Open Outpost" at its top opens the window, and so does a double click on the icon.
 - **With Wayland**, the window is a normal one with a title bar, because the desktop decides where it is. It stays open until you close it.
 - **Questions come as a notification with Wayland**, so that no window takes the keyboard while you type. A press on it opens the window at that question. The notification has no "Allow" for a command, because a desktop can cut a long one there. The window shows all of it.
-
-While the menu is open, its entries stay where they are. On Cinnamon this ends after 15 seconds, because it doesn't tell Outpost when a menu closes.
 
 ## When an agent can't continue
 

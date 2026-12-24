@@ -236,7 +236,7 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed && job.By != "":
 		say("- Use the internet: only websites on a list on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: only who runs this computer can add it, in Outpost.")
 	case job.Sandbox == protocol.SandboxOn && p.Internet == protocol.Listed:
-		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the menu of Outpost, or with \"outpost websites --add\", and it counts at once.")
+		say("- Use the internet: only websites on a list that the person has on this computer. What ignores HTTPS_PROXY has no internet. When a website is refused, say so in the chat: the person can add it in the window of Outpost, or with \"outpost websites --add\", and it counts at once.")
 	}
 	chose := "The person"
 	if job.By != "" {
