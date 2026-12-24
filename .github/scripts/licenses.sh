@@ -12,9 +12,10 @@ section() {
 
 section "CloudReady Outpost" LICENSE
 section "internal/systray, a modified copy of fyne.io/systray" internal/systray/LICENSE
+section "Plus Jakarta Sans, the letters in the window" internal/window/page/LICENSE-plus-jakarta-sans.txt
 section "Go and its standard library" "$(go env GOROOT)/LICENSE"
-for os in linux darwin windows; do
-  GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/outpost
+for of in "linux ./cmd/outpost" "linux ./cmd/outpost-window" "darwin ./cmd/outpost" "windows ./cmd/outpost"; do
+  GOOS=${of% *} go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' "${of#* }"
 done | sort -u | while read -r module version dir; do
   section "$module $version" "$dir/LICENSE"
 done

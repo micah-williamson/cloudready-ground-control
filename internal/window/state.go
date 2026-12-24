@@ -1,0 +1,189 @@
+// Package window is the window of Outpost: what it shows, and what can be pressed in it. The page is the same on every system, and what holds it is
+// different. On Linux that is a program of its own, cmd/outpost-window, because the main one has to stay without shared libraries.
+//
+// The page knows nothing by itself. It gets a State, shows it, and gives an Action back when something is pressed. All words that depend on something
+// come from the State. They can have names and commands from outside in them, so the page only ever puts them in as text.
+package window
+
+// State is all that the window shows, at one moment.
+type State struct {
+	// Name is that of this Outpost, as the site has it.
+	Name string `json:"name"`
+	// Line is below the name, such as "3 of 6 agents, 2 working".
+	Line string `json:"line"`
+	// Status is beside the name, such as "Connected" or "2 need you".
+	Status Status `json:"status"`
+	// Question comes before everything else: while there is one, the window has only that.
+	Question *Question `json:"question,omitempty"`
+	// Trouble is why no agent can start, such as "Logged out".
+	Trouble *Trouble `json:"trouble,omitempty"`
+	// Asks are answered in the window: a push of the agent of someone else, or whether an agent may start.
+	Asks []Question `json:"asks,omitempty"`
+	// Needs are agents that wait for the person, of all products. They aren't in Products.
+	Needs []Agent `json:"needs,omitempty"`
+	// Products have all other agents. One without agents isn't there.
+	Products []Product `json:"products,omitempty"`
+	// Terminals are agents of the person that run in terminals, and can be migrated.
+	Terminals []Terminal `json:"terminals,omitempty"`
+	Settings  Settings   `json:"settings"`
+	// Ending says that Outpost stops its agents and then ends, so nothing can be pressed any more.
+	Ending bool `json:"ending,omitempty"`
+}
+
+// Tone is the colour of a word. The word always says the same, for those who don't see the colour.
+type Tone string
+
+const (
+	Quiet Tone = ""     // gray
+	Good  Tone = "good" // green: connected, working
+	Held  Tone = "held" // orange: not connected
+	Bad   Tone = "bad"  // red: needs the person
+)
+
+// Status is a word with a colour.
+type Status struct {
+	Text string `json:"text"`
+	Tone Tone   `json:"tone,omitempty"`
+}
+
+// Trouble is said in place of the agents, or above them.
+type Trouble struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+	// Button is what helps, if anything does.
+	Button *Button `json:"button,omitempty"`
+}
+
+// Button is TryAgain or LogIn.
+type Button struct {
+	Do    Do     `json:"do"`
+	Label string `json:"label"`
+	Main  bool   `json:"main,omitempty"` // it is blue
+}
+
+// Product is a heading with the agents below it.
+type Product struct {
+	Name   string  `json:"name"`
+	Agents []Agent `json:"agents"`
+}
+
+// Agent is one that is here.
+type Agent struct {
+	// ID is that of its start.
+	ID string `json:"id"`
+	// Name is that of its chat on the site. Of someone else's agent it says whose it is.
+	Name  string `json:"name"`
+	Doing Status `json:"doing"`
+	// Chat says that OpenChat opens its chat. Never for the agent of someone else.
+	Chat bool `json:"chat,omitempty"`
+	// Page says that OpenPage has something to show.
+	Page bool `json:"page,omitempty"`
+}
+
+// Terminal is an agent of the person in a terminal.
+type Terminal struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// About is what tells it apart, such as its folder.
+	About string `json:"about,omitempty"`
+}
+
+// Question is something that the person answers in the window.
+type Question struct {
+	// ID is part of the answer, so that it can't count for another question.
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Exact is the command that is asked about. The page also shows the characters in it that nobody would see.
+	Exact string `json:"exact,omitempty"`
+	// Texts are its paragraphs.
+	Texts []string `json:"texts,omitempty"`
+	// Pick is a folder that is suggested, with a way to another one.
+	Pick *Pick `json:"pick,omitempty"`
+	// Folders are products and where they are, each with a way to another folder.
+	Folders []Folder `json:"folders,omitempty"`
+	// Items can be chosen, such as the projects that move. What is chosen is part of the answer.
+	Items []Item `json:"items,omitempty"`
+	// Note is below all of that, in small.
+	Note    string   `json:"note,omitempty"`
+	Answers []Choice `json:"answers"`
+}
+
+// Choice is one of the answers of a Question.
+type Choice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Main  bool   `json:"main,omitempty"` // it is blue
+	Link  bool   `json:"link,omitempty"` // it looks like a link, such as "Later"
+	// Counts says that the number of chosen items is part of the label, as in "Move 2 projects". It can't be pressed without any.
+	Counts bool `json:"counts,omitempty"`
+}
+
+// Pick is the folder of a question.
+type Pick struct {
+	Path  string `json:"path"`
+	About string `json:"about,omitempty"`
+	// Wrong is why the last one that was chosen can't be used.
+	Wrong string `json:"wrong,omitempty"`
+}
+
+// Item can be chosen.
+type Item struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	About  string `json:"about,omitempty"`
+	Chosen bool   `json:"chosen,omitempty"`
+}
+
+// Folder is a product and where it is.
+type Folder struct {
+	// ID is that of the product.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// About is its folder, or which projects its agents worked in.
+	About string `json:"about,omitempty"`
+	// Own says that no other product is in it.
+	Own bool `json:"own,omitempty"`
+}
+
+// Settings are behind "Settings".
+type Settings struct {
+	// Limit is how many agents run at a time, and MostAgents the highest that it can be.
+	Limit      int `json:"limit"`
+	MostAgents int `json:"mostAgents"`
+	// Groups are the permissions, those for agents of others and the sandbox, each below its heading.
+	Groups []Group `json:"groups,omitempty"`
+	// Folders are those of the products, and Shared says in short that some are in the same one, such as "2 products share one".
+	Folders []Folder `json:"folders,omitempty"`
+	Shared  string   `json:"shared,omitempty"`
+	// Refused are websites that agents couldn't open. The person can add each to the list.
+	Refused []string `json:"refused,omitempty"`
+	// Locked says that nothing here can be changed now, such as when the settings file is broken.
+	Locked bool `json:"locked,omitempty"`
+	// Off says that nobody is logged in, so there is nothing to stop and to log out from.
+	Off bool `json:"off,omitempty"`
+}
+
+// Group is some settings below a heading.
+type Group struct {
+	Name     string    `json:"name"`
+	Settings []Setting `json:"settings"`
+	// Notes are below them, such as from when on a change counts.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// Setting is one that has some values to choose from.
+type Setting struct {
+	// ID is what Set gives back, such as the flag of a permission.
+	ID     string  `json:"id"`
+	Label  string  `json:"label"`
+	Value  string  `json:"value"`
+	Values []Value `json:"values"`
+	// Gray says that it doesn't count now, such as one of the sandbox while that is off.
+	Gray bool `json:"gray,omitempty"`
+}
+
+// Value is one that a setting can have.
+type Value struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}

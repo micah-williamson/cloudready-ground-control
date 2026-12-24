@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
+<title>CloudReady Outpost</title>
+<style>
+/* The colours, the type and the sizes are those of the site, see packages/web/home/home.css there */
+@font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; src: url('data:font/woff2;base64,{font}') format('woff2'); }
+:root {
+  color-scheme: light dark;
+  --ground: #eef3ff; --card: #ffffff; --ink: #0e1116; --mute: #4a5263; --line: #d6e1fb; --edge: #b9ccf6; --brand: #2f6bff;
+  --good: #0b7a3e; --held: #8f4b00; --bad: #b81825; --blue: #2f6bff; --blue-over: #1b4fd6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0e1116; --card: #151a24; --ink: #f2f4f8; --mute: #a9b1c1; --line: #2a3242; --edge: #36405a; --brand: #4f86ff;
+    --good: #4fd18b; --held: #ffb454; --bad: #ff8286;
+  }
+}
+* { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; }
+html { background: var(--card); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+body { color: var(--ink); font: 400 16px/1.4 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; -webkit-user-select: none; user-select: none; overflow-wrap: anywhere; }
+main:focus-visible { outline: none; }
+main.framed { border: 1px solid var(--edge); }
+main[inert] { opacity: 0.6; }
+h1 { font-size: 20px; font-weight: 800; line-height: 1.25; }
+h2 { font-size: 14px; font-weight: 700; color: var(--mute); padding: 6px 18px; }
+b { font-weight: 700; }
+small, .small { font-size: 14px; }
+small, .mute { color: var(--mute); }
+.good { color: var(--good); }
+.held { color: var(--held); }
+.bad { color: var(--bad); font-weight: 700; }
+button { font: inherit; color: inherit; background: none; border: 0; text-align: start; cursor: pointer; transition: border-color 0.12s, background-color 0.12s, opacity 0.12s; }
+button:disabled { cursor: default; opacity: 0.55; }
+button > * { pointer-events: none; }
+.row:focus-visible, .agent:focus-visible { outline-offset: -3px; }
+header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+header > div:first-child, .grow { flex: 1; }
+header .status { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+header .status i { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.back { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -4px 0 -4px -8px; border-radius: 6px; }
+svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+section { padding: 8px 0; }
+section + section, section + footer, header + footer { border-top: 1px solid var(--line); }
+section.near { padding: 0 0 8px; border-top: 0; }
+.line { display: flex; align-items: center; gap: 10px; padding: 0 18px 0 0; }
+.agent { flex: 1; display: grid; gap: 1px; padding: 8px 0 8px 18px; }
+.agent > :not(.name) { font-size: 14px; }
+button.agent:hover b { color: var(--brand); }
+.btn { flex: none; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 6px; font-size: 14px; font-weight: 700; }
+.btn:hover:enabled { border-color: var(--brand); }
+.btn.large { min-height: 44px; padding: 8px 18px; border-radius: 8px; font-size: 16px; text-align: center; }
+.btn.blue { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.blue:hover:enabled { background: var(--blue-over); border-color: var(--blue-over); }
+.link { color: var(--brand); font-weight: 700; border-radius: 6px; }
+.link:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.text { padding: 10px 18px; display: grid; gap: 8px; justify-items: start; }
+.ask { display: grid; gap: 10px; padding: 16px 18px; background: var(--ground); }
+.answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask .answers .btn { flex: 1; background-color: var(--card); }
+.ask .answers .btn.blue { background-color: var(--blue); }
+code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font: 14px/1.45 ui-monospace, monospace; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+mark { padding: 0 3px; border-radius: 3px; background: var(--held); color: var(--card); font-size: 12px; }
+footer { display: flex; justify-content: space-between; gap: 18px; padding: 14px 18px; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 18px; font-weight: 700; }
+button.row:hover:enabled { background: var(--ground); }
+.row > small, .row > .held { font-size: 14px; }
+.row svg { width: 14px; height: 14px; color: var(--mute); }
+.text.whole { justify-items: stretch; }
+.rows { padding: 0; }
+.rows > * + * { border-top: 1px solid var(--line); }
+.set { display: flex; align-items: baseline; gap: 10px; padding: 8px 18px; }
+.set .link { flex: none; max-width: 50%; text-align: end; }
+.values { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 18px 10px; }
+.values .btn[aria-checked='true'] { border-color: var(--blue); background: var(--ground); color: var(--brand); }
+.step { flex: none; width: 40px; height: 36px; border: 1px solid var(--edge); border-radius: 6px; font-size: 20px; font-weight: 700; line-height: 1; text-align: center; }
+.step:hover:enabled { border-color: var(--brand); }
+output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-align: center; }
+.note { padding: 2px 18px 8px; }
+form { display: grid; gap: 12px; padding: 18px; }
+input[type='text'] { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: inherit; font: inherit; }
+.question { display: grid; gap: 14px; padding: 28px; }
+.question h1 { font-size: 22px; line-height: 1.2; }
+.question .answers { justify-content: flex-end; }
+.question .answers .link { margin-right: auto; }
+.box { border: 1px solid var(--line); border-radius: 8px; }
+.box > * + * { border-top: 1px solid var(--line); }
+.box .in { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.in > .grow { display: grid; gap: 2px; }
+.box.on { border-color: var(--blue); background: var(--ground); }
+.pick { justify-self: start; }
+.wrong { display: flex; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--ground); font-size: 14px; }
+.wrong i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 2px; background: var(--bad); }
+label.in { cursor: pointer; }
+input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--blue); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (forced-colors: active) { header .status i, .wrong i { forced-color-adjust: none; } }
+</style>
+</head>
+<body>
+<main id="window" tabindex="-1"></main>
+<script>
+'use strict';
+// The page of the window of Outpost. It gets a State and shows it, and says an Action when something is pressed: internal/window/state.go and action.go
+// have both. Texts only ever go in through el(), as text.
+(() => {
+  // A press right after a question came or moved was meant for what was there before. The site has the same time
+  const SETTLE = 600;
+  const root = document.getElementById('window');
+  let state, view = 'home', unfolded = '', settled = 0, order = '', wide = 400, said = '', limit;
+  const chosen = new Map(); // of a question with items: what is chosen, by the id of the question
+  const sent = new Set(); // questions that were answered just now
+
+  // ---- What holds the page. Each system has its own way
+  const pass = (text) => {
+    const mac = window.webkit?.messageHandlers?.outpost, windows = window.chrome?.webview;
+    if (mac) mac.postMessage(text);
+    else if (windows) windows.postMessage(text);
+    else alert(text); // on Linux the window gets this in place of a dialog
+  };
+  const say = (what) => pass(JSON.stringify(what));
+  const act = (what, id, value, items) => say({ act: { do: what, id, value, items } });
+
+  // ---- Making and changing what is on the page
+  /** An element. `about` has its attributes, and `press` for what happens when it is pressed. What is false or missing isn't there. */
+  function el(tag, about, ...children) {
+    const e = document.createElement(tag);
+    for (const [key, value] of Object.entries(about ?? {})) {
+      if (key === 'press' || key === 'change') e[key] = value;
+      else if (value === true) e.setAttribute(key, '');
+      else if (value !== undefined && value !== false && value !== '') e.setAttribute(key, value);
+    }
+    for (const one of children.flat(3)) if (one !== undefined && one !== false && one !== '') e.append(one);
+    return e;
+  }
+  const button = (className, text, press, more) => el('button', { type: 'button', class: className, press, key: text, ...more }, text);
+  function icon(path) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 20 20');
+    svg.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', path);
+    svg.append(p);
+    return svg;
+  }
+  const keyOf = (node) => (node.nodeType === 1 && node.getAttribute('key')) || '';
+
+  /** Makes `is` like `will`, and keeps the elements that stay: the keyboard, a press that began and what someone types survive a new state. */
+  function change(is, will) {
+    for (const { name } of [...is.attributes]) if (!will.hasAttribute(name)) is.removeAttribute(name);
+    for (const { name, value } of [...will.attributes]) if (is.getAttribute(name) !== value) is.setAttribute(name, value);
+    is.press = will.press;
+    is.change = will.change;
+    if (is.type === 'checkbox') is.checked = will.hasAttribute('checked');
+    const before = [...is.childNodes];
+    let at = is.firstChild;
+    for (const next of [...will.childNodes]) {
+      const i = before.findIndex((old) => old && old.nodeName === next.nodeName && keyOf(old) === keyOf(next));
+      if (i < 0) {
+        is.insertBefore(next, at);
+        continue;
+      }
+      const old = before[i];
+      before[i] = null;
+      if (old === at) at = at.nextSibling;
+      else is.insertBefore(old, at);
+      if (old.nodeType === 1) change(old, next);
+      else if (old.data !== next.data) old.data = next.data;
+    }
+    for (const old of before) old?.remove();
+  }
+
+  // ---- Its parts
+  const go = (where) => () => {
+    view = where;
+    unfolded = '';
+    draw();
+    scrollTo(0, 0);
+    (root.querySelector('input[type=text]') ?? root).focus();
+  };
+  const status = (s) => el('span', { class: s.tone || 'mute' }, s.text);
+  const back = (title, to) =>
+    el('header', { key: 'header' }, el('button', { type: 'button', class: 'back', 'aria-label': 'Back', press: go(to) }, icon('m12.5 4-6 6 6 6')), el('h1', { class: 'grow' }, title));
+  const row = (text, press, extra, more) => el('button', { type: 'button', class: 'row', press, key: text, ...more }, el('span', { class: 'grow' }, text), extra);
+  const further = () => icon('m7.5 4 6 6-6 6');
+
+  const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu;
+  /** A command, with the name of each character in it that shows nothing or changes how the others look. As exact.ts of the site has it. */
+  function exact(text) {
+    const parts = [];
+    let from = 0;
+    for (const { 0: c, index } of text.matchAll(HIDDEN)) {
+      if (c === '\n') continue;
+      parts.push(text.slice(from, index), el('mark', {}, c === '\t' ? 'tab' : 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')));
+      from = index + c.length;
+    }
+    return el('code', { dir: 'ltr' }, parts, text.slice(from));
+  }
+
+  function answers(q) {
+    const picked = q.items ? pickedOf(q) : [];
+    return el('div', { class: 'answers' }, q.answers.map((a) => {
+      const text = a.counts ? `${a.label} ${picked.length} ${picked.length === 1 ? 'project' : 'projects'}` : a.label;
+      const answer = () => {
+        if (performance.now() < settled || sent.has(q.id)) return;
+        sent.add(q.id);
+        draw();
+        act('answer', q.id, a.value, a.counts ? picked : undefined);
+      };
+      return button(a.link ? 'link' : 'btn large' + (a.main ? ' blue' : ''), text, answer, { key: a.value, disabled: (a.counts && !picked.length) || sent.has(q.id) });
+    }));
+  }
+
+  /** What is chosen in a question. What comes new into it is as the state says. */
+  function pickedOf(q) {
+    const now = chosen.get(q.id) ?? new Map();
+    chosen.set(q.id, now);
+    return q.items.filter((i) => now.get(i.id) ?? i.chosen).map((i) => i.id);
+  }
+
+  const agent = (a, ...buttons) => {
+    const text = [el(a.chat ? 'b' : 'span', { key: 'name', class: 'name' }, a.name), status(a.doing)];
+    return el('div', { class: 'line', key: a.id },
+      a.chat ? el('button', { type: 'button', class: 'agent', press: () => act('open-chat', a.id) }, text) : el('div', { class: 'agent' }, text),
+      a.page && button('link small', 'Page', () => act('open-page', a.id), { 'aria-label': `Open the page of ${a.name}` }),
+      buttons,
+      button('btn', 'Stop', () => act('stop', a.id), { 'aria-label': `Stop ${a.name}` }));
+  };
+
+  const folders = (all, locked) => el('div', { class: 'box' }, all.map((f) => el('div', { class: 'in', key: f.id },
+    el('div', { class: 'grow' }, el('b', {}, f.name), el('small', {}, f.about)),
+    f.own ? el('span', { class: 'good small' }, el('b', {}, 'Only this product'))
+      : button('btn', 'Choose a folder', () => act('choose-folder', f.id), { 'aria-label': `Choose a folder for ${f.name}`, disabled: locked }))));
+
+  // ---- Its views
+  const views = {
+    home() {
+      const s = state, t = s.trouble, some = s.needs?.length || s.products?.length;
+      return [
+        el('header', { key: 'header' }, el('div', {}, el('h1', {}, s.name), el('small', {}, s.line)),
+          el('div', { class: `status ${s.status.tone ?? ''}`, role: 'status' }, s.status.tone && el('i', { 'aria-hidden': 'true' }), el('span', {}, s.status.text))),
+        s.asks?.map((q) => el('section', { class: 'ask', key: q.id, 'aria-label': q.title }, el('b', { key: 'title' }, q.title), q.exact && exact(q.exact),
+          q.texts?.map((text) => el('p', { class: 'small' }, text)), q.note && el('small', { key: 'note' }, q.note), answers(q))),
+        t && el('section', { key: 'trouble' }, el('div', { class: 'text' }, el('b', {}, t.title), el('p', {}, t.text),
+          t.button && button(t.button.main ? 'btn large blue' : 'link', t.button.label, () => act(t.button.do)))),
+        s.needs?.length && el('section', { key: 'needs', 'aria-label': 'Need you' }, s.needs.map((a) => agent(a, a.chat && button('btn', 'Open', () => act('open-chat', a.id), { 'aria-label': `Open the chat of ${a.name}` })))),
+        s.products?.map((p, i) => el('section', { key: `product ${i}`, class: i && 'near' }, el('h2', {}, p.name), p.agents.map((a) => agent(a)))),
+        !some && !s.settings.off && !t && el('section', { key: 'none' }, el('p', { class: 'text' }, 'No agent runs here now. A new chat in CloudReady starts one.')),
+        s.terminals?.length && el('section', { key: 'terminals' }, el('div', { class: 'set' },
+          el('span', { class: 'grow small' }, s.terminals.length === 1 ? 'One of your agents runs in a terminal' : `${s.terminals.length} of your agents run in terminals`),
+          button('link small', 'Migrate', go('terminals')))),
+        el('footer', { key: 'footer' }, button('link', 'Open CloudReady', () => act('open-site')), button('link', 'Settings', go('settings'))),
+      ];
+    },
+
+    settings() {
+      const s = state.settings, locked = s.locked, n = limit ?? s.limit;
+      const to = (value) => () => { limit = value; draw(); act('limit', undefined, String(value)); };
+      return [
+        back('Settings', 'home'),
+        el('section', { key: 'limit' }, el('div', { class: 'set' }, el('div', { class: 'grow' }, el('b', { id: 'limit' }, 'Agent limit'), el('div', {}, el('small', {}, 'How many run at a time'))),
+          el('button', { type: 'button', class: 'step', key: 'less', 'aria-label': 'One less', disabled: locked || n <= 1, press: to(n - 1) }, '−'),
+          el('output', { 'aria-labelledby': 'limit' }, String(n)),
+          el('button', { type: 'button', class: 'step', key: 'more', 'aria-label': 'One more', disabled: locked || n >= s.mostAgents, press: to(n + 1) }, '+'))),
+        s.groups?.map((g) => el('section', { key: g.name }, el('h2', {}, g.name), g.settings.map((one) => [
+          el('div', { class: 'set', key: one.id }, el('span', { class: 'grow', id: `set ${one.id}` }, one.label),
+            el('button', { type: 'button', class: 'link', disabled: locked || one.gray, 'aria-expanded': String(unfolded === one.id), 'aria-label': `${one.label}: ${wordOf(one)}`,
+              press: () => { unfolded = unfolded === one.id ? '' : one.id; draw(); } }, wordOf(one))),
+          unfolded === one.id && !locked && !one.gray && el('div', { class: 'values', role: 'radiogroup', key: `values ${one.id}`, 'aria-label': one.label },
+            one.values.map((v) => button('btn', v.label, () => { if (v.value !== one.value) act('set', one.id, v.value); }, { role: 'radio', 'aria-checked': String(v.value === one.value) }))),
+        ]), g.notes?.map((text) => el('p', { class: 'note' }, el('small', {}, text))))),
+        el('section', { key: 'rest', class: 'rows' },
+          s.folders?.length && row('Folders', go('folders'), [s.shared && el('b', { class: 'held' }, s.shared), further()]),
+          s.refused?.length && row('Refused websites', go('sites'), [el('small', {}, String(s.refused.length)), further()]),
+          row('Rename this Outpost', go('rename'), further(), { disabled: locked }),
+          !s.off && row('Stop all agents', () => act('stop-all')),
+          !s.off && row('Log out', () => act('log-out')),
+          row('Quit Outpost', () => act('quit'))),
+      ];
+    },
+
+    folders() {
+      return [back('Folders', 'settings'), el('section', { key: 'folders' }, el('div', { class: 'text' }, el('p', { class: 'small' }, 'Agents see only the folder of their product. Products that share one see all that is in it.')),
+        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], state.settings.locked)))];
+    },
+
+    sites() {
+      return [back('Refused websites', 'settings'), el('section', { key: 'sites' }, el('p', { class: 'text small' }, 'Agents couldn’t open these. Add the ones that they may.'),
+        state.settings.refused?.map((site) => el('div', { class: 'set', key: site }, el('span', { class: 'grow' }, site), button('link', 'Add', () => act('add-site', site), { 'aria-label': `Add ${site}`, disabled: state.settings.locked }))))];
+    },
+
+    terminals() {
+      return [back('Migrate terminal agents', 'home'), el('section', { key: 'terminals' }, el('p', { class: 'text small' }, 'Each writes a handover, and an agent of Outpost goes on in its chat.'),
+        state.terminals?.map((t) => el('div', { class: 'line', key: t.id }, el('div', { class: 'agent' }, el('b', { class: 'name' }, t.name), t.about && el('small', {}, t.about)),
+          button('btn', 'Migrate', () => act('migrate', t.id), { 'aria-label': `Migrate ${t.name}` }))))];
+    },
+
+    rename() {
+      const input = el('input', { type: 'text', 'aria-label': 'Name', maxlength: 60, value: state.name, autocomplete: 'off', spellcheck: 'false', key: 'input' });
+      const save = () => {
+        const now = root.querySelector('input').value.trim();
+        if (!now) return;
+        if (now !== state.name) act('rename', undefined, now);
+        go('settings')();
+      };
+      return [back('Rename this Outpost', 'settings'), el('form', { key: 'form', change: save }, input, el('small', {}, 'The site and the chats show this name.'),
+        el('div', { class: 'answers' }, button('btn large blue', 'Rename', save, { disabled: state.settings.locked })))];
+    },
+
+    question() {
+      const q = state.question;
+      return [el('section', { class: 'question', key: q.id, 'aria-label': q.title }, el('h1', {}, q.title), q.exact && exact(q.exact), q.texts?.map((text) => el('p', {}, text)),
+        q.pick && el('div', { class: 'box on', key: 'pick' }, el('div', { class: 'in' }, el('div', { class: 'grow' }, el('b', {}, q.pick.path), el('small', {}, q.pick.about)))),
+        q.pick && button('link pick', 'Choose another folder', () => act('choose-folder', q.id)),
+        q.pick?.wrong && el('div', { class: 'wrong', role: 'alert' }, el('i', {}), el('span', {}, q.pick.wrong)),
+        q.folders && folders(q.folders),
+        q.items && items(q), q.note && el('small', { key: 'note' }, q.note), answers(q))];
+    },
+  };
+  const wordOf = (one) => one.values.find((v) => v.value === one.value)?.label ?? one.value;
+
+  function items(q) {
+    const picked = pickedOf(q);
+    return el('div', { class: 'box', key: 'items' }, q.items.map((i) => el('label', { class: 'in', key: i.id },
+      el('input', { type: 'checkbox', checked: picked.includes(i.id), change: (on) => { chosen.get(q.id).set(i.id, on); draw(); } }),
+      el(picked.includes(i.id) ? 'b' : 'span', { class: 'grow' }, i.name), i.about && el('small', {}, i.about))));
+  }
+
+  // ---- Drawing
+  function draw() {
+    if (!state) return;
+    if (state.question) view = 'question';
+    else if (view === 'question' || (view === 'terminals' && !state.terminals?.length) || (view === 'folders' && !state.settings.folders?.length) || (view === 'sites' && !state.settings.refused?.length))
+      view = view === 'folders' || view === 'sites' ? 'settings' : 'home';
+    const now = JSON.stringify([view, state.question?.id, state.asks?.map((q) => q.id)]);
+    if (now !== order) settled = performance.now() + SETTLE;
+    order = now;
+    const has = document.activeElement;
+    const next = el('main', { id: 'window', tabindex: '-1', class: root.className, inert: state.ending }, views[view]());
+    change(root, next);
+    if (has !== document.activeElement) (has?.isConnected ? has : root).focus({ preventScroll: true });
+    wide = view === 'question' ? (state.question.folders || state.question.items ? 620 : 560) : 400;
+    measure();
+  }
+
+  /** Tells what holds the page how much room it needs. */
+  function measure(always) {
+    root.style.width = `${Math.min(wide, fits ?? wide)}px`;
+    const size = { w: wide, h: Math.ceil(root.getBoundingClientRect().height) }, now = `${size.w} ${size.h}`;
+    if (now === said && !always) return;
+    said = now;
+    say({ size });
+  }
+  let fits; // the width that the window got, when that is less than it needs
+  addEventListener('resize', () => {
+    const room = innerWidth < wide ? innerWidth : undefined;
+    if (room === fits) return;
+    fits = room;
+    measure();
+  });
+
+  // ---- What is pressed
+  document.addEventListener('click', (e) => {
+    const one = e.target.closest?.('button');
+    if (one && !one.disabled) one.press?.();
+  });
+  document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') e.target.change?.(e.target.checked); });
+  document.addEventListener('submit', (e) => { e.preventDefault(); e.target.change?.(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault(); // otherwise WebKit on Linux gives it to the window, which is closed by then, and swallows the next key instead
+      say({ close: true });
+    }
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], group = e.target.closest?.('[role=radiogroup]');
+    if (step && group) {
+      const all = [...group.children];
+      all[(all.indexOf(e.target) + step + all.length) % all.length].focus();
+      e.preventDefault();
+    }
+  });
+  for (const none of ['contextmenu', 'dragover', 'drop', 'dragstart']) addEventListener(none, (e) => e.preventDefault());
+
+  window.outpost = Object.freeze({
+    /** What is shown from now on. */
+    state(next) {
+      state = next;
+      limit = undefined;
+      sent.clear();
+      draw();
+    },
+    /** It opens now, with an Open. */
+    open(o) {
+      view = o.limit ? 'settings' : 'home';
+      unfolded = '';
+      order = '';
+      root.classList.toggle('framed', !!o.at);
+      draw();
+      scrollTo(0, 0);
+      (o.limit && !state.question ? [...root.querySelectorAll('.step')].at(-1) : root).focus({ preventScroll: true });
+      measure(true);
+    },
+  });
+  // Without its letters, it would be another size
+  document.fonts.load("400 16px 'Plus Jakarta Sans'").finally(() => say({ ready: true }));
+})();
+</script>
+</body>
+</html>

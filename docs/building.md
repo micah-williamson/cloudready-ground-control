@@ -25,6 +25,32 @@ This creates the file `outpost`. It is statically linked, so the same file runs 
 
 `CGO_ENABLED=0` is required: the sandbox refuses to start with a dynamically linked build.
 
+### The window
+
+```sh
+CGO_ENABLED=0 go build -trimpath ./cmd/outpost-window
+```
+
+This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon has a menu.
+
+It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when the icon is pressed, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
+
+The page in it is [one file](../internal/window/page/page.html). It loads nothing, and opens no other page.
+
+The libraries are loaded with [purego](https://github.com/ebitengine/purego) and not with cgo. So neither a C compiler nor the headers of GTK are needed, the window can be cross-compiled, and its builds are reproducible as well. purego is one module without further dependencies. It only loads libraries and calls them, and has no code for the network or for files.
+
+To run it, the desktop needs one of these packages, which many have already:
+
+| Distribution | Package |
+| --- | --- |
+| Ubuntu 22.04 and later, Debian 12 and later | `libwebkit2gtk-4.1-0` |
+| Fedora | `webkit2gtk4.1` |
+| Arch Linux | `webkit2gtk-4.1` |
+
+It needs glibc, so Alpine Linux has the menu.
+
+To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`.
+
 ### Packages for the sandbox
 
 | Distribution | Command |
@@ -84,7 +110,7 @@ CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...
 ```
 
-Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`. On Windows, the sandbox tests need the sandbox and `git`.
+Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`, and those of the window need `Xvfb` and WebKitGTK 4.1. On Windows, the sandbox tests need the sandbox and `git`.
 
 The tests use temporary folders and don't change your settings. `OUTPOST_TEST_LOGIN=1` enables an additional test that starts and removes a real service in your account.
 
@@ -113,6 +139,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=go1.27.5 \
   go build -trimpath -buildvcs=false -ldflags "-X main.version=1.2.3" -o outpost ./cmd/outpost
 sha256sum outpost
 ```
+
+For `outpost-window`, it is the same with `./cmd/outpost-window`.
 
 - `GOTOOLCHAIN` is the version in `go.mod` of that source. It also replaces a Go that a distribution has modified.
 - `-trimpath` leaves out the path of the source folder.

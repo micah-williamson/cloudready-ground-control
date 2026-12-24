@@ -13,7 +13,9 @@ What was changed:
 | | The icon isn't changed while it is being sent |
 | | A desktop that goes away doesn't end the program |
 | | It listens for a tray before it looks for one, so that none is missed that comes at that moment |
+| | `SetOnPressed`: a click passes on its place instead of opening the menu. The icon then has the path `/StatusNotifierItem` and no menu, because Cinnamon doesn't pass on a click below the other path |
 | `systray_menu_unix.go` | The menu and its version are only read under their locks |
+| `systray_notifier_unix.go` | The place of a click is passed on |
 | | What is in a new entry follows a moment after the entry. Otherwise its submenu stays blank on Cinnamon, and not only in the first menu |
 | All `systray*` | `Insert` adds an entry before another one, also a line, and `Remove` takes it away for good. `Together` makes several changes that a desktop on Linux hears about at once |
 | | `SetOnOpen` hears when the menu opens and closes, where the system says that |

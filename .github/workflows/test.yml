@@ -29,7 +29,7 @@ jobs:
         # that makes one in the tests. A profile is for a path, so they are all in one folder.
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq bubblewrap passt xvfb xauth dbus
+          sudo apt-get install -yq bubblewrap passt xvfb xauth dbus libwebkit2gtk-4.1-0
           export CGO_ENABLED=0
           box="$HOME/box"
           go build -o "$box/helper" ./internal/sandbox/testdata/helper
