@@ -1,3 +1,5 @@
+#pragma once // cgo includes it a second time, in _cgo_export.h
+
 #include <stdbool.h>
 #include <stdint.h>
 
