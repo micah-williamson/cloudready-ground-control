@@ -169,15 +169,17 @@ func TestQuestionsToTheRunnerGoAway(t *testing.T) {
 	fake.Eventually(t, "both are gone", func() bool { return r.person.Open() == 0 })
 }
 
-func TestAClosedQuestionComesBack(t *testing.T) {
+func TestAClosedQuestionStillWaits(t *testing.T) {
 	r := set(t, sharing)
 	r.server.Connected(1)
 	r.server.Send(ofNora(1))
 	_, got := r.wants(r.runner.Agent(t, 1), t.Context(), protocol.AskedPushMain, "one")
 	r.person.Answers <- ask.None
 	fake.Eventually(t, "it was closed", func() bool { return len(r.person.Asked()) == 1 && r.person.Open() == 0 })
-	r.AskAgain("start_1")
-	r.person.Answers <- ask.Yes
+	fake.Never(t, "it asks by itself", func() bool { return len(r.person.Asked()) > 1 })
+	if !r.Answer(r.Look().Agents[0].Yours[0].Request, true) {
+		t.Error("it can't be answered any more")
+	}
 	if one := <-got; !one.Allow {
 		t.Errorf("%+v", one)
 	}

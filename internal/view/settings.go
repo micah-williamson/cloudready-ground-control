@@ -10,9 +10,8 @@ import (
 
 // Settings are what the person can change in Outpost.
 type Settings struct {
-	// Limit is how many agents run at a time. Limits are those that a menu offers, and MostAgents is the highest that it can be.
+	// Limit is how many agents run at a time, and MostAgents is the highest that it can be.
 	Limit      int
-	Limits     []int
 	MostAgents int
 	// Permissions, Sandbox and Others are what agents may do. Others is only there while agents of others can start here.
 	Permissions, Sandbox, Others Group
@@ -77,7 +76,7 @@ const theSandbox = "sandbox"
 
 func settingsOf(s control.State) Settings {
 	v := Settings{
-		Limit: s.Settings.AgentLimit, Limits: s.Settings.AgentLimits(), MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
+		Limit: s.Settings.AgentLimit, MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
 		Keep: s.Settings.KeepFolders, Locked: s.Broken != "" || s.Ending,
 	}
 	if !s.Moving {
@@ -118,13 +117,10 @@ func settingsOf(s control.State) Settings {
 			if shared {
 				v.Others.Settings = append(v.Others.Settings, one)
 			}
-		case c.Flag == "chat-logins" && (!s.Settings.NeedsLogins() || len(s.Settings.Logins) == 0): // no login is open that it could be about
+		case c.Flag == "chat-logins" && (!s.Settings.NeedsLogins() || s.Sandbox != protocol.SandboxOn): // there is nothing to open
 		default:
 			v.Permissions.Settings = append(v.Permissions.Settings, one)
 		}
-	}
-	if s.Sandbox == protocol.SandboxOn && s.Settings.NeedsLogins() && len(s.Settings.Logins) == 0 {
-		v.Permissions.Notes = append(v.Permissions.Notes, "To open a login for deploying, run: outpost logins")
 	}
 	earlier := 0
 	for _, a := range s.Agents {

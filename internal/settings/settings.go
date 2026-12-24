@@ -193,7 +193,7 @@ func (s *Settings) SetAgentLimit(limit int) error {
 	return nil
 }
 
-// AgentLimits are those that a menu offers: the usual ones and the present one.
+// AgentLimits are those that the question of the system offers: the usual ones and the present one.
 func (s Settings) AgentLimits() []int {
 	list := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, protocol.MaxAgentLimit}
 	if !slices.Contains(list, s.AgentLimit) {

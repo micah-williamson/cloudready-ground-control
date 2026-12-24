@@ -541,6 +541,35 @@ func TestNothingIsReplaced(t *testing.T) {
 	}
 }
 
+// An agent can still be at work in the shared folder, and put something else in the place of what was looked at.
+func TestAnotherFolderIsNotMoved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need rights there")
+	}
+	p := empty(t)
+	from, to := p.dev("clients", "shop"), p.new("shop")
+	os.MkdirAll(from, 0o755)
+	os.MkdirAll(p.new(), 0o755)
+	is, err := identity(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Folder{Path: "shop", Is: is}
+	if err := f.same(from, to); err != nil {
+		t.Error(err)
+	}
+	os.Rename(p.dev("clients"), p.dev("before"))
+	os.Symlink(p.dev("before"), p.dev("clients"))
+	if f.same(from, to) == nil {
+		t.Error("it is moved through a link")
+	}
+	os.Remove(p.dev("clients"))
+	os.MkdirAll(from, 0o755)
+	if f.same(from, to) == nil {
+		t.Error("another folder is moved")
+	}
+}
+
 // When one can't move after all, those before it go back.
 func TestHalfWay(t *testing.T) {
 	p := projects(t, 2)

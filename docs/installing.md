@@ -1,6 +1,6 @@
 # Installing Outpost
 
-The usual way is to give your coding agent the text from CloudReady, under Account settings, Outpost. It follows this page from top to bottom. You can also follow it yourself.
+The usual way is to give your coding agent the text from CloudReady, in the settings of your product, under Outposts. It follows this page from top to bottom. You can also follow it yourself.
 
 - [1. Check the computer](#1-check-the-computer)
 - [2. Add what is missing](#2-add-what-is-missing)

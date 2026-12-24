@@ -79,6 +79,9 @@ func (s Store) login(path string, folders []string) (string, error) {
 		return "", err
 	}
 	home = resolved(home)
+	if Linked(home, full) {
+		return "", fmt.Errorf("%s is a link that Outpost doesn't follow. Choose where it leads", Show(full))
+	}
 	if own := resolved(s.Folder); inside(full, own) || inside(own, full) {
 		return "", fmt.Errorf("%s can't be opened, because of the settings of Outpost", Show(full))
 	}

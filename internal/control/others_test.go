@@ -3,6 +3,7 @@ package control_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -49,6 +50,37 @@ func TestAnAgentOfSomeoneElse(t *testing.T) {
 	r.nothingOf("other_start_1", "Secret plan")
 	if log := r.log(); !strings.Contains(log, "Started Nora Lindqvist's agent about Shop, in "+filepath.Join("~", "shop")) {
 		t.Errorf("the log: %s", log)
+	}
+}
+
+// An agent of another product can work around the folder of this one, and put a link in its place. Nothing starts there then, also not for the runner.
+func TestAFolderThatBecameALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links need rights there")
+	}
+	r := set(t, func(s *settings.Settings) {
+		s.Products = append(s.Products, settings.Product{ID: "prod_blog", Name: "Blog", Folder: "", Others: protocol.No})
+		shop := filepath.Join(s.CommonFolder, "shop")
+		os.MkdirAll(shop, 0o700)
+		s.Products[0].Folder = shop
+	})
+	r.server.Connected(1)
+	r.server.Send(start(1))
+	if job := r.runner.Agent(t, 1).Job; job.Folder != filepath.Join(r.folder, "shop") {
+		t.Errorf("in %s", job.Folder)
+	}
+	secret := filepath.Join(filepath.Dir(r.folder), ".ssh")
+	os.MkdirAll(secret, 0o700)
+	os.Rename(filepath.Join(r.folder, "shop"), filepath.Join(r.folder, "shop-2"))
+	os.Symlink(secret, filepath.Join(r.folder, "shop"))
+	r.server.Send(start(2))
+	r.states("start_2", "failed:folder-gone")
+	os.Remove(filepath.Join(r.folder, "shop"))
+	os.Symlink(filepath.Join(r.folder, "shop-2"), filepath.Join(r.folder, "shop"))
+	r.server.Send(start(3))
+	r.states("start_3", "failed:folder-gone")
+	if r.runner.Count() != 1 {
+		t.Error("it started")
 	}
 }
 

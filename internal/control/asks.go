@@ -138,7 +138,7 @@ func (c *Control) Answer(id string, allow bool) bool {
 }
 
 // askRunner puts it on the desktop, until ctx ends. Only one of these is there at a time, so that an agent of someone else can't fill the screen. The others
-// are in the menu and in CloudReady meanwhile.
+// are in the window and in CloudReady meanwhile.
 func (c *Control) askRunner(ctx context.Context, a *agent, r *request) {
 	c.mu.Lock()
 	y := a.asYours(r)
@@ -156,20 +156,11 @@ func (c *Control) askRunner(ctx context.Context, a *agent, r *request) {
 			c.log("The answer to %s on this computer came too late", y.Request)
 		}
 	}
-	for ctx.Err() == nil {
-		select {
-		case c.screen <- struct{}{}:
-		case <-ctx.Done():
-			return
-		}
-		more := c.once(ctx, r.again, q, answered)
-		<-c.screen
-		if more {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-r.again:
-		}
+	select {
+	case c.screen <- struct{}{}:
+	case <-ctx.Done():
+		return
 	}
+	defer func() { <-c.screen }()
+	c.once(ctx, q, answered)
 }

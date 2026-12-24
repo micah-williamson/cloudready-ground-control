@@ -189,7 +189,7 @@ func TestSettings(t *testing.T) {
 	s.Settings.CommonFolder = filepath.Join(home, "dev")
 	s.Refused = [control.Refused]string{1: "a.example", 3: "b.example"}
 	v := Of(s).Settings
-	if v.Limit != 6 || !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 50}) || v.MostAgents != 50 || v.Locked {
+	if v.Limit != 6 || v.MostAgents != 50 || v.Locked {
 		t.Errorf("%+v", v)
 	}
 	if !slices.Equal(v.Folders, []Folder{{Path: filepath.Join("~", "dev")}}) || !slices.Equal(v.Refused, []string{"a.example", "b.example"}) || v.Others.Settings != nil {
@@ -201,7 +201,7 @@ func TestSettings(t *testing.T) {
 	s.Settings.AgentLimit = 12
 	s.Settings.Products = []settings.Product{{ID: "prod_shop", Others: protocol.Yes}}
 	v = Of(s).Settings
-	if !slices.Equal(v.Limits, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30, 50}) || words(v.Others) != "Push to main, and merge: You are asked\nDeploy or publish: You are asked" {
+	if v.Limit != 12 || words(v.Others) != "Push to main, and merge: You are asked\nDeploy or publish: You are asked" {
 		t.Errorf("%+v", v)
 	}
 	if strings.Contains(words(v.Permissions), "main, and merge: You") {
@@ -248,8 +248,8 @@ func TestEverySettingCanBeSet(t *testing.T) {
 	}
 }
 
-func TestNotes(t *testing.T) {
-	const line = "To open a login for deploying, run: outpost logins"
+// An answer in a chat opens logins that nobody opened here before, so that can be switched off whenever deploying takes logins.
+func TestLoginsByChat(t *testing.T) {
 	for _, c := range []struct {
 		deploy  protocol.Permission
 		sandbox protocol.Sandbox
@@ -259,13 +259,11 @@ func TestNotes(t *testing.T) {
 		{protocol.Never, protocol.SandboxOn, nil, false},
 		{protocol.Ask, protocol.SandboxOn, nil, true},
 		{protocol.Allow, protocol.SandboxOn, nil, true},
-		{protocol.Allow, protocol.SandboxOn, []string{"/home/sam/.aws"}, false},
-		{protocol.Allow, protocol.SandboxOff, nil, false},
-		{protocol.Allow, protocol.SandboxNone, nil, false},
+		{protocol.Ask, protocol.SandboxOn, []string{"/home/sam/.aws"}, true},
 	} {
 		s := state()
 		s.Settings.Permissions.Deploy, s.Sandbox, s.Settings.Logins = c.deploy, c.sandbox, c.logins
-		if got := slices.Contains(Of(s).Settings.Permissions.Notes, line); got != c.want {
+		if got := slices.ContainsFunc(Of(s).Settings.Permissions.Settings, func(one Setting) bool { return one.ID == "chat-logins" }); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}

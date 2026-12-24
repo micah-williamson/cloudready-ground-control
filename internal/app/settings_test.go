@@ -55,7 +55,7 @@ func TestEachSettingOfTheWindowHasACommand(t *testing.T) {
 	if tried < 30 {
 		t.Error("only", tried, "were tried")
 	}
-	for _, limit := range now.Limits {
+	for _, limit := range []int{1, 12, now.MostAgents} {
 		if r.must("limit", strconv.Itoa(limit)); see().Limit != limit {
 			t.Error("the limit isn't", limit)
 		}

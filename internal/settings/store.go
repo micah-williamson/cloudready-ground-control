@@ -369,6 +369,17 @@ func resolved(path string) string {
 	return path
 }
 
+// Linked says whether something on the way from a folder to a path in it is a link. In a path that filepath.EvalSymlinks gave, that is only a junction of
+// Windows: it leaves those as they are, and anyone can make one.
+func Linked(folder, path string) bool {
+	for ; path != folder && inside(folder, path); path = filepath.Dir(path) {
+		if info, err := os.Lstat(path); err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // inside says whether path is the folder or something in it.
 func inside(folder, path string) bool {
 	rel, err := filepath.Rel(folder, path)

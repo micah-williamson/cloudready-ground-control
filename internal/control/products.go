@@ -159,10 +159,22 @@ func (c *Control) shared(product string) error {
 	if other := s.Beside(product); other != nil {
 		return fmt.Errorf("the folder of %s is that of %s too, or one of them is in the other", p.Name, other.Name)
 	}
-	if found, err := c.config.Store.Usable(p.Folder, c.config.Programs...); err != nil {
+	return c.leads(p.ID, p.Folder, c.config.Programs...)
+}
+
+// leads says why the folder of a product isn't the one any more that was chosen, or nothing. An agent of another product can work around it, so it could have
+// put a link there that leads to logins, or to what is of somebody else.
+func (c *Control) leads(product, folder string, programs ...string) error {
+	found, err := c.config.Store.Usable(folder, programs...)
+	if err != nil {
 		return err
-	} else if found != p.Folder {
-		return fmt.Errorf("%s leads somewhere else now", settings.Show(p.Folder))
+	}
+	// A junction of Windows isn't followed above. One that was there before is fine, but not where agents of another product could make it
+	if found != folder || slices.ContainsFunc(c.settings.Products, func(other settings.Product) bool {
+		theirs, _ := c.settings.FolderOf(other.ID)
+		return other.ID != product && theirs != "" && settings.Linked(theirs, folder)
+	}) {
+		return fmt.Errorf("%s leads somewhere else now", settings.Show(folder))
 	}
 	return nil
 }

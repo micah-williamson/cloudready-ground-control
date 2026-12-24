@@ -84,9 +84,18 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err := os.MkdirAll(filepath.Join(work, "git"), 0o700); err != nil {
 		return err
 	}
-	// Links are followed once, so that everything is about the same folder
-	if job.Folder, err = followed(job.Folder); err != nil {
+	// Links are followed once, so that everything is about the same folder. The one that was chosen had none, so another agent made one that is there now.
+	// On Windows the chosen one can have some, and is only looked at again
+	chosen := job.Folder
+	if job.Folder, err = followed(chosen); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := r.Store.Usable(job.Folder); err != nil {
+			return &agents.Failure{Reason: protocol.FolderGone, Err: err}
+		}
+	} else if job.Folder != chosen {
+		return &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s leads somewhere else now", chosen)}
 	}
 	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
 		job.Project = job.Folder

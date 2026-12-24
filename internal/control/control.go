@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -471,24 +472,6 @@ func (c *Control) Decide(start string, yes bool) bool {
 	return a != nil && a.decide(yes)
 }
 
-// AskAgain puts the questions about an agent on the desktop once more, such as after they were closed there.
-func (c *Control) AskAgain(start string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	a := c.find(start)
-	if a == nil {
-		return
-	}
-	if a.state == protocol.Waiting {
-		signal(a.again)
-	}
-	for _, q := range a.asks {
-		if q.message.To == protocol.ToRunner {
-			signal(q.again)
-		}
-	}
-}
-
 // Change changes the settings on behalf of the person at this computer. It counts for agents that start afterwards, and with Restart also for the others.
 func (c *Control) Change(what string, change func(*settings.Settings) error) error {
 	if _, err := c.config.Store.Change(change); err != nil {
@@ -705,7 +688,6 @@ type agent struct {
 	needs             []*need
 	places            chan struct{} // for what it asks at once
 	decided           chan bool
-	again             chan struct{} // the question should come up once more
 	interrupted       chan struct{} // the person sent it a message to read now
 	notified          chan struct{} // or any other one
 	working           bool
@@ -739,8 +721,7 @@ type request struct {
 	message protocol.AskPerson
 	answer  chan agents.Answer
 	since   time.Time
-	again   chan struct{} // the question of the system should come up once more. Only for one to the runner
-	logins  []string      // by name, when it is about these. See agents.Host.AskLogins
+	logins  []string // by name, when it is about these. See agents.Host.AskLogins
 }
 
 // need is why an agent can't go on by itself.
@@ -889,7 +870,7 @@ func (c *Control) begin(m protocol.Start) {
 	c.lost = slices.DeleteFunc(c.lost, func(l Lost) bool { return by == "" && l.Chat == m.Chat })
 	a := &agent{
 		start: m.Start, chat: m.Chat, name: m.Name, by: by, product: m.Product, folder: folder, only: only, project: project, takes: takes, settings: c.settingsFor(by),
-		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), again: make(chan struct{}, 1), gone: make(chan struct{}),
+		state: protocol.Starting, since: time.Now(), decided: make(chan bool, 1), gone: make(chan struct{}),
 		interrupted: make(chan struct{}, 1), notified: make(chan struct{}, 1), places: make(chan struct{}, protocol.MaxAsks-kinds),
 	}
 	if c.settings.Permissions.NewChat != protocol.Allow {
@@ -933,6 +914,9 @@ func (c *Control) place(product protocol.Product, by string) (string, bool, *age
 	}
 	if err := c.halfMoved(folder); err != nil {
 		return "", false, &agents.Failure{Reason: protocol.Other, Err: err}
+	}
+	if err := c.leads(product.ID, folder); err != nil && !errors.Is(err, fs.ErrNotExist) { // see there for one that is gone
+		return "", false, &agents.Failure{Reason: protocol.FolderGone, Err: err}
 	}
 	return folder, only, nil
 }
@@ -1021,7 +1005,7 @@ func (c *Control) approved(a *agent) error {
 	question.ID = a.start
 	asking, answered := context.WithCancel(a.ctx)
 	defer answered() // takes the question away when it was answered in another place
-	go c.question(asking, a.again, question, func(yes bool) { c.Decide(a.start, yes) })
+	go c.once(asking, question, func(yes bool) { c.Decide(a.start, yes) })
 	select {
 	case <-a.ctx.Done():
 		return a.ctx.Err()
@@ -1057,23 +1041,8 @@ func StartQuestion(by, product, folder string, takes bool) ask.Question {
 	return q
 }
 
-// question shows it until it is answered, here or in another place. When it is closed, the agent goes on waiting, and `again` brings it back.
-func (c *Control) question(ctx context.Context, again <-chan struct{}, q ask.Question, answered func(yes bool)) {
-	for ctx.Err() == nil {
-		if c.once(ctx, again, q, answered) {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-again:
-		}
-	}
-}
-
-// once shows a question until it is answered or closed, or until ctx ends. It says whether it should come up again, also while it was there: it can be
-// behind something.
-func (c *Control) once(ctx context.Context, again <-chan struct{}, q ask.Question, answered func(yes bool)) (more bool) {
-	drained(again)
+// once shows a question until it is answered, here or in another place. When it is closed, it still waits in the window of Outpost.
+func (c *Control) once(ctx context.Context, q ask.Question, answered func(yes bool)) {
 	shown, closeIt := context.WithCancel(ctx)
 	over := make(chan struct{})
 	go func() {
@@ -1089,13 +1058,10 @@ func (c *Control) once(ctx context.Context, again <-chan struct{}, q ask.Questio
 	}()
 	select {
 	case <-ctx.Done():
-	case <-again:
-		more = true
 	case <-over:
 	}
 	closeIt()
 	<-over
-	return more
 }
 
 func there(folder string) error {
@@ -1131,13 +1097,17 @@ func (c *Control) work(a *agent) error {
 	if err := there(a.folder); err != nil {
 		return err
 	}
-	if a.by != "" { // the folders can have changed by now
-		c.mu.Lock()
-		err := c.shared(a.product.ID)
-		c.mu.Unlock()
-		if err != nil {
-			return &agents.Failure{Reason: protocol.NotShared, Err: err}
-		}
+	c.mu.Lock() // the folders can have changed by now
+	moved, shared := c.leads(a.product.ID, a.folder), error(nil)
+	if a.by != "" {
+		shared = c.shared(a.product.ID)
+	}
+	c.mu.Unlock()
+	if shared != nil {
+		return &agents.Failure{Reason: protocol.NotShared, Err: shared}
+	}
+	if moved != nil {
+		return &agents.Failure{Reason: protocol.FolderGone, Err: moved}
 	}
 	var project string
 	if a.takes == nil {
@@ -1338,7 +1308,8 @@ func (h host) Page(open func() error) {
 	}
 }
 
-// Refused takes a free place. When there is none, the name is only in the log, and "outpost websites --add" adds it.
+// Refused takes a free place. When there is none, the name is only in the log, and "outpost websites --add" adds it. That of an agent of someone else also is:
+// nobody should open a website for all agents because somebody else wanted it.
 func (h host) Refused(website string) {
 	if entry, err := filter.Entry(website); err != nil || entry != website || strings.Contains(website, "*") || len(website) > longestWebsite {
 		return
@@ -1354,7 +1325,7 @@ func (h host) Refused(website string) {
 			free = i
 		}
 	}
-	if free < 0 || h.ctx.Err() != nil {
+	if free < 0 || h.ctx.Err() != nil || h.a.by != "" {
 		return
 	}
 	h.c.refused[free] = refusal{website, h.a}
@@ -1397,7 +1368,7 @@ func (h host) ask(ctx context.Context, permission protocol.Asked, names []string
 			Request: "request_" + strings.ToLower(rand.Text()), Start: h.a.start, Permission: permission, Exact: exact, Folder: settings.Show(folder),
 			To: protocol.ToPerson, Logins: []string{}, Why: fitting(why, exact),
 		},
-		answer: make(chan agents.Answer, 1), since: time.Now(), again: make(chan struct{}, 1), logins: names,
+		answer: make(chan agents.Answer, 1), since: time.Now(), logins: names,
 	}
 	if agents.AsksRunner(h.a.by, h.a.settings, permission) || names != nil && h.a.by != "" { // it is a login of who runs this computer
 		q.message.To = protocol.ToRunner

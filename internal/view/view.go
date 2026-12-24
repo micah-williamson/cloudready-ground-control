@@ -1,5 +1,5 @@
-// Package view works out what Outpost shows of itself, and does what is pressed there. The menu of the icon and the window both show the same and can do
-// the same: they only draw it, each in its own way. So there are no sizes, colours or places in here, and it can be tested without a desktop.
+// Package view works out what Outpost shows of itself, and does what is pressed there. The window shows all of it, and the menu of the icon the most
+// important. They only draw it, each in its own way. So there are no sizes, colours or places in here, and it can be tested without a desktop.
 //
 //	view.go       what there is to see: Of makes a State of what Control says
 //	settings.go   the settings in it

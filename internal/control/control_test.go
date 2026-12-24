@@ -632,7 +632,7 @@ func TestAfterACrash(t *testing.T) {
 	r.server.Connected(3)
 }
 
-func TestAskedAgain(t *testing.T) {
+func TestAClosedStartStillWaits(t *testing.T) {
 	r := set(t, waiting)
 	r.server.Connected(1)
 	r.server.Send(start(1))
@@ -644,17 +644,11 @@ func TestAskedAgain(t *testing.T) {
 	r.person.Answers <- ask.None // closed
 	fake.Eventually(t, "it is closed", func() bool { return r.person.Open() == 0 })
 	fake.Never(t, "it asks by itself", func() bool { return len(r.person.Asked()) > 1 })
-	r.AskAgain("start_1")
-	asked(2)
-	r.AskAgain("start_1") // while it is there
-	asked(3)
 	r.states("start_1", "waiting")
-	r.person.Answers <- ask.Yes
+	if !r.Decide("start_1", true) {
+		t.Error("it can't be answered any more")
+	}
 	r.states("start_1", "waiting starting running")
-	fake.Eventually(t, "nothing is asked any more", func() bool { return r.person.Open() == 0 })
-	r.AskAgain("start_1")
-	r.AskAgain("start_7")
-	fake.Never(t, "it asks about one that runs", func() bool { return len(r.person.Asked()) > 3 })
 }
 
 func TestWhatTheMenuNeeds(t *testing.T) {
@@ -709,6 +703,17 @@ func TestThePageOfAnAgent(t *testing.T) {
 	a.Host.Page(nil)
 	if r.OpenPage("start_1"); r.Look().Agents[0].Page || len(opened) > 0 {
 		t.Error("it still has a page")
+	}
+}
+
+// Nobody is offered to open a website for all agents because the agent of someone else wanted it.
+func TestWebsitesThatOthersWanted(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	r.runner.Agent(t, 1).Host.Refused("a.example")
+	if got := r.Look().Refused; got != [control.Refused]string{} {
+		t.Errorf("%q", got)
 	}
 }
 

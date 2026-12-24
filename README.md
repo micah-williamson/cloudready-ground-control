@@ -8,7 +8,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 
 - **One agent per chat.** Chats run side by side and don't wait for each other.
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
-- **One folder for all projects.** You choose it once, such as `~/dev`. An agent starts in the project of its chat and can work across the others.
+- **A folder for each product.** You choose it once, such as `~/dev/shop`. An agent starts in the project of its chat and can work across the others in that folder.
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Docker included.** Agents build, run and push images in their sandbox, without access to the Docker of your computer. On Linux.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
@@ -34,7 +34,7 @@ Outpost starts [Claude Code](https://claude.com/claude-code). Support for other 
 
 ## Install
 
-The usual way is to let your coding agent do it. In CloudReady, open Account settings, then Outpost, choose what agents may do, and give the text to your agent. It checks what your computer is missing, downloads and checks the release, and connects it. When something has to be installed with your password, it gives you the command to run. You confirm the connection on your desktop.
+The usual way is to let your coding agent do it. In CloudReady, open the settings of your product, then Outposts, “Connect an Outpost”, choose what agents may do, and give the text to your agent. It checks what your computer is missing, downloads and checks the release, and connects it. When something has to be installed with your password, it gives you the command to run. You confirm the connection on your desktop.
 
 [Installing Outpost](docs/installing.md) has the same steps for each system, with how to check a download, so you can also follow them yourself. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
@@ -244,6 +244,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost websites` | Show or change the list of allowed websites |
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |
+| `outpost open` | Open the window of Outpost |
 | `outpost login`, `logout` | Log in or out of CloudReady. The permissions are kept, and the folders are suggested again |
 | `outpost uninstall` | Disconnect, and remove settings, images of agents and autostart |
 

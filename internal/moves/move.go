@@ -211,7 +211,11 @@ func (j Journal) forward(ctx context.Context, k kept) error {
 		if err := j.write(k); err != nil {
 			return err
 		}
-		if err := rename(filepath.Join(r.From, f.Path), filepath.Join(r.To, f.Path)); err != nil {
+		from, to := filepath.Join(r.From, f.Path), filepath.Join(r.To, f.Path)
+		if err := f.same(from, to); err != nil {
+			return err
+		}
+		if err := rename(from, to); err != nil {
 			return err
 		}
 		r.settle(f)
@@ -221,6 +225,19 @@ func (j Journal) forward(ctx context.Context, k kept) error {
 		return err
 	}
 	j.did("repaired")
+	return nil
+}
+
+// same makes sure that it is still the folder that was looked at, and that no link leads elsewhere by now: an agent can work around it.
+func (f Folder) same(from, to string) error {
+	if is, err := identity(from); err != nil || is != f.Is {
+		return fmt.Errorf("%s isn’t the same folder any more", show(from))
+	}
+	for _, path := range []string{from, filepath.Dir(to)} {
+		if real, err := filepath.EvalSymlinks(path); err != nil || real != path {
+			return fmt.Errorf("%s leads somewhere else now", show(path))
+		}
+	}
 	return nil
 }
 

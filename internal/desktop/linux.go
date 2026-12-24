@@ -371,7 +371,7 @@ func chooseLimit(ctx context.Context, now int, choices []int) (int, error) {
 	case asked || ctx.Err() != nil:
 		return 0, nil
 	}
-	return 0, tell(ctx, fmt.Sprintf("Agent limit: %d", now), "To change it, press the icon of Outpost, then “Agent limit”. Or run: outpost limit 10")
+	return 0, tell(ctx, fmt.Sprintf("Agent limit: %d", now), "To change it, open Outpost, then Settings. Or run: outpost limit 10")
 }
 
 // dialogs shows the first of these that works, and gives what it printed. That is nothing when it was closed. `asked` says that one was there.
