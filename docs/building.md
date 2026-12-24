@@ -51,6 +51,8 @@ To run it, the desktop needs one of these packages, which many have already:
 
 It needs glibc, so Alpine Linux only has the small menu.
 
+It was tried on Ubuntu 24.04 with GNOME 46 and KDE Plasma 5.27, each on Wayland and on X11, and with Cinnamon 6.0, Xfce 4.18 and MATE.
+
 To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`.
 
 ### Packages for the sandbox
