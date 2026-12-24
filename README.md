@@ -36,7 +36,7 @@ The usual way is to let your coding agent do it. In CloudReady, open Account set
 
 [Installing Outpost](docs/installing.md) has the same steps for each system, with how to check a download, so you can also follow them yourself. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 
-Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, so reports and pull requests for macOS and Windows are welcome.
+Outpost is tested automatically on Linux, macOS and Windows. On macOS, the sandbox is tested on an Intel processor and not on Apple silicon, and these tests don't cover Claude Code in it. Only Linux is also tested by hand, and nobody has seen the window on macOS or Windows yet, so reports and pull requests for macOS and Windows are welcome.
 
 ## How it works
 

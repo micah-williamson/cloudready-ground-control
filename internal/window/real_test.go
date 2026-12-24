@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestRealWindow(t *testing.T) {
 	began = time.Now()
 	w.End()
 	t.Logf("measured: it ended in %v", time.Since(began).Round(time.Millisecond))
-	if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(folder); runtime.GOOS == "windows" && !errors.Is(err, os.ErrNotExist) { // only Windows uses it
 		left, _ := filepath.Glob(filepath.Join(folder, "*"))
 		t.Errorf("its folder is still there: %v %s", err, strings.Join(left, " "))
 	}
