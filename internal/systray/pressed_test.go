@@ -116,6 +116,21 @@ func TestSetOnPressed(t *testing.T) {
 	SetOnPressed(nil)
 	next(menuItemPath, menuPath, true)
 
+	// With SetOnActivated it keeps its menu, and a press on the icon itself is passed on too. GNOME asks only once whether that works, so it is a new icon then
+	SetOnActivated(func(x, y int) { pressed <- [2]int{x, y} })
+	icon = next(menuItemPath, menuPath, false)
+	if err := icon.Call(item+".ProvideXdgActivationToken", 0, "token-1").Err; err != nil {
+		t.Fatal(err)
+	}
+	if err := icon.Call(item+".Activate", 0, int32(3), int32(4)).Err; err != nil || <-pressed != [2]int{3, 4} {
+		t.Error(err)
+	}
+	if first, second := Token(), Token(); first != "token-1" || second != "" { // each opens one window
+		t.Errorf("%q, %q", first, second)
+	}
+	SetOnActivated(nil)
+	next(menuItemPath, menuPath, true)
+
 	// All at the same time, and what came last counts
 	var all sync.WaitGroup
 	for range 5 {

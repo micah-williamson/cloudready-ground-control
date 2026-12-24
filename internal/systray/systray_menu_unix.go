@@ -171,15 +171,26 @@ func happened(id int32, what string) {
 // AboutToShow is com.canonical.dbusmenu.AboutToShow method.
 func (t *tray) AboutToShow(id int32) (needUpdate bool, err *dbus.Error) {
 	if id == 0 {
-		opened(true)
+		shows()
 	}
 	return
+}
+
+// shows is for a desktop that is about to show the menu. The one of SetOnActivated also asks for that when it finds the icon, and says itself when the menu
+// opens and closes.
+func shows() {
+	instance.lock.Lock()
+	keeps := instance.keeps
+	instance.lock.Unlock()
+	if !keeps {
+		opened(true)
+	}
 }
 
 // AboutToShowGroup is com.canonical.dbusmenu.AboutToShowGroup method.
 func (t *tray) AboutToShowGroup(ids []int32) (updatesNeeded []int32, idErrors []int32, err *dbus.Error) {
 	if slices.Contains(ids, 0) { // this is all that Cinnamon says. When the menu closes, it says nothing
-		opened(true)
+		shows()
 	}
 	instance.menuLock.RLock()
 	defer instance.menuLock.RUnlock()

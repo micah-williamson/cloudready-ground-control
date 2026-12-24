@@ -191,6 +191,7 @@ func setPressed(f func(x, y int), keeps bool) {
 	instance.conn, instance.props, instance.menuProps = nil, nil, nil
 	instance.lock.Unlock()
 	conn.Close()
+	opened(false) // its menu went with it
 	connect()
 }
 

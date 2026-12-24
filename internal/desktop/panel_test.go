@@ -192,3 +192,69 @@ func TestSplitOnlyComesWithAPress(t *testing.T) {
 		}
 	})
 }
+
+// On Wayland a window that opens by itself takes the keyboard, so a question is told first.
+func TestAQuestionIsToldWhereTheWindowWouldTakeTheKeyboard(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, f := withFrame()
+		type press struct {
+			token   string
+			pressed bool
+			err     error
+		}
+		presses, told := make(chan press), 0
+		p.tells = func(ctx context.Context, q ask.Question) (string, bool, error) {
+			told++
+			select {
+			case one := <-presses:
+				return one.token, one.pressed, one.err
+			case <-ctx.Done():
+				return "", false, nil
+			}
+		}
+		// A press opens the window with the question, and is no answer itself
+		all := p.asks(t.Context(), connects)
+		if f.open || told != 1 {
+			t.Fatal("the window opened by itself, or nobody was told", told)
+		}
+		presses <- press{token: "token-1", pressed: true}
+		synctest.Wait()
+		if q := f.question(); !f.open || q == nil || q.Title != connects.Title || f.opens[0].Token != "token-1" || !f.opens[0].Front || len(all) > 0 {
+			t.Fatalf("%+v, %+v", q, f.opens)
+		}
+		p.act(window.Action{Do: window.Answer, ID: f.question().ID, Value: view.Yes})
+		if got := <-all; got != (said{ask.Yes, true}) {
+			t.Errorf("%+v", got)
+		}
+		if time.Sleep(time.Second); f.open {
+			t.Error("the window stays, although it only came for the question")
+		}
+
+		// Closed without a press, nothing is answered. Without notifications, the system asks
+		for one, want := range map[press]said{{}: {ask.None, true}, {err: errors.New("no buttons")}: {ask.None, false}} {
+			all = p.asks(t.Context(), connects)
+			presses <- one
+			if got := <-all; got != want || f.open {
+				t.Errorf("%+v is %+v, open: %v", one, got, f.open)
+			}
+			time.Sleep(time.Second)
+		}
+
+		// Opened in another way meanwhile, the question is there too, and answering it takes the notification away
+		all = p.asks(t.Context(), connects)
+		p.comes(window.Open{Token: "token-2"})
+		synctest.Wait()
+		p.act(window.Action{Do: window.Answer, ID: f.question().ID, Value: view.No})
+		if got := <-all; got != (said{ask.No, true}) {
+			t.Errorf("%+v", got)
+		}
+		synctest.Wait() // fails when the notification is still waiting at the end
+		before := told
+		all = p.asks(t.Context(), connects) // the window is open already
+		if told != before || f.question() == nil {
+			t.Error("told although the window is open")
+		}
+		p.act(window.Action{Do: window.Answer, ID: f.question().ID, Value: view.No})
+		<-all
+	})
+}
