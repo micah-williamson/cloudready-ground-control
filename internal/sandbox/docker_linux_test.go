@@ -87,6 +87,9 @@ CMD ["echo", "the last one"]
 	// The folder, with files that belong to the person
 	same(t, "a mounted folder", a.works("docker run --rm -u $(id -u):$(id -g) -v $PWD:/w -w /w copy sh -c 'cat code; echo new > made'; cat made; stat -c %u made; id -u"), fmt.Sprintf("oursnew %d %[1]d", os.Getuid()))
 
+	a.works("docker run --rm -v data:/d copy chown 77 /d")
+	same(t, "a volume, as another user", a.works("docker run --rm -u 77 -v data:/d copy sh -c 'echo x > /d/f; stat -c %u /d/f'"), "77")
+
 	for command, why := range map[string]string{
 		"docker compose up": "Compose", "docker run -p 80:80 copy": "can't be published", "docker -H tcp://1.1.1.1 ps": "no other Docker",
 		"DOCKER_HOST=unix:///var/run/docker.sock docker ps": "another Docker", "docker run --platform linux/s390x copy": "not started", "docker run -v /etc:/e copy": "can't be mounted",
@@ -235,6 +238,15 @@ func TestDockerPushes(t *testing.T) {
 	}
 	a.works(text)
 	a.works(lend(t, a, "docker pull -q "+alpine+"\n"+registry+"\n"+login+" && docker tag "+alpine+" "+at+"/lent && docker push "+at+"/lent && curl -sS -u AWS:pass http://"+at+"/v2/_catalog | grep lent", c.Folder))
+	// The login for Docker itself, which the person has in a file
+	home, _ := os.UserHomeDir()
+	write(t, home+"/.docker/config.json", `{"auths":{"`+at+`":{"auth":"QVdTOnBhc3M="}}}`)
+	if text, err = a.box.Lend("docker pull -q "+alpine+"\n"+registry+"\ndocker push -q "+at+"/x && echo it went", c.Folder, []string{home + "/.docker/config.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.works(text); !strings.HasSuffix(got, "it went") {
+		t.Error("with the login for Docker:", got)
+	}
 }
 
 func TestDockerWithoutThePermissionToPush(t *testing.T) {

@@ -58,6 +58,18 @@ On Linux, single files in the folder of a project, such as `.mcp.json` and the `
 - Programs can't renew the login. Some fail then, such as `aws` when it has to store a new session.
 - On macOS, a process that cut itself loose from the command can go on without the login. The parts for macOS and Windows have tests, which haven't run on such a computer yet.
 
+## Docker
+
+With `Config.Docker`, commands on Linux have a `docker` of their own. The socket of the computer's Docker stays closed. See [docker](../docker/docker.go) for how it works.
+
+- The daemon is that of Docker, unchanged. It runs in gVisor, which is a program in the box of the commands, without root, `/dev/kvm` or a new right. What it asks a kernel for, gVisor answers. For the computer it is one more command of the agent.
+- gVisor gets only the folder of the agent, `/tmp`, and its own files. So these are all that a container can open, whatever its options are, and protected files stay protected.
+- Containers and builds have the network of the commands, with the same filter.
+- A small server is between the commands and the daemon. It refuses a push by a command that wasn't recognized as a deploy, whatever the client is called. A container with all rights can pass it, and so can any program that speaks to a registry by itself. Without a login, neither gets far.
+- A login from `docker login` ends with the command that it is in. It is never in a container or an image.
+- Images are saved for the next agent of the product in one file. Commands of the agent can change that file, so a command with a login trusts what the agent built, as it trusts the code in the folder.
+- A command of `Box.Lend` has a daemon of its own, with the images that were saved last. It saves none.
+
 ## Network
 
 | Mode | Commands | Agent |
@@ -90,6 +102,7 @@ The agent and its commands are in two separate environments. The agent finds thi
 - Repositories that somebody else makes or clones into the folder while an agent runs aren't protected from that agent. They are from the next one on. The same goes for a `.git` or `.claude` that somebody deletes and makes again, such as by switching branches. `Box.Appeared` lists what is in it. On Linux, this doesn't include worktrees of a repository that was there: their files in the repository are protected, but the `.git` file of the worktree isn't.
 - When a protected file is a link, what it leads to can be changed if it is in the folder. In the folder of a project, such as for `.mcp.json` or `.git`, the link itself can be replaced on Linux. `Box.Appeared` lists such files, whether they were changed or not.
 - On Linux, some programs outside of the sandbox write a new version of a protected file under another name and then rename it, such as `sed -i`. An agent that opens or links the file before that can still write to it afterwards. The names that Git uses are closed.
+- On Linux, the sandbox has only one user. So a container can write into a mounted folder as root, which makes files that are yours, and not as another user. Volumes of Docker have all users.
 - On Linux, file locks in `.git` and `.claude` only count within one sandbox. The lock files of Git work everywhere.
 - `/etc`, `/usr` and `/opt` are readable. On Windows, so are `C:\Windows`, the names of installed programs, and the programs in `PATH`.
 - `git config` and `git push -u` fail in protected repositories. `git worktree remove` fails for worktrees that were there when the agent started.

@@ -126,6 +126,8 @@ Tests that need something the computer doesn't have are skipped. `go test -v ./.
 
 The tests use temporary folders and don't change your settings. `OUTPOST_TEST_LOGIN=1` enables an additional test that starts and removes a real service in your account.
 
+The tests of the Docker for agents need the internet, and a folder that keeps its programs between them: `OUTPOST_TEST_DOCKER=~/.cache/outpost-test-docker go test ./internal/sandbox`. That downloads about 330 MB once. Those in `internal/claude` need a folder that has them already.
+
 ## Cross-compiling
 
 Set `GOOS` and `GOARCH`:

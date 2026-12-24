@@ -10,6 +10,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
 - **One folder for all projects.** You choose it once, such as `~/dev`. An agent starts in the project of its chat and can work across the others.
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
+- **Docker included.** Agents build, run and push images in their sandbox, without access to the Docker of your computer. On Linux.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
 - **In your taskbar.** See [which agents are running](#the-window), open their chats, answer what waits for you, change settings or stop them.
@@ -179,6 +180,18 @@ An agent can show you a page of a server that it started. Outpost opens it in a 
 
 The guarded browser is available on Linux. The version for macOS is experimental and never reaches the public internet.
 
+### Docker
+
+On Linux, agents have a `docker` of their own in the sandbox. A project that needs Docker to build or deploy, such as one with AWS CDK, works without a change and without Docker installed. The Docker of your computer stays closed to agents, because whoever can use it can open every file of the computer.
+
+- **It is Docker's own program,** and runs in [gVisor](https://gvisor.dev), a kernel that is a program like any other. So it needs no more rights than the other commands of an agent. Builds and containers can't open your other files and logins, and the rules for websites count for them too.
+- **Outpost downloads it once,** when an agent uses it the first time: about 230 MB from Docker, Google and GitHub, checked against checksums that are part of Outpost. Building images for another kind of processor takes about 90 MB more.
+- **Images are kept for each product,** in `~/.cache/cloudready-outpost`: up to 10 GB for one product and 30 GB for all. Those that weren't used for 14 days are deleted. While an agent runs, its images can take 20 GB, or half of what is free.
+- **`docker push` is a deploy,** with the same permission. A push that is hidden in a script is refused.
+- **What doesn't work:** `-p`, networks of your own and Docker Compose. Containers have the network of the sandbox, so their servers are at `127.0.0.1` with their own ports. They can only mount folders of the product and `/tmp`, and write there as root, which makes files that are yours. Images for another kind of processor can be built, and not started.
+
+On macOS and Windows, agents in the sandbox don't have Docker yet. There, GitHub can build and deploy what needs it.
+
 ### Websites
 
 With "Only these websites", everything that isn't on your list is refused. Add websites with `outpost websites --add <name>`, or from "Refused websites" in the settings of Outpost.
@@ -187,7 +200,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 
 - An agent acts on the messages in its chat. Anyone with access to your CloudReady account can instruct it, within the permissions you set.
 - A sandbox reduces risk but doesn't eliminate it. Without one, permissions can be bypassed by a script.
-- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder.
+- Pushes and deployments are recognized by their commands. A script can deploy if its keys are in the folder. The same goes for images: a program that isn't Docker can upload one too, if it has a login for the registry.
 - Code written by an agent runs with your full access when you run it yourself. This includes Git commands in a repository that an agent created in the folder.
 - With the internet set to Allow, an agent can send out anything in the folder of its product, from all projects there. Keep production secrets out of it, or use "Only these websites".
 - What you type into a page of an agent reaches the agent, also in the guarded browser. In your own browser, such a page can send data to the internet.
@@ -212,7 +225,7 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |
 | `outpost login`, `logout` | Log in or out of CloudReady. The permissions are kept, and the folders are suggested again |
-| `outpost uninstall` | Disconnect, and remove settings and autostart |
+| `outpost uninstall` | Disconnect, and remove settings, images of agents and autostart |
 
 Run `outpost help` for all commands and options.
 
@@ -226,6 +239,8 @@ Run `outpost help` for all commands and options.
 
 The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
 
+On Linux, `~/.cache/cloudready-outpost` has the [Docker](#docker) of the agents and their images. You can delete it while no agent runs.
+
 ## Building from source
 
 ```sh
@@ -237,3 +252,5 @@ See [Building Outpost](docs/building.md) for macOS, Windows, tests and reproduci
 ## License
 
 [MIT](LICENSE). `internal/systray` is a modified copy of [fyne.io/systray](https://github.com/fyne-io/systray), licensed under [Apache 2.0](internal/systray/LICENSE).
+
+The programs for [Docker](#docker) aren't part of Outpost. It downloads them from their own projects: [gVisor](https://github.com/google/gvisor), [Docker](https://github.com/moby/moby), containerd, runc, [Buildx](https://github.com/docker/buildx) and [BuildKit](https://github.com/moby/buildkit) under Apache 2.0, `docker-init` ([tini](https://github.com/krallin/tini)) under MIT, and [QEMU](https://www.qemu.org), only for other kinds of processors, under GPL 2.0.
