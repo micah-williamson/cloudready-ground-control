@@ -22,12 +22,14 @@ func TestRealWindow(t *testing.T) {
 		Act: func(a Action) { acts <- a }, Shown: func(bool) {}, Lost: func(err error) { lost <- err }, Log: t.Logf})
 	defer w.End()
 	w.Show(State{Name: "sam-desktop", Products: []Product{{Name: "Orchard", Agents: []Agent{{ID: "start_1", Name: "Console agent, Orchard", Chat: true}}}}})
+	began := time.Now()
 	if err := w.Try(); err != nil {
 		if skipReal(err) {
 			t.Skip(err)
 		}
 		t.Fatal(err)
 	}
+	started := time.Since(began)
 	p := w.runs
 	run := func(script string) { w.system.later(func() { p.view.run(script) }) }
 	on := func(do func()) {
@@ -50,9 +52,11 @@ func TestRealWindow(t *testing.T) {
 		}
 	}
 	icon := Open{At: &Point{X: 300, Y: 0}, Toggle: true}
+	began = time.Now()
 	if err := w.Open(icon); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("measured: the web view started in %v, and the window opened in %v", started.Round(time.Millisecond), time.Since(began).Round(time.Millisecond))
 	press("")
 	on(func() {
 		if !p.shown || p.size.W != 400 || p.size.H < 100 {
@@ -79,7 +83,9 @@ func TestRealWindow(t *testing.T) {
 		t.Error(err)
 	}
 	press("")
+	began = time.Now()
 	w.End()
+	t.Logf("measured: it ended in %v", time.Since(began).Round(time.Millisecond))
 	if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
 		left, _ := filepath.Glob(filepath.Join(folder, "*"))
 		t.Errorf("its folder is still there: %v %s", err, strings.Join(left, " "))
