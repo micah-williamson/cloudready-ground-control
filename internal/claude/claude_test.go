@@ -32,6 +32,7 @@ import (
 // The variables are those of the tests of the sandbox: OUTPOST_TEST_TOOLS has a pasta that isn't installed, and with
 // OUTPOST_TEST_REQUIRE=1 nothing is left out. OUTPOST_TEST_SELF is a build of testdata/self to use, such as one that has an
 // AppArmor profile. OUTPOST_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
+// OUTPOST_TEST_DOCKER is a folder that has the programs of Docker already, for the test with it.
 var self, pretend string
 
 func TestMain(m *testing.M) {
