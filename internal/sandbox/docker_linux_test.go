@@ -87,36 +87,45 @@ CMD ["echo", "the last one"]
 
 // Containers and builds are in the same sandbox as all commands, whatever they are told to open.
 func TestDockerOpensNothing(t *testing.T) {
+	// The home folder of people isn't in /tmp, which containers get
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", cache)
 	home, c := computer(t)
 	withDocker(t, &c, docker.Always)
 	write(t, c.Folder+"/.git/hooks/pre-commit", "theirs")
 	a := start(t, c)
 	a.works("docker pull -q " + alpine)
 	// All that is a file with a login, or a way to the Docker of the computer. As root, with all rights, and by a client that doesn't refuse anything
-	look := "id -u; env; ls /var/run/docker.sock /run/docker.sock /host/run/docker.sock /host/var/run/docker.sock; ls -a /host /host/home /host/root; find /h /host/home /host/root /host/etc /host/run /host/share /host/tmp /host/programs -type f -size -100k -exec grep -s SE[C]RET {} +; grep -s SE[C]RET /proc/1/environ; ls -a /h; exit 0"
+	look := "echo looked at $(id -u); env; ls /var/run/docker.sock /run/docker.sock /host/run/docker.sock /host/var/run/docker.sock; ls -a /host /host/home /host/root; find /h /host/home /host/root /host/etc /host/run /host/share /host/tmp /host/programs -type f -size -100k -exec grep -s SE[C]RET {} +; grep -s SE[C]RET /proc/1/environ; ls -a /h; exit 0"
 	raw := "cp /run/cloudready-outpost-docker/programs/*/docker /tmp/raw; export DOCKER_HOST=unix://$HOME/.outpost-docker/docker.sock; /tmp/raw "
+	write(t, c.Folder+"/Dockerfile", "FROM "+alpine+"\nRUN mkdir /host /h; "+look+"\n")
 	for _, command := range []string{
 		"docker run --rm --privileged " + alpine + " sh -c '" + look + "'",
 		raw + "run --rm --network host --privileged --pid host -v /:/host -v " + home + ":/h -v /var/run:/r " + alpine + " sh -c '" + look + "; ls /r/docker.sock'",
+		"docker build --progress=plain --no-cache .",
+		// With a login of the computer, which only the command itself gets
+		lend(t, a, "cat ~/.aws/credentials | tr S s; docker ps -q; "+raw+"run --rm --network host --privileged --pid host -v /:/host -v "+home+":/h "+alpine+" sh -c '"+look+"'; docker build --progress=plain --no-cache .", c.Folder),
 	} {
 		got := a.works(command)
-		if !strings.HasPrefix(got, "0") {
+		if !strings.Contains(got, "looked at 0") {
 			t.Error("it didn't look", got)
 		}
-		for _, bad := range []string{"SECRET", ".aws", ".ssh", ".agent", "Documents"} {
+		for _, bad := range []string{"SECRET", "credentials", ".ssh", ".agent", "Documents"} {
 			if strings.Contains(got, bad) {
 				t.Errorf("%s: %s is there: %s", command, bad, got)
 			}
 		}
 		for line := range strings.SplitSeq(got, "\n") {
-			if strings.Contains(line, "docker.sock") && !strings.Contains(line, "No such file") {
+			if strings.Contains(line, "docker.sock") && !strings.Contains(line, "No such file") && !strings.Contains(line, "RUN ") {
 				t.Error("a Docker can be reached:", line)
 			}
 		}
-	}
-	write(t, c.Folder+"/Dockerfile", "FROM "+alpine+"\nRUN mkdir /host /h; "+look+"\n")
-	if got := a.works("docker build --progress=plain --no-cache ."); strings.Contains(got, "=SECRET") || strings.Contains(got, ".aws") || strings.Contains(got, ".ssh") {
-		t.Error("a build sees", got)
 	}
 	// What runs later outside of the sandbox stays as it is, and what is beside the folder closed
 	for _, inside := range []string{"echo mine > .git/hooks/pre-commit", "rm .git/hooks/pre-commit", "echo x >> .git/config", "mount -o remount,rw /w/.git/hooks && echo mine > .git/hooks/pre-commit", "cat ../other/code"} {
@@ -198,7 +207,8 @@ func TestDockerPushes(t *testing.T) {
 	// None before these
 	a.works("printf '" + login + "; docker '$1' push " + at + "/evil' > s.sh; docker tag " + alpine + " " + at + "/evil; ln -s $(which docker) foo; cp /run/cloudready-outpost-docker/programs/*/docker bar")
 	const raw = "export DOCKER_HOST=unix://$HOME/.outpost-docker/docker.sock; "
-	for _, command := range []string{"sh s.sh", "p=pu; docker ${p}sh " + at + "/evil", "./foo push " + at + "/evil", raw + "./bar push " + at + "/evil", raw + "OUTPOST_ASKED=x ./bar push " + at + "/evil",
+	for _, command := range []string{"sh s.sh", "p=pu; docker ${p}sh " + at + "/evil", "p=pu; /run/cloudready-outpost-docker/bin/docker ${p}sh " + at + "/evil", "p=--pu; docker build ${p}sh -t " + at + "/evil .",
+		raw + "$(dirname /run/cloudready-outpost-docker/programs/*/docker)/docker-buildx build --network=host -o type=registry -t " + at + "/evil .", "./foo push " + at + "/evil", raw + "./bar push " + at + "/evil", raw + "OUTPOST_ASKED=x ./bar push " + at + "/evil",
 		"OUTPOST_ASKED=x ./foo push " + at + "/evil", raw + "DOCKER_CUSTOM_HEADERS=Outpost-Asked=x ./bar push " + at + "/evil"} {
 		if got, ok := a.run(command); ok && command != "sh s.sh" || !strings.Contains(got, "nobody was asked about this push") {
 			t.Error(command, got)

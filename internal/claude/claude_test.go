@@ -737,6 +737,11 @@ func TestAsk(t *testing.T) {
 		t.Error("an answer was remembered")
 	}
 	asks(true, "Bash", map[string]any{"command": "npm test && npm run deploy"}, "deploy: npm test && npm run deploy")
+	// Also when it isn't called by that name alone. What only a script says, the Docker of Outpost refuses
+	for _, push := range []string{"docker push r.example/shop:1", "/usr/bin/docker push r.example/shop:1", "docker login -u a --password-stdin r.example < key && docker push r.example/shop:1", "docker build --push -t r.example/shop:1 .",
+		"sh -c 'docker push r.example/shop:1'", "podman push r.example/shop:1", "npx cdk publish-assets Shop"} {
+		asks(false, "Bash", map[string]any{"command": push}, "deploy: "+push)
+	}
 	asks(true, "Edit", map[string]any{"file_path": r.folder + "/README.md", "new_string": "x"}, "edit: "+settings.Show(filepath.Join(r.folder, "README.md")))
 	before := len(r.questions())
 	if r.may("Read", map[string]any{"file_path": r.folder + "/README.md"}) != "yes" || len(r.questions()) != before {
