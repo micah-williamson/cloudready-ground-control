@@ -32,7 +32,7 @@ Outpost starts [Claude Code](https://claude.com/claude-code). Support for other 
 
 ## Install
 
-The usual way is to let your coding agent do it. In CloudReady, open Account settings, then Outpost, choose what agents may do, and give the text to your agent. It checks what your computer is missing, downloads and checks the release, and connects it. It asks you to run a command that needs your password, and you confirm the connection on your desktop.
+The usual way is to let your coding agent do it. In CloudReady, open Account settings, then Outpost, choose what agents may do, and give the text to your agent. It checks what your computer is missing, downloads and checks the release, and connects it. When something has to be installed with your password, it gives you the command to run. You confirm the connection on your desktop.
 
 [Installing Outpost](docs/installing.md) has the same steps for each system, with how to check a download, so you can also follow them yourself. The files for macOS are signed and notarized by Apple. The files for Windows aren't signed.
 

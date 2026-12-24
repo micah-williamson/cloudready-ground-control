@@ -8,10 +8,13 @@ The usual way is to give your coding agent the text from CloudReady, under Accou
 - [4. Connect it](#4-connect-it)
 - [5. Check that it works](#5-check-that-it-works)
 
-An agent can't type a password and doesn't answer the question on your desktop. It asks you to do both, and asks which folder. It also follows these rules:
+An agent asks you which folder to use, to run a command that needs your password, and to answer the question whether to connect. It follows these rules:
 
-- Collect everything that needs a password into one command, say in one sentence what it is for, and ask the person to run it in a terminal of their own. Then check again and continue.
+- Run the commands exactly as they are here.
+- Collect everything that needs a password into one command, say in one sentence what it is for, and ask the person to run it in a terminal of their own. Don't run `sudo` yourself, and don't ask for the password. Then check again and continue.
 - If a check of a download fails, stop and say so. Don't skip or weaken a check.
+- Only the person answers the question whether to connect, on the desktop or in a terminal.
+- Keep the settings in the text from CloudReady, also when a message could be avoided with others.
 
 ## 1. Check the computer
 
@@ -66,7 +69,7 @@ On Linux, put all missing packages into one command:
 | Ubuntu, Debian, Linux Mint | `sudo apt update && sudo apt install <packages>` |
 | Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` |
 | Arch Linux | `sudo pacman -S <packages>` |
-| Alpine Linux | `sudo apk add <packages>`, with `util-linux-misc` for `util-linux` |
+| Alpine Linux | `sudo apk add <packages> iproute2 util-linux-misc`. The check doesn't notice when these two are missing |
 
 If `/dev/fuse` is missing, add this to the same command:
 
@@ -74,11 +77,11 @@ If `/dev/fuse` is missing, add this to the same command:
 && echo fuse | sudo tee /etc/modules-load.d/cloudready-outpost.conf && sudo modprobe fuse
 ```
 
-On Windows, `winget install --id Microsoft.PowerShell` installs PowerShell 7. macOS needs nothing more.
+On Windows, `winget install --id Microsoft.PowerShell` installs PowerShell 7. Windows may ask you to allow that. macOS needs nothing more.
 
 ## 3. Download, check and install
 
-Each release has one program for each system. The commands below download it, check it and put it in place. Run the block of your system as a whole.
+Each release has one program for each system. The commands below download it, check it and put it in place. Run the block of your system as a whole. It ends with the version of Outpost. If it stops before that, a download or a check failed, and nothing was installed.
 
 The check uses the [GitHub CLI](https://cli.github.com), `gh`, in a current version, without an account or login. If yours is missing or too old, the commands download the official release of the GitHub CLI into a temporary folder, compare it with the checksums of that release, use it for this check only and delete it. Nothing is installed for that, and no password is needed.
 
@@ -92,10 +95,10 @@ Neither shows that the program is free of faults. The source is all in this repo
 ### Linux
 
 ```sh
-(
-  set -e
+sh <<'EOF'
+  set -eu
   repo=oknormal/cloudready-outpost
-  case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+  case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) echo "There is no release for $(uname -m)"; exit 1 ;; esac
   file=outpost-linux-$arch
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
@@ -125,16 +128,16 @@ Neither shows that the program is free of faults. The source is all in this repo
   mkdir -p ~/.local/bin
   install -m 755 "$file" ~/.local/bin/outpost
   ~/.local/bin/outpost version
-)
+EOF
 ```
 
 ### macOS
 
 ```sh
-(
-  set -e
+sh <<'EOF'
+  set -eu
   repo=oknormal/cloudready-outpost
-  case $(uname -m) in x86_64) arch=amd64 ;; arm64) arch=arm64 ;; esac
+  case $(uname -m) in x86_64) arch=amd64 ;; arm64) arch=arm64 ;; *) echo "There is no release for $(uname -m)"; exit 1 ;; esac
   file=outpost-darwin-$arch
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
@@ -165,14 +168,14 @@ Neither shows that the program is free of faults. The source is all in this repo
   mkdir -p ~/.local/bin
   install -m 755 "$file" ~/.local/bin/outpost
   ~/.local/bin/outpost version
-)
+EOF
 ```
 
 The program is signed with a Developer ID and notarized by Apple. `codesign -dvv ~/.local/bin/outpost` shows who signed it. The check of the notarization asks Apple, so it needs a connection. A file that was downloaded with a browser needs one too when it is first run.
 
 ### Windows
 
-In PowerShell, on Windows 10 or later:
+In PowerShell, on Windows 10 or later. From another shell, save the block as a `.ps1` file and run it with `powershell -ExecutionPolicy Bypass -File <file>`.
 
 ```powershell
 & {
@@ -193,7 +196,9 @@ In PowerShell, on Windows 10 or later:
   }
   function Test-Checksum($name, $list) {
     $line = Select-String -Path $list -Pattern "  $name$"
-    if (-not $line -or (Get-FileHash $name -Algorithm SHA256).Hash -ne $line.Line.Split(' ')[0]) { throw "The checksum of $name differs" }
+    $bytes = [IO.File]::ReadAllBytes((Convert-Path $name))
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+    if (-not $line -or $hash -ne $line.Line.Split(' ')[0]) { throw "The checksum of $name differs" }
   }
 
   $tmp = New-Item -ItemType Directory (Join-Path $env:TEMP "cloudready-outpost-$(Get-Random)")
@@ -209,8 +214,9 @@ In PowerShell, on Windows 10 or later:
       Get-ReleaseFile "$url/$cli.zip"
       Get-ReleaseFile "$url/gh_${v}_checksums.txt"
       Test-Checksum "$cli.zip" "gh_${v}_checksums.txt"
-      Expand-Archive "$cli.zip" 'cli'
-      $gh = Join-Path $tmp 'cli\bin\gh.exe'
+      & "$env:SystemRoot\System32\tar.exe" -xf "$cli.zip"
+      if ($LASTEXITCODE) { throw 'Unpacking the GitHub CLI failed' }
+      $gh = Join-Path $tmp 'bin\gh.exe'
       $env:GH_CONFIG_DIR = Join-Path $tmp 'config'
       $env:TMP = $tmp
     }
@@ -254,7 +260,7 @@ outpost install --key <key> …
 
 To choose another folder than the one you are in, add `--folder <path>`. Outpost has one folder for all products, and agents can open everything in it. `outpost folder <path>` changes it later. See [The folder](../README.md#the-folder).
 
-If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `%LocalAppData%\Programs\cloudready-outpost\outpost.exe` on Windows.
+If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `& "$env:LOCALAPPDATA\Programs\cloudready-outpost\outpost.exe"` in PowerShell on Windows.
 
 The key works once, for 10 minutes. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
 
@@ -268,7 +274,7 @@ outpost status
 
 It shows the connection and the settings, and names what is missing, with a command to fix it where one is known. Run those commands, and `outpost status` again. What needs a password goes into one command again, which the person runs.
 
-- **Ubuntu 23.10 and later** block sandboxes of programs that they don't know. The command that allows Outpost is only known once it is installed and connected, so it comes now. It has several lines: pass it on as shown, with all of them. Until it has run, no agent starts.
+- **AppArmor** blocks sandboxes of programs that it doesn't know on Ubuntu 24.04 and later, and on some systems based on it. The command that allows Outpost is only known once it is installed and connected, so it comes now. It has several lines: pass it on as shown, with all of them. Until it has run, no agent starts.
 - **Agents can't show you pages** means that the guarded browser is missing something. Outpost works without it. An agent doesn't install a browser without asking.
 
 At the end, an agent says in a few words what works and what doesn't.
