@@ -94,9 +94,9 @@ var Choices = []Choice{
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PushMain }},
 	{"deploy", "Deploy", "Deploy", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Deploy }},
-	{"others-push-main", "Agents of others: push to main, and merge", "Agents of others: push to main, and merge", others, protocol.Permission(protocol.AskRunner),
+	{"others-push-main", "Agents of others: push to main, and merge", "Push to main, and merge", others, protocol.Permission(protocol.AskRunner),
 		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersPushMain) }},
-	{"others-deploy", "Agents of others: deploy", "Agents of others: deploy", others, protocol.Permission(protocol.AskRunner),
+	{"others-deploy", "Agents of others: deploy", "Deploy", others, protocol.Permission(protocol.AskRunner),
 		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersDeploy) }},
 	{"chat-logins", "Open a login for deploying by an answer in a chat", "Open a login by an answer in a chat", []protocol.Permission{protocol.Ask, protocol.Never}, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.ChatLogins }},
@@ -108,6 +108,9 @@ var Choices = []Choice{
 	{"browser-internet", "Browser that agents can open: public internet", "Browser, public internet", []protocol.Permission{protocol.Never, protocol.Ask, protocol.Allow},
 		protocol.Ask, func(s *Settings) *protocol.Permission { return &s.BrowserInternet }},
 }
+
+// ForOthers says that the choice is about agents of others.
+func (c Choice) ForOthers() bool { return strings.HasPrefix(c.Flag, "others-") }
 
 // InSandbox says that the choice doesn't count when the sandbox is off.
 func (c Choice) InSandbox() bool {
@@ -163,6 +166,25 @@ func (s *Settings) SetSandbox(value string) error {
 	}
 	s.Sandbox = protocol.Sandbox(value)
 	return nil
+}
+
+// SetAgentLimit changes how many agents can be here at the same time.
+func (s *Settings) SetAgentLimit(limit int) error {
+	if limit < 1 || limit > protocol.MaxAgentLimit {
+		return fmt.Errorf("the agent limit can be from 1 to %d", protocol.MaxAgentLimit)
+	}
+	s.AgentLimit = limit
+	return nil
+}
+
+// AgentLimits are those that a menu offers: the usual ones and the present one.
+func (s Settings) AgentLimits() []int {
+	list := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, protocol.MaxAgentLimit}
+	if !slices.Contains(list, s.AgentLimit) {
+		list = append(list, s.AgentLimit)
+		slices.Sort(list)
+	}
+	return list
 }
 
 // Defaults are the settings when nobody chose anything.

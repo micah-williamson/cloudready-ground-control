@@ -41,6 +41,7 @@ type trial struct {
 	// terminals is what finds agents in them. Without it, there are none.
 	terminals func(server string) control.Terminals
 	open      func(address string) error // in the browser
+	show      func(protocol.Shown)
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
@@ -92,7 +93,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Show: r.show})
 	if err != nil {
 		r.t.Fatal(err)
 	}

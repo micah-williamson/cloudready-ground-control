@@ -16,8 +16,9 @@ import (
 // Yours is something that an agent of someone else wants to do, and that who runs this computer decides, because it uses their logins.
 type Yours struct {
 	Request    string         `json:"request"`
-	By         string         `json:"by"` // whose agent it is
-	Product    string         `json:"product"`
+	By         string         `json:"by"`      // whose agent it is
+	Product    string         `json:"product"` // its name
+	ProductID  string         `json:"productId"`
 	Permission protocol.Asked `json:"permission"`
 	// Exact is what will run, as that agent wrote it. Show it with ask.Visible, and always all of it.
 	Exact  string    `json:"exact"`
@@ -37,7 +38,7 @@ func (a *agent) yours() []Yours {
 }
 
 func (a *agent) asYours(q *request) Yours {
-	y := Yours{Request: q.message.Request, By: a.by, Product: a.product.Name, Permission: q.message.Permission, Exact: q.message.Exact, Folder: q.message.Folder,
+	y := Yours{Request: q.message.Request, By: a.by, Product: a.product.Name, ProductID: a.product.ID, Permission: q.message.Permission, Exact: q.message.Exact, Folder: q.message.Folder,
 		Logins: []string{}, Since: q.since}
 	if y.Permission == protocol.AskedDeploy {
 		y.Logins = settings.Kinds(a.logins)
@@ -45,17 +46,23 @@ func (a *agent) asYours(q *request) Yours {
 	return y
 }
 
+// About says what else there is to know before the answer: the product, the folder and what of this computer the command uses.
+func (y Yours) About() string {
+	text := fmt.Sprintf("%s, in %s. ", y.Product, y.Folder)
+	switch {
+	case y.Permission != protocol.AskedDeploy:
+		return text + "It uses your login for Git."
+	case len(y.Logins) > 0:
+		return text + fmt.Sprintf("The command can read your logins: %s.", strings.Join(y.Logins, ", "))
+	}
+	return text + "The command gets none of your logins for deploying."
+}
+
 // Question is what the person at this computer reads. `whole` says that the command is in it. Without that, nobody can allow it with this question.
 func (y Yours) Question() (q ask.Question, whole bool) {
-	q = ask.Question{Title: fmt.Sprintf("Allow %s’s agent to push to main, or merge?", y.By), Text: fmt.Sprintf("%s, in %s. It uses your login for Git.", y.Product, y.Folder), Yes: "Allow", No: "Don’t allow"}
+	q = ask.Question{Title: fmt.Sprintf("Allow %s’s agent to push to main, or merge?", y.By), Text: y.About(), Yes: "Allow", No: "Don’t allow"}
 	if y.Permission == protocol.AskedDeploy {
 		q.Title = fmt.Sprintf("Allow %s’s agent to deploy?", y.By)
-		q.Text = fmt.Sprintf("%s, in %s. ", y.Product, y.Folder)
-		if len(y.Logins) > 0 {
-			q.Text += fmt.Sprintf("The command can read your logins: %s.", strings.Join(y.Logins, ", "))
-		} else {
-			q.Text += "The command gets none of your logins for deploying."
-		}
 	}
 	command := ask.Visible(y.Exact)
 	if whole = ask.Fits(command); whole {

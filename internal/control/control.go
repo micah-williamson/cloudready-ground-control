@@ -2,6 +2,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -63,12 +64,15 @@ type Control struct {
 	told     []protocol.ToldProduct
 	starts   *memory
 	projects *projects
-	choosing bool     // the folder is being asked for
-	live     []*agent // in the order in which they came
+	choosing bool      // the folder is being asked for
+	limiting bool      // and so is the agent limit
+	shown    time.Time // when CloudReady opened something here
+	live     []*agent  // in the order in which they came
 	// The agents in terminals: what finds them, those that it found last, and the hashes that CloudReady was told.
 	finder  Terminals
 	found   []terminals.Terminal
 	named   []string
+	asked   map[string]bool            // those of them that the person asked to migrate here
 	blocked []protocol.BlockedTerminal // those in terminals that wait for something, as CloudReady should know them
 	speaks  int                        // the protocol of this connection, or of the last one
 	link    *link.Link
@@ -88,6 +92,9 @@ type Control struct {
 
 // soon is how long a key has to last for an agent that starts now. With less, it gets a new one.
 const soon = 30 * time.Second
+
+// seldom is how much time there has to be before CloudReady can open something on this desktop once more.
+const seldom = 3 * time.Second
 
 // goodbye is how long the last messages can take when Outpost ends.
 const goodbye = 3 * time.Second
@@ -279,7 +286,7 @@ func (c *Control) saved(err error) {
 // State is all of it, at one moment.
 type State struct {
 	Link link.Status `json:"link"`
-	// Called is what this computer is called in CloudReady. Empty while that isn't known.
+	// Called is what this computer is called in CloudReady, or how it calls itself while that isn't known.
 	Called   string            `json:"called"`
 	Settings settings.Settings `json:"settings"`
 	// Broken says why the settings can't be read. No agent starts then.
@@ -287,6 +294,8 @@ type State struct {
 	// Sandbox is SandboxNone on a system that has none.
 	Sandbox protocol.Sandbox `json:"sandbox"`
 	Agents  []Agent          `json:"agents"`
+	// Terminals are the agents of the person that run in terminals, and that CloudReady can migrate now.
+	Terminals []Terminal `json:"terminals"`
 	// Refused are websites that were refused to agents that are here, and that the person can add to the list. Each has a place of its own, and stays there:
 	// what is under the mouse must not become another name. An empty one is a free place.
 	Refused [Refused]string `json:"refused"`
@@ -328,7 +337,8 @@ type Agent struct {
 func (c *Control) Look() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: c.called}
+	s := State{Link: c.status, Settings: c.settings, Sandbox: c.sandbox(c.settings), Agents: []Agent{}, Ending: c.ending, Notice: c.notice, Called: cmp.Or(c.called, c.config.Computer),
+		Terminals: c.terminals()}
 	if c.broken != nil {
 		s.Broken = c.broken.Error()
 	}
@@ -569,7 +579,8 @@ func (c *Control) Received(m protocol.FromServer) {
 		c.called = m.Name
 		c.tell()
 	case protocol.Show:
-		if c.config.Show != nil {
+		if c.config.Show != nil && time.Since(c.shown) > seldom { // more than a person presses would only be in the way
+			c.shown = time.Now()
 			c.config.Show(m.What)
 		}
 	case protocol.Start:
@@ -760,6 +771,7 @@ func (c *Control) begin(m protocol.Start) {
 	who, about := theAgent(by, m.Chat), ""
 	if m.Takes != "" {
 		about = ", to take over from an agent in a terminal"
+		delete(c.asked, m.Takes) // that is what came of it. When it fails, the person can press it again
 	}
 	c.log("CloudReady asked for %s about %s%s", who, m.Product.Name, about)
 	refuse := func(reason protocol.Reason, why string) {

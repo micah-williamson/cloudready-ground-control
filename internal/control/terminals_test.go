@@ -396,3 +396,61 @@ func TestNoTerminals(t *testing.T) {
 	r.server.Send(taking(1, hashA))
 	r.states("start_1", "failed:other")
 }
+
+// migrates is what CloudReady was asked to migrate, such as "aa bb".
+func (r *trial) migrates() string {
+	var all []string
+	for _, m := range r.server.Got() {
+		if m, ok := m.(protocol.Migrate); ok {
+			all = append(all, m.Terminal[:2])
+		}
+	}
+	return strings.Join(all, " ")
+}
+
+func TestMigrate(t *testing.T) {
+	r, f, project := setTerminals(t, nil)
+	r.server.Connected(1)
+	fake.Eventually(t, "both are there", func() bool { return len(r.Look().Terminals) == 2 })
+	want := control.Terminal{Hash: hashA, Folder: settings.Show(project)}
+	if got := r.Look().Terminals; got[0] != want || got[1].Hash != hashB {
+		t.Errorf("%+v", got)
+	}
+	if r.Migrate(strings.Repeat("c", 64)) || r.Migrate("") {
+		t.Error("one that isn't there can be migrated")
+	}
+	if !r.Migrate(hashA) {
+		t.Error("it can't be migrated")
+	}
+	r.says(r.migrates, "aa")
+	if want.Asked = true; r.Look().Terminals[0] != want {
+		t.Errorf("%+v", r.Look().Terminals)
+	}
+	// Once an agent takes over from it, there is nothing more to press
+	r.server.Send(taking(1, hashA))
+	r.states("start_1", "starting running")
+	if got := r.Look().Terminals; len(got) != 1 || got[0].Hash != hashB || r.Migrate(hashA) {
+		t.Errorf("%+v", got)
+	}
+	// When that failed, it can be pressed again
+	r.runner.Agent(t, 1).End(errors.New("no"))
+	fake.Eventually(t, "it is back", func() bool { return len(r.Look().Terminals) == 2 })
+	if r.Look().Terminals[0].Asked {
+		t.Error("it is still said to move")
+	}
+	f.are()
+	fake.Eventually(t, "nobody is there", func() bool { return len(r.Look().Terminals) == 0 })
+	if r.Migrate(hashB) || r.migrates() != "aa" {
+		t.Errorf("asked for %s", r.migrates())
+	}
+}
+
+func TestNothingToMigrateWithAnOlderCloudReady(t *testing.T) {
+	r, _, _ := setTerminals(t, nil)
+	r.server.Connected(1)
+	r.quit()
+	r.server.Speaks(4)
+	r.run()
+	r.server.Connected(2)
+	fake.Never(t, "it is offered", func() bool { return len(r.Look().Terminals) > 0 || r.Migrate(hashA) })
+}

@@ -448,3 +448,20 @@ func TestAnAgentOfSomeoneElseNeverMayMore(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentLimit(t *testing.T) {
+	s := Defaults()
+	for _, limit := range []int{0, -3, protocol.MaxAgentLimit + 1} {
+		if s.SetAgentLimit(limit) == nil || s.AgentLimit != 6 {
+			t.Errorf("%d can be set", limit)
+		}
+	}
+	for limit, want := range map[int]int{1: 14, 50: 14, 12: 15, 49: 15} {
+		if err := s.SetAgentLimit(limit); err != nil {
+			t.Error(err)
+		}
+		if all := s.AgentLimits(); len(all) != want || !slices.IsSorted(all) || !slices.Contains(all, limit) {
+			t.Errorf("%d: %v", limit, all)
+		}
+	}
+}

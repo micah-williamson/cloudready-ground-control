@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -83,6 +84,8 @@ func (c *Control) search(ctx context.Context, server string) <-chan struct{} {
 		if named := hashes(c.movable()); !slices.Equal(named, c.named) {
 			c.named = named
 			c.out.Put(protocol.Terminals{Terminals: named})
+			maps.DeleteFunc(c.asked, func(hash string, _ bool) bool { return !slices.Contains(named, hash) })
+			c.tell()
 		}
 	}
 	look()
@@ -132,6 +135,46 @@ func takesOverIn(folder, theirs string) string {
 		}
 	}
 	return folder // it isn't there any more, so nothing starts
+}
+
+// Terminal is an agent in a terminal, as the person sees it. Which chat it is in, only CloudReady knows.
+type Terminal struct {
+	Hash   string `json:"hash"`
+	Folder string `json:"folder"`
+	// Asked says that the person pressed "Migrate" for it here. It moves once it has finished its task, unless that was taken back in CloudReady.
+	Asked bool `json:"asked"`
+}
+
+// terminals are those that the person can migrate now. One that an agent takes over from already isn't one of them.
+func (c *Control) terminals() []Terminal {
+	list := []Terminal{}
+	if c.status.State != link.Connected || c.speaks < protocol.Sharing {
+		return list
+	}
+	for _, t := range c.movable() {
+		if !slices.ContainsFunc(c.live, func(a *agent) bool { return a.takes != nil && a.takes.Hash == t.Hash }) {
+			list = append(list, Terminal{Hash: t.Hash, Folder: settings.Show(t.Folder), Asked: c.asked[t.Hash]})
+		}
+	}
+	return list
+}
+
+// Migrate has CloudReady move the chat of an agent in a terminal to Outpost, as "Migrate" in the chat does. It says whether that agent is still there.
+func (c *Control) Migrate(hash string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.IndexFunc(c.terminals(), func(t Terminal) bool { return t.Hash == hash })
+	if i < 0 || c.ending {
+		return false
+	}
+	c.log("Asked CloudReady to migrate the agent in a terminal in %s", c.terminals()[i].Folder)
+	if c.asked == nil {
+		c.asked = map[string]bool{}
+	}
+	c.asked[hash] = true
+	c.out.Put(protocol.Migrate{Terminal: hash})
+	c.tell()
+	return true
 }
 
 func hashes(all []terminals.Terminal) []string {
