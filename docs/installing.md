@@ -1,66 +1,176 @@
 # Installing Outpost
 
-Each release has one program for each system. The steps below download it, check it and put it in place. They work for a person and for a coding agent: run the commands of your system together, and stop if one fails.
+The usual way is to give your coding agent the text from CloudReady, under Account settings, Outpost. It follows this page from top to bottom. You can also follow it yourself.
 
-For what Outpost needs besides, such as Claude Code, see the [requirements](../README.md#requirements).
+- [1. Check the computer](#1-check-the-computer)
+- [2. Add what is missing](#2-add-what-is-missing)
+- [3. Download, check and install](#3-download-check-and-install)
+- [4. Connect it](#4-connect-it)
+- [5. Check that it works](#5-check-that-it-works)
 
-## If you have version 0.1.0
+An agent can't type a password and doesn't answer the question on your desktop. It asks you to do both, and asks which folder. It also follows these rules:
 
-Outpost was called Ground Control in version 0.1.0. It doesn't take over the settings or the login of that version. Run `ground-control uninstall`, delete the old program, and then install Outpost and connect the computer again.
+- Collect everything that needs a password into one command, say in one sentence what it is for, and ask the person to run it in a terminal of their own. Then check again and continue.
+- If a check of a download fails, stop and say so. Don't skip or weaken a check.
 
-## Before you start
+## 1. Check the computer
 
-The check uses the [GitHub CLI](https://cli.github.com), `gh`, in a current version. It needs no account and no login for this, only a connection, because `gh` fetches the keys that it checks with.
+This changes nothing. Outpost needs [Claude Code](https://claude.com/claude-code) 2.1.356 or later, logged in.
 
-It checks two things:
+Linux:
+
+```sh
+claude --version
+claude auth status
+for need in curl:curl bwrap:bubblewrap pasta:passt ip:iproute2 nsenter:util-linux bash:bash; do
+  PATH=$PATH:/usr/sbin:/sbin command -v ${need%:*} >/dev/null || echo "missing package: ${need#*:}"
+done
+[ -e /dev/fuse ] || echo "missing: /dev/fuse"
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then echo "AppArmor: one more command in step 5"; fi
+for old in ~/.local/bin/outpost ~/.local/bin/ground-control; do [ ! -e $old ] || echo "found: $old"; done
+```
+
+macOS:
+
+```sh
+claude --version
+claude auth status
+for old in ~/.local/bin/outpost ~/.local/bin/ground-control; do [ ! -e $old ] || echo "found: $old"; done
+```
+
+Windows, in PowerShell:
+
+```powershell
+claude --version
+claude auth status
+Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber
+Get-Command pwsh, git -ErrorAction SilentlyContinue | Select-Object Name, Version
+foreach ($old in 'cloudready-outpost\outpost.exe', 'ground-control\ground-control.exe') {
+  if (Test-Path "$env:LOCALAPPDATA\Programs\$old") { "found: $env:LOCALAPPDATA\Programs\$old" }
+}
+```
+
+What to do with the result:
+
+- **Claude Code is missing or older.** Install it as [its guide](https://code.claude.com/docs/en/setup) says, or run `claude update`. If it isn't logged in, run `claude` and then `/login`.
+- **On Windows,** the sandbox needs Windows 11, version 24H2 (build 26100) or later, with the updates of October 2026 or later, and PowerShell 7 or Git for Windows 2.98 or later. Windows Server has none. Without the sandbox, agents can open whatever you can, so decide first whether to continue. See [The sandbox on Windows](building.md#the-sandbox-on-windows).
+- **`outpost` is there.** Run `outpost status`. If the computer is connected already, there is nothing to install. To update, see [Update](#update).
+- **`ground-control` is there.** That is version 0.1, which was called Ground Control. Outpost doesn't take over its settings or login. An agent says what it found, and asks before it removes it. To remove it, run `ground-control uninstall` with its full path, then delete the program.
+
+## 2. Add what is missing
+
+On Linux, put all missing packages into one command:
+
+| Distribution | Command |
+| --- | --- |
+| Ubuntu, Debian, Linux Mint | `sudo apt update && sudo apt install <packages>` |
+| Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` |
+| Arch Linux | `sudo pacman -S <packages>` |
+| Alpine Linux | `sudo apk add <packages>`, with `util-linux-misc` for `util-linux` |
+
+If `/dev/fuse` is missing, add this to the same command:
+
+```sh
+&& echo fuse | sudo tee /etc/modules-load.d/cloudready-outpost.conf && sudo modprobe fuse
+```
+
+On Windows, `winget install --id Microsoft.PowerShell` installs PowerShell 7. macOS needs nothing more.
+
+## 3. Download, check and install
+
+Each release has one program for each system. The commands below download it, check it and put it in place. Run the block of your system as a whole.
+
+The check uses the [GitHub CLI](https://cli.github.com), `gh`, in a current version, without an account or login. If yours is missing or too old, the commands download the official release of the GitHub CLI into a temporary folder, compare it with the checksums of that release, use it for this check only and delete it. Nothing is installed for that, and no password is needed.
+
+Outpost is checked in two ways:
 
 - **The checksum** shows that the file arrived complete. It is published next to the file, so it doesn't show who made it.
 - **The attestation** is a statement, signed with a certificate that GitHub Actions got for that run, that the release workflow of this repository built exactly this file from the tag of the release.
 
 Neither shows that the program is free of faults. The source is all in this repository.
 
-## Linux
+### Linux
 
 ```sh
-repo=oknormal/cloudready-outpost
-case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
-file=outpost-linux-$arch
-tag=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") && tag=${tag##*/}
-url=https://github.com/$repo/releases/download/$tag
+(
+  set -e
+  repo=oknormal/cloudready-outpost
+  case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+  file=outpost-linux-$arch
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  latest() { found=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") && echo "${found##*/}"; }
 
-cd "$(mktemp -d)" &&
-curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl" &&
-grep " $file\$" SHA256SUMS | sha256sum -c - &&
-gh attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
-  --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners &&
-mkdir -p ~/.local/bin && install -m 755 "$file" ~/.local/bin/outpost &&
-~/.local/bin/outpost version
+  gh=gh
+  if ! gh attestation verify --help 2>/dev/null | grep -q -- --source-ref; then
+    v=$(latest cli/cli)
+    v=${v#v}
+    cli=gh_${v}_linux_$arch
+    url=https://github.com/cli/cli/releases/download/v$v
+    curl -sSfLO "$url/$cli.tar.gz" -O "$url/gh_${v}_checksums.txt"
+    grep " $cli.tar.gz\$" "gh_${v}_checksums.txt" | sha256sum -c -
+    tar -xzf "$cli.tar.gz"
+    gh=$tmp/$cli/bin/gh
+    export TMPDIR="$tmp" GH_CONFIG_DIR="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_HOME="$tmp/data"
+  fi
+
+  tag=$(latest "$repo")
+  url=https://github.com/$repo/releases/download/$tag
+  curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl"
+  grep " $file\$" SHA256SUMS | sha256sum -c -
+  "$gh" attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
+    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+  echo "The checksum and the attestation of $file $tag are right"
+  mkdir -p ~/.local/bin
+  install -m 755 "$file" ~/.local/bin/outpost
+  ~/.local/bin/outpost version
+)
 ```
 
-The sandbox needs [some packages](building.md#packages-for-the-sandbox). `outpost status` says which are missing.
-
-## macOS
+### macOS
 
 ```sh
-repo=oknormal/cloudready-outpost
-case $(uname -m) in x86_64) arch=amd64 ;; arm64) arch=arm64 ;; esac
-file=outpost-darwin-$arch
-tag=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") && tag=${tag##*/}
-url=https://github.com/$repo/releases/download/$tag
+(
+  set -e
+  repo=oknormal/cloudready-outpost
+  case $(uname -m) in x86_64) arch=amd64 ;; arm64) arch=arm64 ;; esac
+  file=outpost-darwin-$arch
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  latest() { found=$(curl -sSfLo /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") && echo "${found##*/}"; }
 
-cd "$(mktemp -d)" &&
-curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl" &&
-grep " $file\$" SHA256SUMS | shasum -a 256 -c - &&
-gh attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
-  --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners &&
-codesign --verify --strict --check-notarization -R=notarized "$file" &&
-mkdir -p ~/.local/bin && install -m 755 "$file" ~/.local/bin/outpost &&
-~/.local/bin/outpost version
+  gh=gh
+  if ! gh attestation verify --help 2>/dev/null | grep -q -- --source-ref; then
+    v=$(latest cli/cli)
+    v=${v#v}
+    cli=gh_${v}_macOS_$arch
+    url=https://github.com/cli/cli/releases/download/v$v
+    curl -sSfLO "$url/$cli.zip" -O "$url/gh_${v}_checksums.txt"
+    grep " $cli.zip\$" "gh_${v}_checksums.txt" | shasum -a 256 -c -
+    unzip -q "$cli.zip"
+    gh=$tmp/$cli/bin/gh
+    export TMPDIR="$tmp" GH_CONFIG_DIR="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state" XDG_DATA_HOME="$tmp/data"
+  fi
+
+  tag=$(latest "$repo")
+  url=https://github.com/$repo/releases/download/$tag
+  curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl"
+  grep " $file\$" SHA256SUMS | shasum -a 256 -c -
+  "$gh" attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
+    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+  codesign --verify --strict --check-notarization -R=notarized "$file"
+  echo "The checksum, the attestation and the signature of $file $tag are right"
+  mkdir -p ~/.local/bin
+  install -m 755 "$file" ~/.local/bin/outpost
+  ~/.local/bin/outpost version
+)
 ```
 
 The program is signed with a Developer ID and notarized by Apple. `codesign -dvv ~/.local/bin/outpost` shows who signed it. The check of the notarization asks Apple, so it needs a connection. A file that was downloaded with a browser needs one too when it is first run.
 
-## Windows
+### Windows
 
 In PowerShell, on Windows 10 or later:
 
@@ -71,23 +181,59 @@ In PowerShell, on Windows 10 or later:
   $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
   $arch = if ($machine -eq 'ARM64') { 'arm64' } else { 'amd64' }
   $file = "outpost-windows-$arch.exe"
-  $latest = curl.exe -sSfLo NUL -w '%{url_effective}' "https://github.com/$repo/releases/latest"
-  if ($LASTEXITCODE) { throw 'GitHub could not be reached' }
-  $tag = $latest.Split('/')[-1]
 
-  Set-Location (New-Item -ItemType Directory (Join-Path $env:TEMP "cloudready-outpost-$(Get-Random)"))
-  foreach ($name in $file, 'SHA256SUMS', 'attestations.jsonl') {
-    curl.exe -sSfLO "https://github.com/$repo/releases/download/$tag/$name"
-    if ($LASTEXITCODE) { throw "Downloading $name failed" }
+  function Get-Latest($repository) {
+    $found = curl.exe -sSfLo NUL -w '%{url_effective}' "https://github.com/$repository/releases/latest"
+    if ($LASTEXITCODE) { throw 'GitHub could not be reached' }
+    $found.Split('/')[-1]
   }
-  $sum = (Select-String -Path SHA256SUMS -Pattern "  $file$").Line.Split(' ')[0]
-  if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sum) { throw 'The checksum differs' }
-  gh attestation verify $file --repo $repo --bundle attestations.jsonl --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
-  if ($LASTEXITCODE) { throw 'The check of the attestation failed' }
+  function Get-ReleaseFile($url) {
+    curl.exe -sSfLO $url
+    if ($LASTEXITCODE) { throw "Downloading $url failed" }
+  }
+  function Test-Checksum($name, $list) {
+    $line = Select-String -Path $list -Pattern "  $name$"
+    if (-not $line -or (Get-FileHash $name -Algorithm SHA256).Hash -ne $line.Line.Split(' ')[0]) { throw "The checksum of $name differs" }
+  }
 
-  $folder = New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\cloudready-outpost"
-  Copy-Item $file "$folder\outpost.exe"
-  & "$folder\outpost.exe" version
+  $tmp = New-Item -ItemType Directory (Join-Path $env:TEMP "cloudready-outpost-$(Get-Random)")
+  $config = $env:GH_CONFIG_DIR
+  $temp = $env:TMP
+  Push-Location $tmp
+  try {
+    $gh = 'gh'
+    if (((cmd /c 'gh attestation verify --help 2>nul') -join "`n") -notmatch '--source-ref') {
+      $v = (Get-Latest 'cli/cli').TrimStart('v')
+      $cli = "gh_${v}_windows_$arch"
+      $url = "https://github.com/cli/cli/releases/download/v$v"
+      Get-ReleaseFile "$url/$cli.zip"
+      Get-ReleaseFile "$url/gh_${v}_checksums.txt"
+      Test-Checksum "$cli.zip" "gh_${v}_checksums.txt"
+      Expand-Archive "$cli.zip" 'cli'
+      $gh = Join-Path $tmp 'cli\bin\gh.exe'
+      $env:GH_CONFIG_DIR = Join-Path $tmp 'config'
+      $env:TMP = $tmp
+    }
+
+    $tag = Get-Latest $repo
+    foreach ($name in $file, 'SHA256SUMS', 'attestations.jsonl') {
+      Get-ReleaseFile "https://github.com/$repo/releases/download/$tag/$name"
+    }
+    Test-Checksum $file 'SHA256SUMS'
+    & $gh attestation verify $file --repo $repo --bundle attestations.jsonl --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+    if ($LASTEXITCODE) { throw 'The check of the attestation failed' }
+    "The checksum and the attestation of $file $tag are right"
+
+    $folder = New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\cloudready-outpost"
+    Copy-Item $file "$folder\outpost.exe"
+    & "$folder\outpost.exe" version
+  }
+  finally {
+    $env:GH_CONFIG_DIR = $config
+    $env:TMP = $temp
+    Pop-Location
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  }
 }
 ```
 
@@ -98,9 +244,9 @@ The Windows files aren't signed:
 - A file that was downloaded with a browser and is opened from Explorer shows "Windows protected your PC". "More info" and then "Run anyway" starts it. Check the file first. The steps above don't mark the file as downloaded, so Windows doesn't ask.
 - Where Smart App Control is on, Windows blocks unsigned programs that it doesn't know, and has no exception for a single one.
 
-## Connect it
+## 4. Connect it
 
-Copy the setup command in CloudReady and run it in the folder that agents should work in. With several projects, that is the folder that contains them, such as `~/dev`:
+The text from CloudReady has the setup command, with your settings and a key. Run it in the folder that agents should work in. With several projects, that is the folder that contains them, such as `~/dev`:
 
 ```sh
 outpost install --key <key> …
@@ -110,15 +256,32 @@ To choose another folder than the one you are in, add `--folder <path>`. Outpost
 
 If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `%LocalAppData%\Programs\cloudready-outpost\outpost.exe` on Windows.
 
+The key works once, for 10 minutes. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
+
+The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
+
+## 5. Check that it works
+
+```sh
+outpost status
+```
+
+It shows the connection and the settings, and names what is missing, with a command to fix it where one is known. Run those commands, and `outpost status` again. What needs a password goes into one command again, which the person runs.
+
+- **Ubuntu 23.10 and later** block sandboxes of programs that they don't know. The command that allows Outpost is only known once it is installed and connected, so it comes now. It has several lines: pass it on as shown, with all of them. Until it has run, no agent starts.
+- **Agents can't show you pages** means that the guarded browser is missing something. Outpost works without it. An agent doesn't install a browser without asking.
+
+At the end, an agent says in a few words what works and what doesn't.
+
 ## Without the GitHub CLI
 
-Without `gh`, only the checksum can be checked, which doesn't show who made the file. You can [compile the program yourself](building.md) instead. On Linux and Windows, a build of the tag gives the same file as the release, so you can also [compare the two](building.md#compare-with-a-release).
+Without `gh`, only the checksum can be checked, which doesn't show who made the file. If the GitHub CLI can't be used, [compile the program yourself](building.md) instead. On Linux and Windows, a build of the tag gives the same file as the release, so you can also [compare the two](building.md#compare-with-a-release).
 
 ## Update
 
 Outpost doesn't update by itself. `outpost status` says when there is a newer version. For that, it asks github.com for the number of the latest release, without any data about you or your computer.
 
-To update, run `outpost stop`, then the steps of your system above, then `outpost start`. Stopping ends the agents that run.
+To update, run `outpost stop`, then step 3 of your system above, then `outpost start`. Stopping ends the agents that run.
 
 ## Uninstall
 
