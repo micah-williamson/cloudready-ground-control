@@ -75,6 +75,10 @@ func (s Store) Projects() string { return s.path("projects.json") }
 // Moves has the projects that were moved into the folder of their product, and what is needed to bring them back.
 func (s Store) Moves() string { return s.path("moves.json") }
 
+// Drafts is how the names of folders begin in which a starting prompt is while it is edited. One stays when that text couldn't be saved, or when the
+// computer went off meanwhile.
+const Drafts = "prompt-"
+
 // Agents has a folder for each agent that runs now.
 func (s Store) Agents() string { return s.path("agents") }
 
@@ -220,7 +224,11 @@ func remove(path string) error {
 func (s Store) Remove() error {
 	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Moves(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
+	drafts, _ := filepath.Glob(s.path(Drafts + "*"))
 	failed := []error{os.RemoveAll(filepath.Join(s.Docker(), "programs")), os.RemoveAll(filepath.Join(s.Docker(), "images")), remove(s.Docker())}
+	for _, name := range drafts {
+		failed = append(failed, os.RemoveAll(name))
+	}
 	for _, name := range append(append(names, unfinished...), s.Folder) {
 		failed = append(failed, remove(name))
 	}

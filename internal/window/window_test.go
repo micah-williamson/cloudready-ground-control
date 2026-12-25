@@ -24,6 +24,8 @@ func state(name string) window.State {
 func TestAllows(t *testing.T) {
 	locked := state("well")
 	locked.Settings.Locked = true
+	none := state("well")
+	none.Settings.Folders = nil
 	gray := state("well")
 	gray.Settings.Groups[0].Settings[0].Gray = true
 	for _, one := range []struct {
@@ -103,6 +105,17 @@ func TestAllows(t *testing.T) {
 		{state("well"), window.Action{Do: window.AddSite, ID: "fonts.example.com"}, true},
 		{state("well"), window.Action{Do: window.AddSite, ID: "evil.example.com"}, false},
 		{locked, window.Action{Do: window.AddSite, ID: "fonts.example.com"}, false},
+
+		{state("well"), window.Action{Do: window.SavePrompt, Value: "It has an RTX 4090."}, true},
+		{state("well"), window.Action{Do: window.SavePrompt}, true}, // nothing is a text too
+		{state("well"), window.Action{Do: window.SavePrompt, ID: "product_1", Value: "a"}, false},
+		{locked, window.Action{Do: window.SavePrompt, Value: "a"}, false},
+		{locked, window.Action{Do: window.KeepPrompt, Value: "a"}, true}, // that is only typed
+		{state("ending"), window.Action{Do: window.SavePrompt, Value: "a"}, false},
+		{state("well"), window.Action{Do: window.ReadPrompt, ID: "product_2"}, true},
+		{state("well"), window.Action{Do: window.ReadPrompt, ID: "product_9"}, false},
+		{state("well"), window.Action{Do: window.ReadPrompt}, false},
+		{none, window.Action{Do: window.ReadPrompt, ID: "all"}, false},
 	} {
 		if err := one.state.Allows(one.act); (err == nil) != one.want {
 			t.Errorf("%+v: %v", one.act, err)

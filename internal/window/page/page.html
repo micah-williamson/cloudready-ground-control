@@ -85,6 +85,8 @@ textarea, .told { display: block; width: 100%; height: 220px; padding: 10px 12px
 textarea { height: 170px; font-family: inherit; color: inherit; resize: none; cursor: text; }
 textarea:focus-visible { outline-offset: 0; border-radius: 8px; }
 .told { overflow: hidden auto; border-color: var(--line); background: var(--ground); white-space: pre-wrap; cursor: text; }
+.two { display: grid; gap: 2px; }
+.two small { font-weight: 400; }
 .saves { display: flex; align-items: center; gap: 14px; }
 .question { display: grid; gap: 14px; padding: 28px; }
 .question h1 { font-size: 22px; line-height: 1.2; }
@@ -337,7 +339,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
         ]), g.notes?.map((text) => el('p', { class: 'note' }, el('small', {}, text))), i === 0 && s.restart && offer(s.restart, locked))),
         el('section', { key: 'rest', class: 'rows' },
           el('button', { type: 'button', class: 'row', key: 'prompt', press: () => { saved = false; read(s.folders?.[0].id); go('prompt')(); } },
-            el('span', { class: 'grow' }, 'Starting prompt', el('br'), el('small', {}, 'What every agent here is told first')), dirty() && el('b', { class: 'held' }, 'Not saved'), further()),
+            el('span', { class: 'grow two' }, 'Starting prompt', el('small', {}, 'What every agent here is told first')), dirty() && el('b', { class: 'held' }, 'Not saved'), further()),
           s.folders?.length && row('Folders', go('folders'), [s.shared && el('b', { class: 'held' }, s.shared), further()]),
           s.refused?.length && row('Refused websites', go('sites'), [el('small', {}, String(s.refused.length)), further()]),
           !s.off && row('Rename this Outpost', () => act('rename'), el('small', {}, 'In CloudReady')),
@@ -353,7 +355,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
       return [
         back('Starting prompt', 'settings'),
         el('section', { key: 'yours' }, el('div', { class: 'text whole' },
-          el('div', {}, el('b', { id: 'yours' }, 'Your part'), el('br'), el('small', { id: 'about' }, 'Tell agents what this computer has and what they can try.')),
+          el('div', { class: 'two' }, el('b', { id: 'yours' }, 'Your part'), el('small', { id: 'about' }, 'Tell agents what this computer has and what they can try.')),
           el('textarea', { key: 'text', 'aria-labelledby': 'yours', 'aria-describedby': 'about who', spellcheck: 'false', readonly: s.locked, value: text }),
           wrong && el('div', { class: 'wrong', role: 'alert', key: 'wrong' }, el('i', {}), el('span', {}, `Not saved: ${wrong}`)),
           el('small', { id: 'who' }, 'Everyone who can use this Outpost can read it, in every product. Don’t put passwords or keys in it.'),
@@ -361,7 +363,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
             el('small', { class: 'grow', role: 'status', key: 'status' }, saved && !dirty() && el('b', { class: 'good' }, 'Saved')), n > p.most - 500 && el('small', { class: n > p.most && 'bad', key: 'count' }, `${number(n)} of ${number(p.most)}`)))),
         s.restart && el('section', { key: 'restart' }, offer(s.restart, s.locked)),
         el('section', { key: 'told' }, el('div', { class: 'text whole' },
-          el('div', {}, el('b', { id: 'told' }, 'Outpost’s part'), el('br'), el('small', {}, 'Outpost writes this from your settings, so it can’t be edited.')),
+          el('div', { class: 'two' }, el('b', { id: 'told' }, 'Outpost’s part'), el('small', {}, 'Outpost writes this from your settings, so it can’t be edited.')),
           s.folders?.length > 1 && el('div', { class: 'answers', role: 'radiogroup', key: 'products', 'aria-label': 'Product' },
             s.folders.map((f) => button('btn', f.name, () => { read(f.id); draw(); }, { key: f.id, role: 'radio', 'aria-checked': String(f.id === reading) }))),
           !of ? el('small', { key: 'none' }, 'It is here once this computer is connected to a product.')
