@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [before, after]
-        part: [1, 2]
+        code: [minimize, plain]
+        part: [1]
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
@@ -21,14 +21,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - if: matrix.code == 'before'
-        run: git checkout 7251a51 -- internal/window/webkit_darwin.m
       - shell: bash
+        env:
+          TRY: ${{ matrix.code }}
         run: |
-          go test -c -o window.test ./internal/window
-          passed=0; failed=0; : > failed.log
-          for n in $(seq 12); do
-            if (cd internal/window && ../../window.test -test.v -test.run TestRealWindow) > one.log 2>&1; then passed=$((passed+1)); else failed=$((failed+1)); echo "run $n" >> failed.log; grep -v measured one.log | tail -8 >> failed.log; fi
-          done
-          text="${{ matrix.code }}: $passed passed, $failed failed"$'\n'"$(tail -c 3000 failed.log)"
+          go test -v -count=1 -run TestTryCloses ./internal/window > out.log 2>&1 || true
+          cat out.log
+          text="${{ matrix.code }}: $(grep -vE 'duplicate|^#|=== RUN' out.log | tail -c 3600)"
           text=${text//\%/%25}; text=${text//$'\n'/%0A}; echo "::notice title=Mac window::$text"

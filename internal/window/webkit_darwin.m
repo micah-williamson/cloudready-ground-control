@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "_cgo_export.h"
 #include "webkit_darwin.h"
@@ -50,6 +51,18 @@ static BOOL does(NSWindow *window, NSEvent *event) {
   return does(self, event) || [super performKeyEquivalent:event];
 }
 @end
+
+static NSMutableString *noted;
+static void note(NSString *what, NSWindow *w) {
+  if (!noted) noted = [NSMutableString string];
+  [noted appendFormat:@"%.0f %@ v%d m%d k%d a%d p%ld; ", fmod(CACurrentMediaTime() * 1000, 1000000), what, w.visible, w.miniaturized, w.keyWindow, NSApp.active, (long)NSApp.activationPolicy];
+}
+const char *windowNoted(void) {
+  static char text[8000];
+  strlcpy(text, noted.UTF8String ?: "", sizeof text);
+  [noted setString:@""];
+  return text;
+}
 
 static const NSWindowStyleMask framedApart = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
 
@@ -109,6 +122,8 @@ static OutpostWindow *windows[2];
                                            selector:@selector(screensChanged:)
                                                name:NSApplicationDidChangeScreenParametersNotification
                                              object:nil];
+  for (NSString *n in @[NSApplicationDidBecomeActiveNotification, NSApplicationDidResignActiveNotification, NSApplicationDidHideNotification, NSApplicationDidUnhideNotification])
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(active:) name:n object:nil];
   [page loadHTMLString:html baseURL:nil];
   return self;
 }
@@ -131,7 +146,13 @@ static OutpostWindow *windows[2];
   outpostHappened(which, windowFailed);
 }
 
+- (void)windowDidBecomeKey:(NSNotification *)n { if (which) note(@"key", panel); }
+- (void)windowDidChangeOcclusionState:(NSNotification *)n { if (which) note(@"occl", panel); }
+- (void)windowDidExpose:(NSNotification *)n { if (which) note(@"expose", panel); }
+- (void)active:(NSNotification *)n { if (which) note(n.name, panel); }
+
 - (void)windowDidResignKey:(NSNotification *)notification {
+  if (which) note(@"unkey", panel);
   outpostHappened(which, windowLeft);
 }
 
@@ -142,12 +163,14 @@ static OutpostWindow *windows[2];
 
 // One that is hidden on its way out of the Dock or into it can be there again when it arrives.
 - (void)windowDidDeminiaturize:(NSNotification *)notification {
+  note(@"didDemini", panel);
   if (hidden) {
     [panel orderOut:nil];
   }
 }
 
 - (void)windowDidMiniaturize:(NSNotification *)notification {
+  note(@"didMini", panel);
   if (hidden) {
     [panel orderOut:nil];
   }
@@ -264,6 +287,7 @@ void windowShow(int which, bool atIcon, bool front) {
   if (which == windowApart) { // in the Dock for as long as it is open
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [NSApp activateIgnoringOtherApps:YES];
+    note(@"SHOW", panel);
     if (panel.miniaturized) {
       [panel deminiaturize:nil];
     }
@@ -296,9 +320,12 @@ void windowStyle(int which, bool framed) {
 void windowHide(int which) {
   [windows[which] hear:NO];
   windows[which]->hidden = YES;
+  if (which) note(@"HIDE", windows[which]->panel);
   [windows[which]->panel orderOut:nil];
   if (which == windowApart) {
+    note(@"out", windows[which]->panel);
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    note(@"accessory", windows[which]->panel);
   }
 }
 
