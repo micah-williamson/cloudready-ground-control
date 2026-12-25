@@ -69,6 +69,7 @@ type Control struct {
 	runner   string            // who runs this computer, as this connection or the last one said. The one that counts is in the settings
 	called   string            // what this computer is called in CloudReady
 	told     []protocol.ToldProduct
+	prompted string // the starting prompt that CloudReady was told
 	starts   *memory
 	projects *projects
 	choosing bool // a folder is being asked for, in the window
@@ -274,8 +275,9 @@ func (c *Control) Reload() {
 	if c.link != nil {
 		if err == nil && credential != c.linked {
 			c.unlink()
-		} else if c.status.State == link.Connected && c.speaks >= protocol.Sharing && c.broken == nil && onlyProducts(before, c.settings) {
+		} else if c.status.State == link.Connected && c.speaks >= protocol.Sharing && c.broken == nil && onlyTold(before, c.settings) {
 			c.tellProducts()
+			c.tellPrompt()
 		} else {
 			c.link.Renew()
 		}
@@ -370,8 +372,11 @@ type Agent struct {
 	Page bool `json:"page"`
 	// Permissions that it started with. They can be others than those of now.
 	Permissions protocol.Permissions `json:"permissions"`
-	// Earlier says that it started with other settings than those of now, and keeps them until Restart.
-	Earlier bool `json:"earlier"`
+	// Earlier says that it started with other settings than those of now, and keeps them until Restart. With OtherPrompt, one of them is the starting prompt, and
+	// with OtherRights any of the others.
+	Earlier     bool `json:"earlier"`
+	OtherPrompt bool `json:"otherPrompt"`
+	OtherRights bool `json:"otherRights"`
 	// Restarting says that Restart was called for it, and that it isn't back yet.
 	Restarting bool `json:"restarting"`
 	// Takes says that it takes over from an agent in a terminal.
@@ -407,18 +412,31 @@ func (c *Control) Look() State {
 		for i := range yours {
 			yours[i].Product = product
 		}
-		s.Agents = append(s.Agents, Agent{
+		one := Agent{
 			Start: a.start, By: a.by, Chat: a.chat, Name: a.name, Product: product, Folder: settings.Show(a.project), State: a.state, Since: a.since,
 			Asks: len(a.asks) - len(yours), Yours: yours, Needs: a.most(), Permissions: a.settings.Permissions, Working: a.working && a.state == protocol.Running, Page: a.page != nil,
-			Earlier: !a.due && c.earlier(a), Restarting: a.due, Takes: a.takes != nil,
-		})
+			Restarting: a.due, Takes: a.takes != nil,
+		}
+		if !a.due {
+			one.OtherRights, one.OtherPrompt = c.otherRights(a), c.otherPrompt(a)
+			one.Earlier = one.OtherRights || one.OtherPrompt
+		}
+		s.Agents = append(s.Agents, one)
 	}
 	return s
 }
 
-// earlier says whether an agent may do something else than one that starts now for the same person and product. Only what an agent keeps counts, and only
-// what is about this one: the list of websites counts at once, and whether a new chat gets an agent is over for one that has it.
-func (c *Control) earlier(one *agent) bool {
+// earlier says whether an agent may do or was told something else than one that starts now for the same person and product.
+func (c *Control) earlier(one *agent) bool { return c.otherRights(one) || c.otherPrompt(one) }
+
+// otherPrompt is that for the starting prompt.
+func (c *Control) otherPrompt(one *agent) bool {
+	return one.state != protocol.Waiting && one.settings.Prompt != c.settings.Prompt
+}
+
+// otherRights is that for what it may do. Only what an agent keeps counts, and only what is about this one: the list of websites counts at once, and whether a
+// new chat gets an agent is over for one that has it.
+func (c *Control) otherRights(one *agent) bool {
 	if one.state == protocol.Waiting { // it takes the settings of the moment when it is approved
 		return false
 	}
@@ -455,12 +473,7 @@ func (c *Control) tell() {
 	c.changed = make(chan struct{})
 }
 
-func (c *Control) sandbox(s settings.Settings) protocol.Sandbox {
-	if c.config.NoSandbox {
-		return protocol.SandboxNone
-	}
-	return s.Sandbox
-}
+func (c *Control) sandbox(s settings.Settings) protocol.Sandbox { return c.config.sandbox(s) }
 
 // ---- What the person does
 
@@ -541,9 +554,9 @@ func (c *Control) Hello(version int) protocol.Hello {
 		Protocol: version, Version: c.config.Version, Name: c.config.Computer, System: c.config.System,
 		Permissions: c.settings.Permissions, Sandbox: c.sandbox(c.settings), Agents: []protocol.AgentState{},
 		Products: c.products(), OthersMay: protocol.OthersMay{PushMain: c.settings.OthersPushMain, Deploy: c.settings.OthersDeploy},
-		AgentLimit: c.settings.AgentLimit,
+		AgentLimit: c.settings.AgentLimit, Prompt: c.settings.Prompt,
 	}
-	c.told = h.Products
+	c.told, c.prompted = h.Products, h.Prompt
 	if all := c.settings.Folders(); c.settings.CommonFolder != "" {
 		h.Folder = settings.Show(c.settings.CommonFolder)
 	} else if len(all) > 0 { // a CloudReady that only knows one folder starts no agent without it
@@ -1123,11 +1136,7 @@ func (c *Control) work(a *agent) error {
 	}
 	c.tell()
 	c.mu.Unlock()
-	if job.Settings.NeedsLogins() {
-		job.Logins = c.config.Store.OpenLogins(job.Settings, func(path string, why error) {
-			c.log("The login %s stays closed for %s: %v", settings.Show(path), a.about(), why)
-		})
-	}
+	job = c.config.withLogins(job, a.about(), c.log)
 	c.mu.Lock()
 	a.logins = job.Logins
 	c.mu.Unlock()

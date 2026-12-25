@@ -134,18 +134,23 @@ func (c *Control) startsIn(ctx context.Context, folder string, product protocol.
 	c.mu.Lock()
 	remembered := c.projects.workedIn(product.ID)
 	c.mu.Unlock()
+	return startsIn(ctx, c.config, remembered, folder, product, c.log)
+}
+
+// startsIn is that for the places where agents of the product worked, the last one at the end.
+func startsIn(ctx context.Context, config Config, remembered []string, folder string, product protocol.Product, log func(string, ...any)) string {
 	for _, path := range slices.Backward(remembered) { // the last one can have stayed where it was when others moved
 		if found, err := within(folder, path); err == nil {
 			return found
 		}
 	}
 	want := plain(product.Name)
-	if c.config.Repositories == nil || want == "" {
+	if config.Repositories == nil || want == "" {
 		return folder
 	}
-	all, err := c.config.Repositories(ctx, folder)
+	all, err := config.Repositories(ctx, folder)
 	if err != nil {
-		c.log("The repositories in %s couldn't be listed: %v", settings.Show(folder), err)
+		log("The repositories in %s couldn't be listed: %v", settings.Show(folder), err)
 		return folder
 	}
 	named := slices.DeleteFunc(slices.Clone(all), func(path string) bool { return plain(filepath.Base(path)) != want })

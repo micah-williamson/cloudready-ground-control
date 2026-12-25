@@ -590,6 +590,11 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) erro
 	}
 }
 
+// Told says what it was asked about.
+func (r *Runner) Told(_ context.Context, job agents.Job) (string, error) {
+	return fmt.Sprintf("Outpost tells an agent for %s in %s, with deploying on %s", job.Product.Name, job.Project, job.Settings.Permissions.Deploy), nil
+}
+
 func (r *Runner) Count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

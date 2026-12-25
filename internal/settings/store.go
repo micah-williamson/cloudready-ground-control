@@ -125,6 +125,7 @@ func (s Store) load() (found Settings, old []byte, err error) {
 		if found.Version == version-1 {
 			found.Version, old = version, data
 		}
+		found.Prompt = tidy(found.Prompt) // somebody can have written it by hand
 		err = found.check()
 	}
 	if err != nil {
