@@ -107,6 +107,7 @@ func TestThePromptWithAnOlderCloudReady(t *testing.T) {
 		t.Errorf("%+v", hello)
 	}
 	r.prompt("Another.")
+	r.server.Connected(3) // as after each change with such a CloudReady
 	r.server.Send(start(1))
 	if job := r.runner.Agent(t, 1).Job; job.Settings.Prompt != "Another." {
 		t.Errorf("%q", job.Settings.Prompt)
