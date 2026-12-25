@@ -172,8 +172,11 @@ func steps() {
 			if seen[name] || strings.HasPrefix(name, ".") {
 				continue
 			}
+			data, err := os.ReadFile("do/" + name)
+			if err != nil {
+				continue // Windows can refuse it for a moment after it got its name
+			}
 			seen[name] = true
-			data, _ := os.ReadFile("do/" + name)
 			os.Remove("do/" + name)
 			var s step
 			if err := json.Unmarshal(data, &s); err != nil {
