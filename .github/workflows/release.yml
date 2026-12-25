@@ -142,7 +142,7 @@ jobs:
           - { runner: ubuntu-latest, file: outpost-linux-amd64 }
           - { runner: ubuntu-24.04-arm, file: outpost-linux-arm64 }
           - { runner: macos-15-intel, file: outpost-darwin-amd64 }
-          - { runner: macos-latest, file: outpost-darwin-arm64 }
+          - { runner: macos-15, file: outpost-darwin-arm64 }
           - { runner: windows-latest, file: outpost-windows-amd64.exe }
           - { runner: windows-11-arm, file: outpost-windows-arm64.exe }
     runs-on: ${{ matrix.runner }}
