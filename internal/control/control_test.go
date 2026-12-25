@@ -128,7 +128,12 @@ func start(n int) protocol.Start {
 
 func (r *trial) states(start, want string) {
 	r.t.Helper()
-	fake.Eventually(r.t, start+" is "+want+", not "+r.server.States(start), func() bool { return r.server.States(start) == want })
+	defer func() {
+		if r.t.Failed() {
+			r.t.Logf("%s is %q in the end, and the log says:\n%s", start, r.server.States(start), r.log())
+		}
+	}()
+	fake.Eventually(r.t, start+" is "+want, func() bool { return r.server.States(start) == want })
 }
 
 func (r *trial) log() string {
