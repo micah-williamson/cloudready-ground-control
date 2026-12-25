@@ -111,7 +111,9 @@ func TestCommandsOnAMac(t *testing.T) {
 			}
 		}
 		closed("before")
-		if text, err = box.Lend("cat ~/.aws/credentials; echo x > ~/.aws/new && echo changed; cat "+aws+" && echo open; (while cat ~/.aws/credentials; do date > left; sleep 0.1; done) >/dev/null 2>&1 & sleep 1; exit 7", shop, []string{home + "/.aws"}); err != nil {
+		os.Remove(shop + "/left")
+		// What it leaves running doesn't need the login, so it only ends when it is ended
+		if text, err = box.Lend("cat ~/.aws/credentials; echo x > ~/.aws/new && echo changed; cat "+aws+" && echo open; (for i in $(seq 100); do echo x >> left; sleep 0.1; done) >/dev/null 2>&1 & until [ -s left ]; do sleep 0.1; done; exit 7", shop, []string{home + "/.aws"}); err != nil {
 			t.Fatal(err)
 		}
 		closed("after it was allowed")

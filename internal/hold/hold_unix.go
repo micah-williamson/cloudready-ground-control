@@ -82,6 +82,7 @@ func between(argv []string) int {
 			}
 		}
 	}
+	below := belowOf(cmd.Process.Pid)
 	// A program can start another one while this looks, so it looks until nobody is left
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		all := below(os.Getpid())

@@ -13,6 +13,9 @@ func adopt() {
 	syscall.RawSyscall(syscall.SYS_PRCTL, setChildSubreaper, 1, 0)
 }
 
+// belowOf gives what finds all that the agent started. adopt is enough for that here.
+func belowOf(int) func(root int) []int { return below }
+
 func below(root int) []int {
 	entries, _ := os.ReadDir("/proc")
 	parents := map[int]int{}

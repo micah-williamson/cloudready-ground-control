@@ -102,16 +102,10 @@ func TestEnd(t *testing.T) {
 	}
 	held.End()
 	cmd.Wait()
-	if runtime.GOOS == "darwin" {
-		t.Skip("one that was left alone isn't found on a Mac")
-	}
 	gone(t, self)
 }
 
 func TestCrash(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("one that was left alone isn't found on a Mac")
-	}
 	self, _ := os.Executable()
 	exec.Command(self, "crash").Run()
 	gone(t, self)
