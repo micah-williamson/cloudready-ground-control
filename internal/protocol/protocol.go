@@ -5,10 +5,12 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -45,7 +47,9 @@ const (
 	MaxProducts = 50
 	// MaxAgentLimit is the highest number of agents that someone can allow at a time.
 	MaxAgentLimit = 50
-	maxPeople     = 100_000
+	// MaxPrompt is how many characters the starting prompt can have. What is longer is refused, and never cut.
+	MaxPrompt = 4_000
+	maxPeople = 100_000
 	// MaxLogins and MaxLogin are for AskPerson.Logins.
 	MaxLogins = 10
 	MaxLogin  = 40
@@ -229,12 +233,14 @@ type Hello struct {
 	Sandbox     Sandbox       `json:"sandbox"`
 	// How many agents can be there at a time.
 	AgentLimit int `json:"agentLimit"`
+	// See Prompt.
+	Prompt string `json:"prompt"`
 	// The agents that are here, and those that ended without CloudReady having heard it.
 	Agents []AgentState `json:"agents"`
 	// See Terminals.
 	Terminals []string `json:"terminals"`
-	// Folder is the one that all agents work in, as the person sees it. Only a CloudReady before Sharing gets it, in place of Products, OthersMay and
-	// AgentLimit.
+	// Folder is the one that all agents work in, as the person sees it. Only a CloudReady before Sharing gets it, in place of Products, OthersMay,
+	// AgentLimit and Prompt.
 	Folder string `json:"-"`
 }
 
@@ -275,6 +281,12 @@ const (
 // ProductsHere are the products in the Hello, each time that something about them changed.
 type ProductsHere struct {
 	Products []ToldProduct `json:"products"`
+}
+
+// Prompt is what the person at this computer wrote for all agents here, each time that it changes. CloudReady shows it to those who can use the computer,
+// and has no message that changes it. Empty when there is none.
+type Prompt struct {
+	Prompt string `json:"prompt"`
 }
 
 // Leave says that the person at this computer doesn't want it connected to a product, or not any more.
@@ -601,6 +613,7 @@ func (Agent) kind() string        { return "agent" }
 func (AskPerson) kind() string    { return "ask" }
 func (Answered) kind() string     { return "answered" }
 func (ProductsHere) kind() string { return "products" }
+func (Prompt) kind() string       { return "prompt" }
 func (Leave) kind() string        { return "leave" }
 func (Needs) kind() string        { return "needs" }
 func (Withdraw) kind() string     { return "withdraw" }
@@ -617,6 +630,7 @@ func (Agent) fromComputer()        {}
 func (AskPerson) fromComputer()    {}
 func (Answered) fromComputer()     {}
 func (ProductsHere) fromComputer() {}
+func (Prompt) fromComputer()       {}
 func (Leave) fromComputer()        {}
 func (Needs) fromComputer()        {}
 func (Withdraw) fromComputer()     {}
@@ -763,6 +777,7 @@ func (m Hello) check() error {
 		ProductsHere{m.Products}.check(),
 		m.OthersMay.check(),
 		between("agentLimit", m.AgentLimit, 1, MaxAgentLimit),
+		CheckPrompt(m.Prompt),
 	)
 }
 
@@ -784,6 +799,19 @@ func (m ProductsHere) check() error {
 		return first(id("product", p.Product), line("folder", p.Folder, 0, maxFolder), oneOf("others", p.Others, Yes, No, StillAsked))
 	})
 }
+func (m Prompt) check() error { return CheckPrompt(m.Prompt) }
+
+// CheckPrompt says whether a text can be the starting prompt. The error doesn't have the text in it.
+func CheckPrompt(value string) error {
+	if err := text("the starting prompt", value, 0, MaxPrompt); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return errors.New("the starting prompt has control characters")
+	}
+	return nil
+}
+
 func (m Leave) check() error   { return id("product", m.Product) }
 func (m Migrate) check() error { return hash("terminal", m.Terminal) }
 func (m OthersMay) check() error {
