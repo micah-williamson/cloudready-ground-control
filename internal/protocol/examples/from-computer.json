@@ -41,6 +41,7 @@
     },
     "sandbox": "on",
     "agentLimit": 6,
+    "prompt": "This computer has an RTX 4090.\nUse it for training and for rendering videos.",
     "agents": [
       {
         "start": "start_q4z8nw2kfy7cx5hb9mtj",
@@ -346,6 +347,14 @@
   {
     "type": "products",
     "products": []
+  },
+  {
+    "type": "prompt",
+    "prompt": "This computer has an RTX 4090.\nUse it for training and for rendering videos."
+  },
+  {
+    "type": "prompt",
+    "prompt": ""
   },
   {
     "type": "leave",

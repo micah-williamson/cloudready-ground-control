@@ -76,11 +76,18 @@ button.row:hover:enabled { background: var(--ground); }
 .set { display: flex; align-items: baseline; gap: 10px; padding: 8px 18px; }
 .set .link { flex: none; max-width: 50%; text-align: end; }
 .values { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 18px 10px; }
-.values .btn[aria-checked='true'] { border-color: var(--blue); background: var(--ground); color: var(--brand); }
+.btn[aria-checked='true'] { border-color: var(--blue); background: var(--ground); color: var(--brand); }
 .step { flex: none; width: 40px; height: 36px; border: 1px solid var(--edge); border-radius: 6px; font-size: 20px; font-weight: 700; line-height: 1; text-align: center; }
 .step:hover:enabled { border-color: var(--brand); }
 output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-align: center; }
 .note { padding: 2px 18px 8px; }
+textarea, .told { display: block; width: 100%; height: 220px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); font-size: 14px; line-height: 1.45; -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+textarea { height: 170px; font-family: inherit; color: inherit; resize: none; cursor: text; }
+textarea:focus-visible { outline-offset: 0; border-radius: 8px; }
+.told { overflow: hidden auto; border-color: var(--line); background: var(--ground); white-space: pre-wrap; cursor: text; }
+.two { display: grid; gap: 2px; }
+.two small { font-weight: 400; }
+.saves { display: flex; align-items: center; gap: 14px; }
 .question { display: grid; gap: 14px; padding: 28px; }
 .question h1 { font-size: 22px; line-height: 1.2; }
 .question .answers { justify-content: flex-end; }
@@ -91,7 +98,7 @@ output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-al
 .in > .grow { display: grid; gap: 2px; }
 .box.on { border-color: var(--blue); background: var(--ground); }
 .pick { justify-self: start; }
-.wrong { display: flex; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--ground); font-size: 14px; }
+.wrong { display: flex; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--ground); font-size: 14px; -webkit-user-select: text; user-select: text; }
 .wrong i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 2px; background: var(--bad); }
 label.in { cursor: pointer; }
 input[type='checkbox'] { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--mute); border-radius: 4px; }
@@ -114,6 +121,8 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
   let state, view = 'home', before = 'home', unfolded = '', settled = 0, order = '', wide = 400, said = '', limit, later = 0;
   const chosen = new Map(); // of a question with items: what is chosen, by the id of the question
   const sent = new Set(); // questions that were answered just now
+  // The text for all agents: what is typed and not saved, what is on its way with how many came before it, whether one was saved here, and whose instructions are read
+  let typed, saving, saved = false, reading, keeps;
 
   // ---- What holds the page. Each system has its own way
   const pass = (text) => {
@@ -130,7 +139,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
   function el(tag, about, ...children) {
     const e = document.createElement(tag);
     for (const [key, value] of Object.entries(about ?? {})) {
-      if (key === 'press' || key === 'change') e[key] = value;
+      if (key === 'press' || key === 'change' || (key === 'value' && tag === 'textarea')) e[key] = value;
       else if (value === true) e.setAttribute(key, '');
       else if (value !== undefined && value !== false && value !== '') e.setAttribute(key, value);
     }
@@ -154,6 +163,10 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
     for (const { name, value } of [...will.attributes]) if (is.getAttribute(name) !== value) is.setAttribute(name, value);
     is.press = will.press;
     is.change = will.change;
+    if (is.nodeName === 'TEXTAREA') {
+      if (is.value !== will.value) is.value = will.value; // otherwise the cursor would go to the end
+      return;
+    }
     if (is.type === 'checkbox') is.checked = will.hasAttribute('checked');
     const before = [...is.childNodes];
     let at = is.firstChild;
@@ -244,6 +257,47 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
       button('btn large', 'Not now', () => { later = r.agents; draw(); })));
   };
 
+  // ---- The text for all agents
+  const LONGEST = 20_000; // more isn't given away: a message has an end, and what is that long can't be saved anyway
+  const lengthOf = (text) => [...text].length;
+  const dirty = () => typed !== undefined && typed !== state.settings.prompt.text;
+  /** What is typed is kept outside of the page too, which ends some time after the window was closed. */
+  function keep() {
+    if (!keeps) return;
+    clearTimeout(keeps);
+    keeps = undefined;
+    if (typed.length <= LONGEST) act('keep-prompt', undefined, typed);
+  }
+  function type(text) {
+    typed = text;
+    saved = false;
+    clearTimeout(keeps);
+    keeps = setTimeout(keep, 400);
+    draw();
+  }
+  function save() {
+    if (!dirty() || saving) return;
+    clearTimeout(keeps);
+    keeps = undefined;
+    later = 0;
+    if (typed.length <= LONGEST) {
+      saving = { text: typed, saves: state.settings.prompt.saves };
+      act('save-prompt', undefined, typed);
+    }
+    draw();
+  }
+  function forget() {
+    clearTimeout(keeps);
+    keeps = undefined;
+    typed = undefined;
+    act('keep-prompt', undefined, state.settings.prompt.text);
+    draw();
+  }
+  function read(id) {
+    reading = id;
+    if (id) act('read-prompt', id);
+  }
+
   // ---- Its views
   const views = {
     home() {
@@ -284,12 +338,36 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
             one.values.map((v) => button('btn', v.label, () => { if (v.value !== one.value) { later = 0; act('set', one.id, v.value); } }, { role: 'radio', 'aria-checked': String(v.value === one.value) }))),
         ]), g.notes?.map((text) => el('p', { class: 'note' }, el('small', {}, text))), i === 0 && s.restart && offer(s.restart, locked))),
         el('section', { key: 'rest', class: 'rows' },
+          el('button', { type: 'button', class: 'row', key: 'prompt', press: () => { saved = false; read(s.folders?.[0].id); go('prompt')(); } },
+            el('span', { class: 'grow two' }, 'Starting prompt', el('small', {}, 'What every agent here is told first')), dirty() && el('b', { class: 'held' }, 'Not saved'), further()),
           s.folders?.length && row('Folders', go('folders'), [s.shared && el('b', { class: 'held' }, s.shared), further()]),
           s.refused?.length && row('Refused websites', go('sites'), [el('small', {}, String(s.refused.length)), further()]),
           !s.off && row('Rename this Outpost', () => act('rename'), el('small', {}, 'In CloudReady')),
           !s.off && row('Stop all agents', () => act('stop-all')),
           !s.off && row('Log out', () => act('log-out'), s.account && el('small', {}, s.account)),
           row('Quit Outpost', () => act('quit'))),
+      ];
+    },
+
+    prompt() {
+      const s = state.settings, p = s.prompt, text = typed ?? p.text, n = lengthOf(text), number = (of) => of.toLocaleString('en'), of = s.folders?.find((f) => f.id === reading);
+      const wrong = !dirty() || saving ? '' : text.length > LONGEST ? `it has ${number(n)} characters, and ${number(p.most)} is the most` : p.wrong, told = p.told?.id === reading ? p.told : undefined;
+      return [
+        back('Starting prompt', 'settings'),
+        el('section', { key: 'yours' }, el('div', { class: 'text whole' },
+          el('div', { class: 'two' }, el('b', { id: 'yours' }, 'Your part'), el('small', { id: 'about' }, 'Tell agents what this computer has and what they can try.')),
+          el('textarea', { key: 'text', 'aria-labelledby': 'yours', 'aria-describedby': 'about who', spellcheck: 'false', readonly: s.locked, value: text }),
+          wrong && el('div', { class: 'wrong', role: 'alert', key: 'wrong' }, el('i', {}), el('span', {}, `Not saved: ${wrong}`)),
+          el('small', { id: 'who' }, 'Everyone who can use this Outpost can read it, in every product. Don’t put passwords or keys in it.'),
+          el('div', { class: 'saves', key: 'saves' }, button('btn large blue', 'Save', save, { disabled: s.locked || !dirty() || !!saving }), dirty() && !saving && button('link small', 'Don’t save', forget),
+            el('small', { class: 'grow', role: 'status', key: 'status' }, saved && !dirty() && el('b', { class: 'good' }, 'Saved')), n > p.most - 500 && el('small', { class: n > p.most && 'bad', key: 'count' }, `${number(n)} of ${number(p.most)}`)))),
+        s.restart && el('section', { key: 'restart' }, offer(s.restart, s.locked)),
+        el('section', { key: 'told' }, el('div', { class: 'text whole' },
+          el('div', { class: 'two' }, el('b', { id: 'told' }, 'Outpost’s part'), el('small', {}, 'Outpost writes this from your settings, so it can’t be edited.')),
+          s.folders?.length > 1 && el('div', { class: 'answers', role: 'radiogroup', key: 'products', 'aria-label': 'Product' },
+            s.folders.map((f) => button('btn', f.name, () => { read(f.id); draw(); }, { key: f.id, role: 'radio', 'aria-checked': String(f.id === reading) }))),
+          !of ? el('small', { key: 'none' }, 'It is here once this computer is connected to a product.')
+            : told?.why ? el('small', { key: 'why' }, told.why) : el('div', { class: 'told', key: `told ${reading}`, tabindex: '0', role: 'region', 'aria-labelledby': 'told', 'aria-busy': !told && 'true' }, told?.text))),
       ];
     },
 
@@ -337,7 +415,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
     if (state.question) {
       if (view !== 'question') before = view;
       view = 'question';
-    } else if (view === 'question') view = before === 'folders' ? before : 'home';
+    } else if (view === 'question') view = before === 'folders' || before === 'prompt' ? before : 'home';
     if ((view === 'folders' && !state.settings.folders?.length) || (view === 'sites' && !state.settings.refused?.length)) view = 'settings';
     if (view === 'terminals' && !state.terminals?.length) view = 'home';
     const now = JSON.stringify([view, state.question?.id, state.asks?.map((q) => q.id)]);
@@ -375,10 +453,13 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
     const one = e.target.closest?.('button');
     if (one && !one.disabled) one.press?.();
   });
+  document.addEventListener('input', (e) => { if (e.target.nodeName === 'TEXTAREA') type(e.target.value); });
+  addEventListener('blur', keep);
   document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') e.target.change?.(e.target.checked); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault(); // otherwise WebKit on Linux gives it to the window, which is closed by then, and swallows the next key instead
+      keep();
       say({ close: true });
     }
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], group = e.target.closest?.('[role=radiogroup]');
@@ -393,7 +474,21 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
   window.outpost = Object.freeze({
     /** What is shown from now on. */
     state(next) {
+      const p = next.settings.prompt;
+      if (!state) typed = p.draft;
+      if (saving && p.saves !== saving.saves) {
+        if (!p.wrong) {
+          if (typed === saving.text) {
+            clearTimeout(keeps);
+            keeps = typed = undefined;
+          }
+          saved = true;
+        }
+        saving = undefined;
+      }
       state = next;
+      const folders = next.settings.folders;
+      if (view === 'prompt' && folders?.length && !folders.some((f) => f.id === reading)) read(folders[0].id); // that product is gone
       limit = undefined;
       later = Math.min(later, next.settings.restart?.agents ?? 0);
       sent.clear();
@@ -403,6 +498,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
     open(o) {
       view = o.settings || o.limit ? 'settings' : 'home';
       unfolded = '';
+      saved = false;
       order = '';
       root.classList.toggle('framed', !!o.at);
       draw();

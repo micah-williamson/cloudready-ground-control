@@ -66,7 +66,7 @@ The computer sends its messages one after another, in the order in which things 
 
 When someone presses "Disconnect" in CloudReady, the server closes the connection. The computer tries to connect again about a second later, gets 401, and stops its agents. When the connection was lost before in the last minute, that try can come [later](#losing-the-connection). There is no message for it. A computer that is offline then hears it when it is back, and until then its agents have only lost their chats.
 
-**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as a permission, Outpost connects anew with another `hello`. Its agents don't notice. When only its products are different, it sends [`products`](#products-1).
+**One connection for each computer.** A new one takes the place of the one before, which CloudReady closes. When something in the `hello` changes, such as a permission, Outpost connects anew with another `hello`. Its agents don't notice. When only its products are different, it sends [`products`](#products-1), and when only the starting prompt is, [`prompt`](#prompt).
 
 ## What is refused
 
@@ -377,6 +377,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
   "othersMay": { "pushMain": "runner", "deploy": "never" },
   "sandbox": "on",
   "agentLimit": 6,
+  "prompt": "This computer has an RTX 4090.\nUse it for training and for rendering videos.",
   "agents": [
     { "start": "start_q4z8nw2kfy7cx5hb9mtj", "state": "running" },
     { "start": "start_k5bx8hw3zt6nq2mv9rdc", "state": "failed", "reason": "crashed" }
@@ -396,6 +397,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
 | `othersMay` | What happens when an agent of someone else wants to push to main or merge (`pushMain`), or to deploy (`deploy`): `runner`, who runs the computer is asked, `person`, the person of the chat is asked, or `never` |
 | `sandbox` | `on`, `off`, or `none` on a system that has none |
 | `agentLimit` | How many agents can be there at a time, 1 to 50 |
+| `prompt` | As in [`prompt`](#prompt) |
 | `agents` | At most 100: `start`, `state` and `reason` as in [`agent`](#agent). Those that are here, and those that ended without a message about it having arrived |
 | `terminals` | As in [`terminals`](#terminals) |
 
@@ -431,6 +433,18 @@ The `products` of the [`hello`](#hello), when nothing else changed.
   "products": [{ "product": "prod_w5h9kx3nq7tb2mdz8vfr", "folder": "~/products/cloudready", "alone": true, "others": "yes" }]
 }
 ```
+
+### `prompt`
+
+The starting prompt: what the person at this computer wrote for all agents on it, such as what it has and what they can try. It comes each time that it changes, and is in the [`hello`](#hello).
+
+```json
+{ "type": "prompt", "prompt": "This computer has an RTX 4090.\nUse it for training and for rendering videos." }
+```
+
+Text, 0 to 4,000 characters. It can have line breaks (`\n`) and tabs, and no other control characters, so a `\r` is refused too. Empty when there is none. Outpost takes blank lines at both ends away before it stores and sends the text. What is too long is refused on both sides, and never cut.
+
+CloudReady keeps a copy, to show it to those who can use the computer. **No message from CloudReady changes it.** It is written on the computer and nowhere else, and it only informs: what an agent may do is checked by Outpost, whatever this says. What Outpost itself tells each agent isn't sent.
 
 ### `leave`
 
@@ -719,7 +733,7 @@ Outpost tries again after about 1, 2, 4, 8, 16 and 32 seconds, and then once a m
 | `stop` | CloudReady sends it again when an agent is in the `hello` that should have stopped |
 | `ask`, `needs`, `new-key` | The computer sends those that are open again |
 | `end` | CloudReady sends it again until it hears an `ended`. One that was done already gets the same `ended` again |
-| `terminals`, `products` of the computer | They are in the `hello` |
+| `terminals`, `prompt`, `products` of the computer | They are in the `hello` |
 | `products` of CloudReady, `called` | They come after each `connected`, which has the name |
 | `show` | It doesn't. The person can press it again |
 | `migrate` | It doesn't. The person can press it again |
@@ -741,7 +755,7 @@ An agent that CloudReady thought was there, and that isn't in the `hello`, isn't
 
 | `protocol` | |
 | --- | --- |
-| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay` and `agentLimit` in `hello`, which has no `folder` any more; `to`, `logins` and `why` in `ask`; the state `cut-off` and the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
+| 5 | A folder for each product, and agents of others. New: `products` of both sides, `called`, `show`, `answered`, `prompt`, `leave` and `migrate`; `name` and `runner` in `connected`; `by` and `own` in `start`; `products`, `othersMay`, `agentLimit` and `prompt` in `hello`, which has no `folder` any more; `to`, `logins` and `why` in `ask`; the state `cut-off` and the reason `not-shared`; `product` in the answer about a setup key. A message from CloudReady can have 64 KB and not 16 |
 | 4 | New: `interrupt`, `notify` and `wake` |
 | 3 | New: `needs`, `blocked` and `choose` |
 | 2 | One folder for all products, `terminals`, `takes`, `end` and `ended` |

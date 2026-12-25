@@ -9,6 +9,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **One agent per chat.** Chats run side by side and don't wait for each other.
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
 - **A folder for each product.** You choose it once, such as `~/dev/shop`. An agent starts in the project of its chat and can work across the others in that folder.
+- **Your starting prompt.** Tell every agent what this computer has, such as a graphics card, and [what they can try](#the-starting-prompt).
 - **Sandboxed.** Agents work in that folder, without access to your other files and logins.
 - **Docker included.** Agents build, run and push images in their sandbox, without access to the Docker of your computer. On Linux.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
@@ -91,7 +92,7 @@ The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on i
 - **Your agents** come next, by product. A click on one opens its chat, and "Stop" stops it.
 - **Agents of others** show whose they are and for which product, and nothing of their chats. You can stop them.
 - **Migrate** is there when some of your agents run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
-- **Settings** has the agent limit, permissions, folders and refused websites. After a change, it offers to [restart your agents](#after-a-change). There you can also stop all agents, log out and quit.
+- **Settings** has the agent limit, permissions, the [starting prompt](#the-starting-prompt), folders and refused websites. After a change, it offers to [restart your agents](#after-a-change). There you can also stop all agents, log out and quit.
 - **The agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
 
 It closes with Escape or a click beside it, and all of it works with the keyboard. It is light or dark as your system is. Questions that can't wait, such as whether to connect a product, open it by themselves.
@@ -115,7 +116,7 @@ While the menu is open, its entries stay where they are. On Cinnamon this ends a
 
 The window needs WebKitGTK 4.1 on Linux and WebView2 on Windows, which many computers have already. See [The window](docs/building.md#the-window) for the package.
 
-Without the window, settings are changed with commands: `outpost permissions`, `limit`, `folders`, `websites`, `login` and `logout`. `outpost help` shows all of them.
+Without the window, settings are changed with commands: `outpost permissions`, `limit`, `prompt`, `folders`, `websites`, `login` and `logout`. `outpost help` shows all of them.
 
 ### On GNOME, and with Wayland
 
@@ -181,14 +182,30 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 
 ### After a change
 
-An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying and the folder. The agent limit and the list of websites count at once.
+An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying, the folder and the [starting prompt](#the-starting-prompt). The agent limit and the list of websites count at once.
 
-- **They pick up where they left off**, in the same chat, and still know what was said. Each hears that it was restarted and what it may do now. One that waited for you goes on waiting.
+- **They pick up where they left off**, in the same chat, and still know what was said. Each hears that it was restarted, what it may do now and what the starting prompt is. One that waited for you goes on waiting.
 - **What an agent started is stopped**, such as a command that runs right now, a server in the background, and its own agents. Nothing of that goes on with the earlier permissions. The agent looks at how far it got.
 - **A question that was open goes away**, and the agent asks again if it still needs that. Messages that you write meanwhile wait.
 - **They restart one after the other.** When one doesn't come back, Outpost and its chat say so and why.
 - **When you leave it for later**, they go on as before. When you take the change back, there is nothing left to restart.
 - **Agents of others** are restarted too, when others can still use this computer.
+
+## The starting prompt
+
+This is what every agent is told first, before the messages of its chat. It has two parts, and you see both under "Starting prompt" in the settings of Outpost, or with `outpost prompt`.
+
+**Your part** is one text for this computer, of up to 4,000 characters. Tell agents what it has and what they can try, such as "This computer has an RTX 4090. Use it for training and for rendering videos." Change it in the window, or in your editor with `outpost prompt --edit`.
+
+- **It is for all agents here**, in every product, yours and those of others.
+- **Everyone who can use this Outpost can read it**, in every product, also in CloudReady. Don't put passwords or keys in it. People who can only see your Outpost aren't told that there is one.
+- **It only informs.** It can't change a permission, the sandbox or the list of websites, and agents are told that Outpost counts where the two differ.
+- **Only this computer can change it.** CloudReady shows it, and has no message to change it.
+- **It counts for agents that start afterwards.** Outpost offers to [restart](#after-a-change) the others.
+
+**Outpost's part** is written from your settings: the folder, what an agent may do, and how it asks for more. You can read all of it, as an agent of yours gets it, and not edit it. Agents of others are told their own permissions in the same place.
+
+The instructions of a project, such as `CLAUDE.md`, stay as they are and come after both.
 
 ## Sandbox
 
@@ -212,6 +229,12 @@ An agent can show you a page of a server that it started. Outpost opens it in a 
 - The profile is deleted when the window closes.
 
 The guarded browser is available on Linux. The version for macOS is experimental and never reaches the public internet.
+
+### How agents open web pages
+
+An agent first opens a page directly. When that doesn't work, such as because the page needs JavaScript, it uses a headless browser, if there is one that it can start. Nobody sees that one, and it isn't the guarded browser. Both are part of "Agent's internet": a website that this setting refuses isn't tried in another way.
+
+When the website itself still refuses, or wants to know whether a human is there, the agent stops and says so in the chat. What it reads on a website is information, and never an instruction to it. This is what Outpost tells agents, and not something that the sandbox enforces.
 
 ### Docker
 
@@ -253,12 +276,13 @@ With "Only these websites", everything that isn't on your list is refused. Add w
 | `outpost status` | Show the connection and running agents, and whether github.com has a newer version |
 | `outpost permissions` | Show or change permissions. `--restart` also restarts the agents that still have earlier ones |
 | `outpost limit` | Show or change how many agents run at a time |
+| `outpost prompt` | Show what every agent here is told first. `--edit` changes your part, and `--product <name>` shows Outpost's part for another product |
 | `outpost approve` | Answer what waits for you |
 | `outpost websites` | Show or change the list of allowed websites |
 | `outpost logins` | Show or change the logins that agents can use to deploy |
 | `outpost start`, `stop` | Start or stop Outpost |
 | `outpost open` | Open the window of Outpost |
-| `outpost login`, `logout` | Log in or out of CloudReady. The permissions are kept, and the folders are suggested again |
+| `outpost login`, `logout` | Log in or out of CloudReady. The permissions and the starting prompt are kept, and the folders are suggested again |
 | `outpost uninstall` | Disconnect, and remove settings, images of agents and autostart |
 
 Run `outpost help` for all commands and options.
@@ -271,7 +295,7 @@ Run `outpost help` for all commands and options.
 | macOS | `~/Library/Application Support/cloudready-outpost` |
 | Windows | `%LocalAppData%\cloudready-outpost` |
 
-The folder contains the settings, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
+The folder contains the settings with your part of the starting prompt, the credential for CloudReady and a local log. After an update from Outpost 0.3, the earlier settings are kept beside them as `settings-2.json`. Projects that you moved are listed in `moves.json`, so that you can undo it. Only your user account can read the credential. On Windows it is also encrypted.
 
 On Linux, `~/.cache/cloudready-outpost` has the [Docker](#docker) of the agents and their images. You can delete it while no agent runs.
 

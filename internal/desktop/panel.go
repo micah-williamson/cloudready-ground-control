@@ -41,6 +41,8 @@ type panel struct {
 	open  bool
 	alone bool // it only came up for a question, so it goes with that
 	home  bool // the person opened it to look around, so there is time for what isn't urgent
+
+	prompt prompt
 }
 
 type asked struct {
@@ -54,6 +56,7 @@ func (p *panel) show(s view.State) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.state = s
+	p.read()
 	p.draw()
 }
 
@@ -68,6 +71,7 @@ func (p *panel) draw() {
 	case p.home:
 		s.Question = p.state.Settings.Split()
 	}
+	p.prompt.in(&s.Settings.Prompt)
 	p.window.Show(s)
 }
 
@@ -228,6 +232,8 @@ func (p *panel) act(a window.Action) {
 		return
 	case over: // pressed twice
 		return
+	case p.prompts(state, a):
+		return
 	}
 	p.hands.Do(state.Pressed(a)) // a failure is in the log
 	p.mu.Lock()
@@ -244,6 +250,7 @@ func (p *panel) shown(open bool) {
 		return
 	}
 	p.alone, p.home, p.last = false, false, nil
+	p.prompt.closed()
 	closed := p.asked
 	p.asked = nil
 	p.draw()

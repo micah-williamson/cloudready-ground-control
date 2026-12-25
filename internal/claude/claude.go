@@ -84,28 +84,9 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err := os.MkdirAll(filepath.Join(work, "git"), 0o700); err != nil {
 		return err
 	}
-	// Links are followed once, so that everything is about the same folder. The one that was chosen had none, so another agent made one that is there now.
-	// On Windows the chosen one can have some, and is only looked at again
-	chosen := job.Folder
-	if job.Folder, err = followed(chosen); err != nil {
-		return err
-	}
-	if runtime.GOOS == "windows" {
-		if _, err := r.Store.Usable(job.Folder); err != nil {
-			return &agents.Failure{Reason: protocol.FolderGone, Err: err}
-		}
-	} else if job.Folder != chosen {
-		return &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s leads somewhere else now", chosen)}
-	}
-	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
-		job.Project = job.Folder
-	}
-	found, err := repositories.Find(ctx, job.Folder)
+	job, found, err := r.around(ctx, job)
 	if err != nil {
 		return err
-	}
-	if job.Only {
-		found = found.Only()
 	}
 	remotes, err := remote.Look(ctx, filepath.Join(work, "git"), found)
 	if err != nil {
@@ -149,6 +130,53 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 		resume, restarted = s.id, false
 	}
 }
+
+// around gives a job with its folders as they are now, and the repositories in them.
+func (r *Runner) around(ctx context.Context, job agents.Job) (_ agents.Job, found repositories.Found, err error) {
+	// Links are followed once, so that everything is about the same folder. The one that was chosen had none, so another agent made one that is there now.
+	// On Windows the chosen one can have some, and is only looked at again
+	chosen := job.Folder
+	if job.Folder, err = followed(chosen); err != nil {
+		return job, found, err
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := r.Store.Usable(job.Folder); err != nil {
+			return job, found, &agents.Failure{Reason: protocol.FolderGone, Err: err}
+		}
+	} else if job.Folder != chosen {
+		return job, found, &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s leads somewhere else now", chosen)}
+	}
+	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
+		job.Project = job.Folder
+	}
+	found, err = repositories.Find(ctx, job.Folder)
+	if err != nil {
+		return job, found, err
+	}
+	if job.Only {
+		found = found.Only()
+	}
+	return job, found, nil
+}
+
+// Told is what instructions gives for an agent that starts now. What is only known once it is there is "…".
+func (r *Runner) Told(ctx context.Context, job agents.Job) (string, error) {
+	job, found, err := r.around(ctx, job)
+	if err != nil {
+		return "", err
+	}
+	var box sandbox.Box
+	if job.Sandbox == protocol.SandboxOn {
+		box = ahead{}
+	}
+	return instructions(job, found, job.Project, box, r.shows(job)), nil
+}
+
+// ahead stands for the box of an agent that isn't there yet, as far as its instructions need one.
+type ahead struct{ sandbox.Box }
+
+func (ahead) Ports() []int           { return make([]int, ports) }
+func (ahead) Limits() sandbox.Limits { return sandbox.LimitsHere() }
 
 func isFolder(path string) bool {
 	info, err := os.Stat(path)
@@ -220,7 +248,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	s.about = instructions(s.job, s.found, s.project.now(), s.box, s.page != nil)
+	s.about = withPrompt(s.job, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil))
 	text := s.about
 	if of := ofProject(s.job.Folder, s.project.now()); of != "" {
 		text += "\n" + of + "\n"

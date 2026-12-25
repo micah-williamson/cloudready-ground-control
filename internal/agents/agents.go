@@ -19,6 +19,8 @@ type Runner interface {
 	// *Failure has the reason that CloudReady is told, and any other error is "other". Going back without an error means that the agent ended by
 	// itself, which is "crashed". Starting it again once after a crash is up to the Runner.
 	Run(ctx context.Context, job Job, host Host) error
+	// Told is what Outpost itself tells an agent of this Job first, for the person to read. It is what Run tells it, without Settings.Prompt, and starts nothing.
+	Told(ctx context.Context, job Job) (string, error)
 }
 
 // Job is one agent for one chat. Nothing in it can change while the agent runs.
@@ -139,5 +141,9 @@ func (f *Failure) Unwrap() error { return f.Err }
 type None struct{}
 
 func (None) Run(context.Context, Job, Host) error {
-	return &Failure{protocol.Other, errors.New("this version of Outpost can't run agents yet")}
+	return errNone
 }
+
+func (None) Told(context.Context, Job) (string, error) { return "", errNone }
+
+var errNone = &Failure{protocol.Other, errors.New("this version of Outpost can't run agents yet")}

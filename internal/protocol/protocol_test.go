@@ -70,7 +70,7 @@ func reads[M Message](t *testing.T, file string, read func([]byte, int) (M, erro
 
 func TestReadsTheExamples(t *testing.T) {
 	reads(t, "from-server.json", ReadFromServer, "connected", "products", "called", "show", "start", "key", "name", "stop", "interrupt", "notify", "end", "answer", "choose")
-	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "answered", "products", "leave", "needs", "withdraw", "new-key", "wake", "terminals", "blocked", "ended", "alive")
+	reads(t, "from-computer.json", ReadFromComputer, "hello", "agent", "ask", "answered", "products", "prompt", "leave", "needs", "withdraw", "new-key", "wake", "terminals", "blocked", "ended", "alive")
 }
 
 func TestReadsWhatIsInThem(t *testing.T) {
@@ -159,6 +159,19 @@ func TestCountsCharactersAndNotBytes(t *testing.T) {
 	ask.Exact = "echo \xff"
 	if _, err := Write(ask, Version); err == nil {
 		t.Error("wrote a command that would arrive as another one")
+	}
+}
+
+func TestThePromptIsLinesOfText(t *testing.T) {
+	for _, good := range []string{"", "One line", "Two\n\tlines", strings.Repeat("💻", MaxPrompt)} {
+		if _, err := Write(Prompt{good}, Version); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, bad := range []string{strings.Repeat("a", MaxPrompt+1), "a\r\nb", "a\rb", "a\x00b", "\x1b[2J", "a\u0085b", "a\x7f", "half \xff"} {
+		if _, err := Write(Prompt{bad}, Version); err == nil || strings.Contains(err.Error(), bad) {
+			t.Errorf("%.20q: %v", bad, err)
+		}
 	}
 }
 
@@ -274,7 +287,7 @@ func TestSpeaksWithAnOlderCloudReady(t *testing.T) {
 	}
 	same(t, []byte(`{"type":"ask","request":"request_a","start":"start_a","permission":"commands","exact":"make","folder":"~/a"}`), data)
 	ask.To = ToRunner
-	for _, m := range []Message{ask, Answered{Request: "request_a", Allow: true}, ProductsHere{Products: []ToldProduct{}}, Leave{Product: "prod_a"}, Migrate{Terminal: strings.Repeat("a5", 32)}} {
+	for _, m := range []Message{ask, Answered{Request: "request_a", Allow: true}, ProductsHere{Products: []ToldProduct{}}, Prompt{}, Leave{Product: "prod_a"}, Migrate{Terminal: strings.Repeat("a5", 32)}} {
 		if data, err := Write(m, Waking); err == nil {
 			t.Errorf("wrote %s", data)
 		}

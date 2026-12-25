@@ -137,6 +137,9 @@ type Limits struct {
 	ServersShared bool // Other devices on the local network reach a server of the agent that listens on all addresses
 }
 
+// LimitsHere are those of every Box on this system.
+func LimitsHere() Limits { return new(box).Limits() }
+
 // Problem is something that has to be done before a sandbox works here.
 type Problem struct {
 	What string // Such as "pasta is missing"

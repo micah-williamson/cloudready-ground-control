@@ -164,6 +164,8 @@ type Settings struct {
 	Groups []Group `json:"groups,omitempty"`
 	// Restart is there while agents have earlier settings than these.
 	Restart *Restart `json:"restart,omitempty"`
+	// Prompt is what every agent here is told first.
+	Prompt Prompt `json:"prompt"`
 	// Folders are those of the products, and Shared says in short that some are in the same one, such as "2 products share one".
 	Folders []Folder `json:"folders,omitempty"`
 	Shared  string   `json:"shared,omitempty"`
@@ -177,6 +179,27 @@ type Settings struct {
 	Locked bool `json:"locked,omitempty"`
 	// Off says that nobody is logged in, so there is nothing to stop and to log out from.
 	Off bool `json:"off,omitempty"`
+}
+
+// Prompt is the starting prompt. It has two parts: what the person wrote, and what Outpost tells agents, which can only be read.
+type Prompt struct {
+	// Text is the part of the person, as it is saved, and Most how many characters it can have.
+	Text string `json:"text"`
+	Most int    `json:"most"`
+	// Draft is what the person typed and didn't save yet, for a page that starts anew. Without it, there is nothing like that.
+	Draft *string `json:"draft,omitempty"`
+	// Saves counts what came of SavePrompt, and Wrong is why the last one wasn't saved.
+	Saves int    `json:"saves"`
+	Wrong string `json:"wrong,omitempty"`
+	// Told is the part of Outpost, after ReadPrompt asked for it.
+	Told *Told `json:"told,omitempty"`
+}
+
+// Told is what Outpost tells an agent that starts now, or why it can't be read.
+type Told struct {
+	ID   string `json:"id"` // of the product, as ReadPrompt had it
+	Text string `json:"text,omitempty"`
+	Why  string `json:"why,omitempty"`
 }
 
 // Restart offers to start agents again that have earlier settings.

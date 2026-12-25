@@ -100,7 +100,7 @@ func before(m Message) (Message, error) {
 			return nil, fmt.Errorf("a question for who runs the computer is nothing for a version before %d", Sharing)
 		}
 		return ask4{m.Request, m.Start, m.Permission, m.Exact, m.Folder}, nil
-	case Products, Called, Show, Answered, ProductsHere, Leave, Migrate:
+	case Products, Called, Show, Answered, ProductsHere, Prompt, Leave, Migrate:
 		return nil, fmt.Errorf("%s: a version before %d doesn't know it", m.(Message).kind(), Sharing)
 	}
 	return m, nil

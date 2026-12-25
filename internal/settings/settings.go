@@ -58,6 +58,9 @@ type Settings struct {
 	AgentLimit int `json:"agentLimit"`
 	// Logins are files or folders that agents may read for deploying, as Store.Login gives them. CloudReady isn't told.
 	Logins []string `json:"logins"`
+	// Prompt is what the person tells every agent here, those of others too, such as what this computer has. It only informs: nothing else reads it.
+	// CloudReady gets a copy to show, and has no message that changes it. See SetPrompt.
+	Prompt string `json:"prompt"`
 }
 
 // Only for BrowserLocalhost: the ports of the agent itself, or those of everything on this computer, such as a database.
@@ -267,6 +270,9 @@ func (s Settings) check() error {
 	}
 	if s.AgentLimit < 1 || s.AgentLimit > protocol.MaxAgentLimit {
 		return fmt.Errorf("agentLimit has to be from 1 to %d", protocol.MaxAgentLimit)
+	}
+	if err := protocol.CheckPrompt(s.Prompt); err != nil {
+		return err
 	}
 	if err := s.checkProducts(); err != nil {
 		return err

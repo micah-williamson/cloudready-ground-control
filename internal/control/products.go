@@ -115,12 +115,20 @@ func (c *Control) tellProducts() {
 	}
 }
 
-// onlyProducts says whether nothing is different but the products and their folders.
-func onlyProducts(a, b settings.Settings) bool {
+// tellPrompt says what the person tells every agent here, when that is different.
+func (c *Control) tellPrompt() {
+	if now := c.settings.Prompt; c.speaks >= protocol.Sharing && now != c.prompted {
+		c.prompted = now
+		c.out.Put(protocol.Prompt{Prompt: now})
+	}
+}
+
+// onlyTold says whether nothing is different but what has a message of its own: the products with their folders, and the starting prompt.
+func onlyTold(a, b settings.Settings) bool {
 	if reflect.DeepEqual(a, b) {
 		return false
 	}
-	a.Products, b.Products, a.CommonFolder, b.CommonFolder = nil, nil, "", ""
+	a.Products, b.Products, a.CommonFolder, b.CommonFolder, a.Prompt, b.Prompt = nil, nil, "", "", "", ""
 	return reflect.DeepEqual(a, b)
 }
 

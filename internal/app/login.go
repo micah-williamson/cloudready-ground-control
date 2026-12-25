@@ -45,6 +45,9 @@ func (a App) login(ctx context.Context, arguments []string) error {
 	a.journal().Write("Logged in as %s", now.Account)
 	fmt.Fprintf(a.Out, "This computer is logged in as %s.\n", now.Account)
 	fmt.Fprintln(a.Out, "It has the folder and permissions that it had.")
+	if now.Prompt != "" {
+		fmt.Fprintln(a.Out, "Your starting prompt is there too, and everyone who can use this Outpost can read it: outpost prompt")
+	}
 	return a.start(ctx, nil)
 }
 
