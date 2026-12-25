@@ -17,6 +17,7 @@ What was changed:
 | | `SetOnActivated` is that for GNOME, where the icon keeps its menu and a double click is passed on. The icon comes anew then, because the extension of GNOME only tries once whether an icon takes a double click |
 | | `Token` gives what a desktop with Wayland says before a click (`ProvideXdgActivationToken`), so that a window can come to the front. It is in `systray_notifier_unix.go` and in the generated file too |
 | `systray_menu_unix.go` | The menu and its version are only read under their locks |
+| | KDE hears which entries have a submenu, so that it knows what is in them before they open. Otherwise they open beside the screen |
 | `systray_notifier_unix.go` | The place of a click is passed on |
 | | What is in a new entry follows a moment after the entry. Otherwise its submenu stays blank on Cinnamon, and not only in the first menu |
 | All `systray*` | `Insert` adds an entry before another one, also a line, and `Remove` takes it away for good. `Together` makes several changes that a desktop on Linux hears about at once |

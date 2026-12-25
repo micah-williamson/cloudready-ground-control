@@ -414,8 +414,9 @@ func TestTray(t *testing.T) {
 	sender, path, _ := strings.Cut(icon, " ")
 	menu := c.Object(sender, dbus.ObjectPath(path+"/Menu"))
 	const about = "com.canonical.dbusmenu"
-	// anew counts how often the desktop is told that there are other entries. GNOME closes an open submenu then
-	anew, signals := atomic.Int32{}, make(chan *dbus.Signal, 1000)
+	// anew counts how often the desktop is told that there are other entries. GNOME closes an open submenu then. below has the entries that KDE should ask for
+	var anew, below atomic.Int32
+	signals := make(chan *dbus.Signal, 1000)
 	if err := c.AddMatchSignal(dbus.WithMatchInterface(about), dbus.WithMatchMember("LayoutUpdated")); err != nil {
 		t.Fatal(err)
 	}
@@ -423,8 +424,13 @@ func TestTray(t *testing.T) {
 	defer c.RemoveSignal(signals)
 	go func() {
 		for signal := range signals {
-			if signal.Name == about+".LayoutUpdated" {
+			if signal.Name != about+".LayoutUpdated" {
+				continue
+			}
+			if parent := signal.Body[1].(int32); parent == 0 {
 				anew.Add(1)
+			} else {
+				below.Store(parent)
 			}
 		}
 	}()
@@ -515,6 +521,7 @@ func TestTray(t *testing.T) {
 	ran := 1
 	runner.Agent(t, ran)
 	fake.Eventually(t, "it runs", func() bool { return has("a__b (waiting)") })
+	fake.Eventually(t, "a desktop that asks for one level hears what else there is", func() bool { return below.Load() == see("a__b (waiting)") })
 
 	// While the menu is open, nothing moves: what comes is there afterwards, and what goes still has its place
 	server.Send(agent(2, "Prices"))
