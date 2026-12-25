@@ -22,7 +22,8 @@ func TestPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.server.Connected(1)
-	shop := filepath.Join(filepath.Dir(r.Folder), "shop")
+	home, _ := filepath.EvalSymlinks(filepath.Dir(r.Folder)) // on macOS and Windows, temporary folders have another name too
+	shop := filepath.Join(home, "shop")
 	const told = "Outpost tells an agent for Shop in "
 	has(t, r.must("prompt"), "YOUR PART", "Nothing yet.", "outpost prompt --edit", "OUTPOST’S PART", told+shop)
 
