@@ -66,6 +66,7 @@ static OutpostWindow *windows[2];
   WKWebView *page;
   id presses; // hears of presses in other programs while the window is open
   BOOL loaded; // the page itself, which is the only thing that is ever loaded
+  BOOL hidden; // nobody should see it now
 }
 
 - (instancetype)initWithPage:(NSString *)html of:(int)number title:(NSString *)title least:(NSSize)least {
@@ -137,6 +138,19 @@ static OutpostWindow *windows[2];
 - (BOOL)windowShouldClose:(NSWindow *)window {
   outpostHappened(which, windowClose);
   return NO; // it is hidden instead
+}
+
+// One that is hidden on its way out of the Dock or into it can be there again when it arrives.
+- (void)windowDidDeminiaturize:(NSNotification *)notification {
+  if (hidden) {
+    [panel orderOut:nil];
+  }
+}
+
+- (void)windowDidMiniaturize:(NSNotification *)notification {
+  if (hidden) {
+    [panel orderOut:nil];
+  }
 }
 
 - (void)screensChanged:(NSNotification *)notification {
@@ -246,6 +260,7 @@ void windowPlace(int which, int x, int y, int w, int h) {
 void windowShow(int which, bool atIcon, bool front) {
   OutpostWindow *window = windows[which];
   NSWindow *panel = window->panel;
+  window->hidden = NO;
   if (which == windowApart) { // in the Dock for as long as it is open
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [NSApp activateIgnoringOtherApps:YES];
@@ -280,6 +295,7 @@ void windowStyle(int which, bool framed) {
 
 void windowHide(int which) {
   [windows[which] hear:NO];
+  windows[which]->hidden = YES;
   [windows[which]->panel orderOut:nil];
   if (which == windowApart) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];

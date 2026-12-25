@@ -140,8 +140,11 @@ func TestRealWindow(t *testing.T) {
 	if large, can := settings.view.(interface{ maximize() }); can {
 		on(large.maximize)
 	}
-	if w.Close(Apart); !seen(settings, false) || !seen(p, true) {
-		t.Error("closing the settings closed the other one, or not them")
+	if w.Close(Apart); !seen(settings, false) {
+		t.Error("the settings are still there after they were closed")
+	}
+	if !seen(p, true) {
+		t.Error("closing the settings closed the other one")
 	}
 	if err := w.Open(Open{Settings: true}); err != nil || !seen(settings, true) {
 		t.Error("they don't open again", err)

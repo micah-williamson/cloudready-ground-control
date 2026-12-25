@@ -477,31 +477,30 @@ func TestOpenPrograms(t *testing.T) {
 	}
 	p := projects(t, 2)
 	before := p.state()
-	works := func(dir string, name string, arguments ...string) {
+	works := func(dir, script string) {
 		t.Helper()
-		cmd := exec.Command(name, arguments...)
+		cmd := exec.Command("sh", "-c", script+"; echo; exec sleep 60")
 		cmd.Dir = dir
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 		defer func() { cmd.Process.Kill(); cmd.Wait() }()
-		for range 100 { // until it has the file open
-			if _, err := p.journal().Move(t.Context(), p.planned(), all, ""); err != nil {
-				if !strings.Contains(strings.Join(Reasons(err), ""), "is open in shop-01.") {
-					t.Error(err)
-				}
-				return
-			}
-			past, _ := p.journal().Past()
-			if _, err := p.journal().Undo(t.Context(), past[0].ID); err != nil {
-				return
-			}
+		if _, err := out.Read(make([]byte, 1)); err != nil { // it says when it has the file open
+			t.Fatal(err)
 		}
-		t.Error("it wasn't noticed")
+		if _, err := p.journal().Move(t.Context(), p.planned(), all, ""); err == nil {
+			t.Error("it wasn't noticed")
+		} else if !strings.Contains(strings.Join(Reasons(err), ""), "is open in shop-01.") {
+			t.Error(err)
+		}
 	}
-	works(p.dev("shop-01"), "sleep", "60")
+	works(p.dev("shop-01"), ":")
 	p.same(before, false)
-	works(p.root, "tail", "-f", p.dev("shop-01", "a.txt"))
+	works(p.root, "exec <'"+p.dev("shop-01", "a.txt")+"'")
 	p.same(before, false)
 }
 

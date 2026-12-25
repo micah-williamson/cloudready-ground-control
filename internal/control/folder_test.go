@@ -2,6 +2,7 @@ package control_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -83,7 +84,11 @@ func TestAnAgentThatWorksElsewhere(t *testing.T) {
 			t.Errorf("%q was taken", path)
 		}
 	}
-	if known, err := os.ReadFile(r.store.Projects()); err != nil || !strings.Contains(string(known), docs) || strings.Contains(string(known), `"path":"`+outside+`"`) {
+	remembered := func(path string) string { // as it is in JSON, where each \ of Windows is two
+		text, _ := json.Marshal(path)
+		return `"path":` + string(text)
+	}
+	if known, err := os.ReadFile(r.store.Projects()); err != nil || !strings.Contains(string(known), remembered(docs)) || strings.Contains(string(known), remembered(outside)) {
 		t.Errorf("for the next agent, this is remembered: %s %v", known, err)
 	}
 	// What it started with counts, also after the sandbox was turned on
