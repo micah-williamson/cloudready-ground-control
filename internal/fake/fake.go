@@ -429,6 +429,11 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 	s.number++
 	id := fmt.Sprintf("connection_%d", s.number)
 	s.hellos, s.line, s.drop = append(s.hellos, hello), line, drop
+	for _, a := range hello.Agents { // it counts as a message about each: one that was lost with the connection before isn't sent again
+		if m := protocol.Agent(a); s.last(a.Start) != m {
+			s.got = append(s.got, m)
+		}
+	}
 	begin := []protocol.FromServer{protocol.Connected{Connection: id, Name: "office-desktop", Runner: s.runner}}
 	if hello.Protocol >= protocol.Sharing {
 		begin = append(begin, protocol.Products{Products: s.products})
@@ -459,6 +464,16 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		w.(http.Flusher).Flush()
 	}
+}
+
+// last is what it heard last about the agent of a start.
+func (s *Server) last(start string) (found protocol.Agent) {
+	for _, m := range s.got {
+		if a, ok := m.(protocol.Agent); ok && a.Start == start {
+			found = a
+		}
+	}
+	return found
 }
 
 func (s *Server) message(w http.ResponseWriter, id string, body []byte) {

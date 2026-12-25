@@ -314,6 +314,25 @@ func TestSettingsCountForTheNextAgent(t *testing.T) {
 	}
 }
 
+func TestARefusalThatGotLostComesAgain(t *testing.T) {
+	r := set(t, func(s *settings.Settings) { s.CommonFolder = "" })
+	r.server.Connected(1)
+	r.server.Refuse(func(q *http.Request) int { // no message arrives on this connection
+		if strings.HasPrefix(q.URL.Path, "/api/outpost/connection/") {
+			return http.StatusBadGateway
+		}
+		return 0
+	})
+	r.server.Send(start(1))
+	fake.Eventually(t, "it is refused", func() bool { return strings.Contains(r.log(), "Didn't start") })
+	r.server.Drop()
+	if hello := r.server.Connected(2); !slices.Equal(hello.Agents, []protocol.AgentState{{Start: "start_1", State: protocol.Failed, Reason: protocol.NoFolder}}) {
+		t.Errorf("%+v", hello.Agents)
+	}
+	r.server.Refuse(nil)
+	r.states("start_1", "failed:no-folder")
+}
+
 func TestANewChatWaitsForThePerson(t *testing.T) {
 	r := set(t, waiting)
 	r.server.Connected(1)
