@@ -82,6 +82,15 @@ func (t *tray) GetLayout(parentID int32, recursionDepth int32, propertyNames []s
 		if more {
 			time.AfterFunc(100*time.Millisecond, refresh)
 		}
+		if recursionDepth == 1 {
+			var below []int32
+			for _, v := range m.V2 {
+				if child := v.Value().(*menuLayout); len(child.V2) > 0 {
+					below = append(below, child.V0)
+				}
+			}
+			time.AfterFunc(100*time.Millisecond, func() { filled(below) })
+		}
 		instance.lock.Lock() // refresh writes it under this lock
 		version := instance.menuVersion
 		instance.lock.Unlock()
@@ -163,8 +172,10 @@ func happened(id int32, what string) {
 	case what == "clicked":
 		systrayMenuItemSelected(uint32(id))
 		opened(false) // a menu closes with a click, and not every desktop says so
-	case id == 0 && (what == "opened" || what == "closed"):
-		opened(what == "opened")
+	case id == 0 && what == "opened":
+		opened(true)
+	case id == 0 && what == "closed":
+		closed()
 	}
 }
 
@@ -281,7 +292,11 @@ func addOrUpdateMenuItem(item *MenuItem) {
 
 	applyItemToLayout(item, layout)
 	if exists {
-		emitItemPropertiesUpdated(int32(item.id), layout.V1)
+		// Without what can't change: GNOME makes the entry anew for that, and its open submenu closes
+		words := maps.Clone(layout.V1)
+		delete(words, "type")
+		delete(words, "children-display")
+		emitItemPropertiesUpdated(int32(item.id), words)
 		// Property-only change on an existing item; per spec LayoutUpdated isn't required here,
 		// but kept as a fallback for clients that only watch LayoutUpdated.
 		refresh()
@@ -444,6 +459,16 @@ func emitItemPropertiesUpdated(id int32, props map[string]dbus.Variant) {
 	}
 }
 
+func words(changes func()) {
+	instance.lock.Lock()
+	instance.holds = true
+	instance.lock.Unlock()
+	changes()
+	instance.lock.Lock()
+	instance.holds = false // and `changed` stays
+	instance.lock.Unlock()
+}
+
 func together(changes func()) {
 	instance.lock.Lock()
 	instance.holds = true
@@ -455,6 +480,25 @@ func together(changes func()) {
 	instance.lock.Unlock()
 	if changed {
 		refresh()
+	}
+}
+
+// filled has a desktop ask for what is in these entries. KDE asks for one level at a time, and for a submenu only once that opens: it is empty then, gets
+// its place on the screen for that size, and what comes into it is beside the screen when the icon is at the edge.
+func filled(ids []int32) {
+	instance.lock.Lock()
+	defer instance.lock.Unlock()
+	if instance.conn == nil {
+		return
+	}
+	for _, id := range ids {
+		if err := menu.Emit(instance.conn, &menu.Dbusmenu_LayoutUpdatedSignal{
+			Path: menuPath,
+			Body: &menu.Dbusmenu_LayoutUpdatedSignalBody{Revision: instance.menuVersion, Parent: id},
+		}); err != nil {
+			log.Printf("systray error: failed to emit layout updated signal: %v\n", err)
+			return
+		}
 	}
 }
 

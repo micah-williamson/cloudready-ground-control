@@ -17,13 +17,15 @@ What was changed:
 | | `SetOnActivated` is that for GNOME, where the icon keeps its menu and a double click is passed on. The icon comes anew then, because the extension of GNOME only tries once whether an icon takes a double click |
 | | `Token` gives what a desktop with Wayland says before a click (`ProvideXdgActivationToken`), so that a window can come to the front. It is in `systray_notifier_unix.go` and in the generated file too |
 | `systray_menu_unix.go` | The menu and its version are only read under their locks |
+| | KDE hears which entries have a submenu, so that it knows what is in them before they open. Otherwise they open beside the screen |
 | `systray_notifier_unix.go` | The place of a click is passed on |
 | | What is in a new entry follows a moment after the entry. Otherwise its submenu stays blank on Cinnamon, and not only in the first menu |
 | All `systray*` | `Insert` adds an entry before another one, also a line, and `Remove` takes it away for good. `Together` makes several changes that a desktop on Linux hears about at once |
-| | `SetOnOpen` hears when the menu opens and closes, where the system says that |
+| | `SetOnOpen` hears when the menu opens and closes, where the system says that, and `SaysClosed` whether it does |
+| | `Words` changes entries while the menu is open. A desktop on Linux isn't told that the layout is another one then |
 | `systray_windows.go` | The files of the icons are deleted from the temp folder as soon as Windows has read them |
 | | `SetOnPressed`, with the place that `Shell_NotifyIconGetRect` gives |
 | | Without a window, the loop ends instead of waiting for ever |
 | `systray_darwin.*` | `SetOnPressed`, with the place of the button in the menu bar |
 
-On Linux, the entries of a menu shouldn't change while it is open: GTK shows it with an arrow to scroll, and `xapp-sn-watcher`, which has the icons of Cinnamon, crashed once after that. Cinnamon only says when a menu opens, and not when it closes. GNOME says both, and also asks for the menu when it only finds the icon. `internal/desktop/tray.go` takes care of that.
+On Linux, the entries of a menu shouldn't change while it is open: GTK shows it with an arrow to scroll, and `xapp-sn-watcher`, which has the icons of Cinnamon, crashed once after that. Cinnamon only says when a menu opens, and not when it closes. GNOME says both, and also asks for the menu when it only finds the icon. It makes each entry with a submenu anew when it hears of another layout, and an open submenu closes with that. `internal/desktop/tray.go` takes care of that.

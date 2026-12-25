@@ -13,4 +13,6 @@ func iconDoes(f func(x, y int)) { systray.SetOnPressed(f) }
 
 func token() string { return "" }
 
+func gnome() bool { return false }
+
 func light() bool { return false } // the menu bar colours the icon by itself

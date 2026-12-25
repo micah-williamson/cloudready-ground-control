@@ -30,6 +30,7 @@ func All() []Example {
 			s.Settings.Locked = true
 		})},
 		{"ending", window.Open{}, with(Well(), func(s *window.State) { s.Status, s.Ending = window.Status{Text: "Stopping …"}, true })},
+		{"settings", window.Open{Settings: true}, Well()},
 		{"limit", window.Open{Limit: true}, Well()},
 		{"earlier", window.Open{}, with(Well(), func(s *window.State) {
 			s.Settings.Groups[0].Notes = nil

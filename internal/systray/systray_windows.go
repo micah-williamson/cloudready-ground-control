@@ -807,7 +807,7 @@ func (t *winTray) showMenu() error {
 	pSetForegroundWindow.Call(uintptr(t.window))
 
 	opened(true) // the call only comes back when the menu is closed
-	defer opened(false)
+	defer closed()
 	res, _, err = pTrackPopupMenu.Call(
 		uintptr(t.menus[0]),
 		TPM_BOTTOMALIGN|TPM_LEFTALIGN,
@@ -1144,6 +1144,8 @@ func SetTooltip(tooltip string) {
 }
 
 func together(changes func()) { changes() }
+
+func words(changes func()) { changes() }
 
 func addOrUpdateMenuItem(item *MenuItem) {
 	wt.muVisibleItems.RLock()

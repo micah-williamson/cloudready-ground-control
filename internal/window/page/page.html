@@ -401,7 +401,7 @@ input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; 
     },
     /** It opens now, with an Open. */
     open(o) {
-      view = o.limit ? 'settings' : 'home';
+      view = o.settings || o.limit ? 'settings' : 'home';
       unfolded = '';
       order = '';
       root.classList.toggle('framed', !!o.at);

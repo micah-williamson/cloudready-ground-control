@@ -12,7 +12,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/view"
 )
 
-// Where the window can't open, there is only a small menu. So whatever the window can set, a command can too.
+// Where the window can't open, there is only a menu, without the settings. So whatever the window can set, a command can too.
 func TestEachSettingOfTheWindowHasACommand(t *testing.T) {
 	r := set(t)
 	r.person.Answers <- ask.Yes

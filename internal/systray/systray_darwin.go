@@ -180,6 +180,8 @@ func addOrUpdateMenuItem(item *MenuItem) {
 
 func together(changes func()) { changes() }
 
+func words(changes func()) { changes() }
+
 func addSeparator(id uint32, parent uint32) {
 	C.add_separator(C.int(id), C.int(parent))
 }
@@ -258,5 +260,5 @@ func systray_menu_will_open() {
 
 //export systray_menu_did_close
 func systray_menu_did_close() {
-	opened(false)
+	closed()
 }

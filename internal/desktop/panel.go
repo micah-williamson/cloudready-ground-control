@@ -80,7 +80,7 @@ func (p *panel) opens(o window.Open, alone bool) error {
 	if p.alone {
 		o.Toggle = false // it goes to the icon, with its question
 	}
-	p.alone, p.home, o.Front = alone, !alone && !o.Limit && o.Ask == "", true
+	p.alone, p.home, o.Front = alone, !alone && !o.Settings && !o.Limit && o.Ask == "", true
 	p.draw()
 	p.mu.Unlock()
 	err := p.window.Open(o)

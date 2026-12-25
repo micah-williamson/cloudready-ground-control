@@ -31,6 +31,10 @@ type State struct {
 	Status Status
 	// Trouble is why no agent can start, or nil.
 	Trouble *Trouble
+	// Site is the address of CloudReady without what is before it, such as "cloudready.dev".
+	Site string
+	// Here are the products that this computer is connected to, by their names. OpenSite takes the ID of one.
+	Here []Place
 	// Joining are products that the person has to answer something about. AskProducts brings the questions to the desktop.
 	Joining []Joining
 	// Needs are the agents that wait for the person, of all products. They aren't in Products.
@@ -69,6 +73,9 @@ type Trouble struct {
 	Do    Do
 	Label string
 }
+
+// Place is a product as OpenSite takes it.
+type Place struct{ ID, Name string }
 
 // Product is one that agents work on here now.
 type Product struct {
@@ -131,6 +138,14 @@ func Of(s control.State) State {
 	if v.Name == "" {
 		v.Name = "Outpost"
 	}
+	if v.Site = "CloudReady"; s.Settings.Server != "" {
+		_, v.Site, _ = strings.Cut(s.Settings.Server, "://")
+	}
+	if !v.Off {
+		for _, p := range s.Settings.Products {
+			v.Here = append(v.Here, Place{p.ID, p.Name})
+		}
+	}
 	for _, a := range s.Agents {
 		one, needs := agent(a)
 		if needs {
@@ -157,10 +172,14 @@ func Of(s control.State) State {
 	}
 	// Those that are answered here come first, and the products always have the same order
 	slices.SortStableFunc(v.Needs, func(a, b Agent) int { return min(len(b.Questions), 1) - min(len(a.Questions), 1) })
-	slices.SortStableFunc(v.Products, func(a, b Product) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortStableFunc(v.Products, func(a, b Product) int { return ByName(a.Name, b.Name) })
+	slices.SortStableFunc(v.Here, func(a, b Place) int { return ByName(a.Name, b.Name) })
 	v.Status, v.Trouble = status(s, len(v.Joining)+len(v.Needs))
 	return v
 }
+
+// ByName is the order of products.
+func ByName(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) }
 
 // count has all agents that take one of the places. One that waits to be approved has its place already.
 func count(s control.State) string {

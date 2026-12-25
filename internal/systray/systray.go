@@ -86,10 +86,26 @@ func Insert(parent, next *MenuItem, e Entry) *MenuItem {
 // Together makes several changes that a desktop hears about at once, where it is told about them.
 func Together(changes func()) { together(changes) }
 
+// Words changes how entries are called, or whether they are gray, while the menu is open. A desktop on Linux hears only that. What else it would be told waits
+// for Together: GNOME makes all entries with a submenu anew then, so the one that is open would close.
+func Words(changes func()) { words(changes) }
+
 var onOpen func(open bool)
 
 // SetOnOpen says what to do when the menu opens and closes. It has to come back at once. Not every desktop on Linux says that. Call it before Run.
 func SetOnOpen(f func(open bool)) { onOpen = f }
+
+// saysClosed is set once the system said that the menu closed.
+var saysClosed atomic.Bool
+
+// SaysClosed says whether this system tells when the menu closes. That is known once it did.
+func SaysClosed() bool { return saysClosed.Load() }
+
+// closed is for a system that says that the menu closed.
+func closed() {
+	saysClosed.Store(true)
+	opened(false)
+}
 
 func opened(open bool) {
 	if onOpen != nil {
