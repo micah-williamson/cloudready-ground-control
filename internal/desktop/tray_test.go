@@ -2,7 +2,26 @@
 
 package desktop
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/oknormal/cloudready-outpost/internal/systray"
+)
+
+// While the menu is open, its entries stay. A desktop that never says when it closes gets the new ones after a while.
+func TestStill(t *testing.T) {
+	most := longestOpen
+	if systray.SaysClosed() { // another test said so
+		most = longestSaid
+	}
+	at := func(open bool, ago time.Duration) bool {
+		return (&tray{open: open, since: time.Now().Add(-ago)}).still() > 0
+	}
+	if !at(true, 0) || !at(true, most-time.Second) || at(true, most+time.Second) || !at(false, 0) || at(false, time.Second) {
+		t.Error("the entries don't stay for as long as they should")
+	}
+}
 
 // Names of the site can have any character, and each system has a mark of its own for the key of an entry.
 func TestLabel(t *testing.T) {

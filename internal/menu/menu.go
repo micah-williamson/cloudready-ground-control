@@ -66,7 +66,7 @@ func Of(v view.State) []Item {
 func site(v view.State) Item {
 	open := Item{Key: "site", Text: "Open " + v.Site, Press: view.Action{Do: view.OpenSite}}
 	if len(v.Here) == 1 {
-		open.Press.ID = v.Here[0].ID
+		open.Key, open.Press.ID = "site "+v.Here[0].ID, v.Here[0].ID
 	} else if len(v.Here) > 1 {
 		open.Key, open.Press = "sites", view.Action{}
 		for _, p := range v.Here {

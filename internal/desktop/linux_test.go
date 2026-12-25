@@ -369,8 +369,9 @@ func TestTray(t *testing.T) {
 	store := settings.Store{Folder: filepath.Join(home, "settings")}
 	os.Mkdir(filepath.Join(home, "shop"), 0o700)
 	if _, err := store.Change(func(s *settings.Settings) error {
-		s.Server, s.Account = server.URL, "sam@example.com"
-		s.CommonFolder, s.Permissions.NewChat = filepath.Join(home, "shop"), protocol.Ask
+		s.Server, s.Account, s.Runner = server.URL, "sam@example.com", fake.Runs.ID
+		s.Products = []settings.Product{{ID: fake.Product.ID, Name: fake.Product.Name, Folder: filepath.Join(home, "shop"), Others: protocol.Yes}}
+		s.Permissions.NewChat = protocol.Ask
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -481,14 +482,24 @@ func TestTray(t *testing.T) {
 	}
 
 	see("Stop all agents")
-	if now := order(); !slices.Equal(now, []string{"Open Outpost", "---", "Stop all agents", "Quit Outpost"}) {
-		t.Errorf("%q", now) // the settings are in the window
+	top := []string{"Outpost settings", "Open " + strings.TrimPrefix(server.URL, "http://"), "Stop all agents", "Quit Outpost"}
+	if now := order(); !slices.Equal(now, top) {
+		t.Errorf("%q", now)
 	}
-	press("Open Outpost") // there is no window here, and it goes on
+	// has says what is below that
+	has := func(agents ...string) bool {
+		want := top
+		if len(agents) > 0 {
+			want = append(append(slices.Clone(top), "---", fake.Product.Name), agents...)
+		}
+		return slices.Equal(order(), want)
+	}
+	press("Outpost settings") // there is no window here, and it goes on
 	server.Send(agent(1, "a_b"))
 	press("a__b (waits for you) > Start") // a single _ would mark a key
-	runner.Agent(t, 1)
-	fake.Eventually(t, "it needs nothing any more", func() bool { return len(order()) == 4 })
+	ran := 1
+	runner.Agent(t, ran)
+	fake.Eventually(t, "it runs", func() bool { return has("a__b (waiting)") })
 
 	// While the menu is open, nothing moves: what comes is there afterwards, and what goes still has its place
 	server.Send(agent(2, "Prices"))
@@ -496,6 +507,9 @@ func TestTray(t *testing.T) {
 	prices, texts := see("Prices (waits for you) > Start"), see("Texts (waits for you) > Start")
 	open("opened")
 	time.Sleep(50 * time.Millisecond)
+	if systray.SaysClosed() {
+		t.Error("nobody said that it closed")
+	}
 	before := order()
 	server.Send(agent(4, "Blog"))
 	fake.Eventually(t, "it waits", func() bool { return server.States("start_4") == "waiting" })
@@ -507,12 +521,15 @@ func TestTray(t *testing.T) {
 	// What was shown for the one that is gone does nothing to another one, also when it is pressed now
 	menu.Call(about+".Event", 0, prices, "clicked", dbus.MakeVariant(0), uint32(0))
 	open("closed")
+	if !systray.SaysClosed() {
+		t.Error("it doesn't know that it closed")
+	}
 	see("Blog (waits for you) > Start")
 	if see("Texts (waits for you) > Start") != texts {
 		t.Error("an entry that stays became another one")
 	}
-	if now := order(); !slices.Equal(now, []string{"Open Outpost", "---", "Texts (waits for you)", "Blog (waits for you)", "---", "Stop all agents", "Quit Outpost"}) {
-		t.Errorf("%q", now)
+	if !has("Texts (waits for you)", "Blog (waits for you)", "a__b (waiting)") {
+		t.Errorf("%q", order())
 	}
 	menu.Call(about+".Event", 0, prices, "clicked", dbus.MakeVariant(0), uint32(0)) // it is gone
 	time.Sleep(50 * time.Millisecond)
@@ -523,6 +540,80 @@ func TestTray(t *testing.T) {
 	fake.Eventually(t, "only that one", func() bool { return server.States("start_4") != "waiting" && server.States("start_3") == "waiting" })
 	see("Texts (waits for you)")
 
+	// The same for agents that run: what comes and goes meanwhile changes nothing about who is stopped, or whose question is answered
+	run := func(start protocol.Start, name string) *fake.Agent {
+		t.Helper()
+		server.Send(start)
+		press(name + " (waits for you) > Start")
+		ran++
+		return runner.Agent(t, ran)
+	}
+	asks := func(n int, command string) <-chan bool {
+		start := agent(n, "")
+		start.Chat, start.By = fmt.Sprint("other_", n), fake.Nora
+		job, said := run(start, fake.Nora.Name+"’s agent"), make(chan bool, 1)
+		go func() {
+			answer, _ := job.Host.Ask(t.Context(), protocol.AskedPushMain, command, job.Job.Folder)
+			said <- answer.Allow
+		}()
+		see(fake.Nora.Name + "’s agent (asks you) > > " + command)
+		return said
+	}
+	run(agent(10, "Ten"), "Ten")
+	run(agent(11, "Eleven"), "Eleven")
+	first := asks(12, "git push one")
+	allow := see(fake.Nora.Name + "’s agent (asks you) > Allow once")
+	stopTen, stopEleven := see("Ten (waiting) > Stop this agent"), see("Eleven (waiting) > Stop this agent")
+	open("opened")
+	time.Sleep(50 * time.Millisecond)
+	before = order()
+	server.Send(protocol.Stop{Start: "start_10"})
+	server.Send(protocol.Stop{Start: "start_12"})
+	fake.Eventually(t, "both stopped", func() bool {
+		return strings.HasSuffix(server.States("start_10"), " stopped") && strings.HasSuffix(server.States("start_12"), " stopped")
+	})
+	server.Send(agent(13, "Thirteen"))
+	fake.Eventually(t, "it waits", func() bool { return server.States("start_13") == "waiting" })
+	who := func(text, other string) bool { // how it is can be new
+		text, _, _ = strings.Cut(text, " (")
+		other, _, _ = strings.Cut(other, " (")
+		return text == other
+	}
+	if now := order(); !slices.EqualFunc(now, before, who) {
+		t.Errorf("the open menu has others: %q", now)
+	}
+	menu.Call(about+".Event", 0, stopTen, "clicked", dbus.MakeVariant(0), uint32(0))
+	menu.Call(about+".Event", 0, allow, "clicked", dbus.MakeVariant(0), uint32(0))
+	if <-first {
+		t.Error("an agent that is gone was allowed something")
+	}
+	press("Thirteen (waits for you) > Start")
+	ran++
+	runner.Agent(t, ran)
+	second := asks(14, "git push two")
+	menu.Call(about+".Event", 0, stopTen, "clicked", dbus.MakeVariant(0), uint32(0))
+	menu.Call(about+".Event", 0, allow, "clicked", dbus.MakeVariant(0), uint32(0))
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-second:
+		t.Error("the answer to one question was one to another")
+	default:
+	}
+	menu.Call(about+".Event", 0, stopEleven, "clicked", dbus.MakeVariant(0), uint32(0))
+	fake.Eventually(t, "that one stopped", func() bool { return strings.HasSuffix(server.States("start_11"), " stopped") })
+	press(fake.Nora.Name + "’s agent (asks you) > Allow once")
+	if !<-second {
+		t.Error("it wasn't allowed")
+	}
+	for _, n := range []string{"1", "13", "14"} {
+		if got := server.States("start_" + n); strings.Contains(got, "stopped") {
+			t.Errorf("start_%s: %s", n, got)
+		}
+	}
+	for _, n := range []int{13, 14} {
+		server.Send(protocol.Stop{Start: fmt.Sprint("start_", n)})
+	}
+
 	// Cinnamon only says that the menu is about to come up, and never that it went away
 	cinnamon := func() {
 		t.Helper()
@@ -531,7 +622,7 @@ func TestTray(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	fake.Eventually(t, "the menu has moved", func() bool { return len(order()) == 6 })
+	fake.Eventually(t, "the menu has moved", func() bool { return has("Texts (waits for you)", "a__b (waiting)") })
 	for range 2 { // also when it comes up once more
 		cinnamon()
 		before = order()
@@ -543,9 +634,9 @@ func TestTray(t *testing.T) {
 	}
 	press("Texts (waits for you) > Start") // a click closes it
 	see("Pages (waits for you)")
-	runner.Agent(t, 2)
+	runner.Agent(t, ran+1)
 	press("Stop all agents")
-	fake.Eventually(t, "nothing needs anything", func() bool { return len(order()) == 4 })
+	fake.Eventually(t, "nobody is there", func() bool { return has() })
 	if got := server.States("start_3"); !strings.HasSuffix(got, "stopped") {
 		t.Error(got)
 	}
