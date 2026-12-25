@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [as-is, again]
-        part: [1, 2]
+        code: [final]
+        part: [1, 2, 3]
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
@@ -29,7 +29,7 @@ jobs:
           passed=0; failed=0; end=$((SECONDS+420)); : > failed.log
           while [ $SECONDS -lt $end ]; do
             if (cd internal/window && ../../window.test -test.v -test.run TestRealWindow) > one.log 2>&1; then passed=$((passed+1)); else failed=$((failed+1)); fi
-            grep -E 'STAYED|real_test.go:.*(isn|closed|again|came)' one.log | grep -v measured >> failed.log || true
+            grep -E '^ +real_test.go|panic' one.log | grep -v measured >> failed.log || true
           done
           text="${{ matrix.code }}: $passed passed, $failed failed"$'\n'"$(head -c 3400 failed.log)"
           text=${text//\%/%25}; text=${text//$'\n'/%0A}; echo "::notice title=Mac window::$text"

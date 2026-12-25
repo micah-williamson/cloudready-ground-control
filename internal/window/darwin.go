@@ -114,5 +114,3 @@ func (p panel) end() { C.windowEnd(C.int(p)) }
 func (p panel) seen() bool { return bool(C.windowSeen(C.int(p))) }
 
 func (p panel) minimize() { C.windowMinimize(C.int(p)) }
-
-func (p panel) noted() string { return C.GoString(C.windowNoted()) }

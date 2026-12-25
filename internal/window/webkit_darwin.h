@@ -26,4 +26,3 @@ void windowEnd(int which);
 // For the tests: whether it is on the screen, and what its yellow button does
 bool windowSeen(int which);
 void windowMinimize(int which);
-const char *windowNoted(void);
