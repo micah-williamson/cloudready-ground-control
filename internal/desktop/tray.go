@@ -188,7 +188,11 @@ func (t *tray) update() {
 	if t.system != onGNOME && time.Since(t.asked) > 10*time.Second { // Outpost can start before the desktop
 		t.system, t.asked = system(), time.Now()
 	}
-	systray.Together(func() { t.menu = t.show(nil, t.menu, menu.Of(v), left > 0) })
+	if left > 0 {
+		systray.Words(func() { t.show(nil, t.menu, menu.Of(v), true) })
+	} else {
+		systray.Together(func() { t.menu = t.show(nil, t.menu, menu.Of(v), false) })
+	}
 	if now := (look{agents: v.Agents, away: s.Link.State != link.Connected, light: light()}); !t.drawn || now != t.look {
 		t.look, t.drawn = now, true
 		setIcon(now)

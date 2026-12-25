@@ -283,7 +283,11 @@ func addOrUpdateMenuItem(item *MenuItem) {
 
 	applyItemToLayout(item, layout)
 	if exists {
-		emitItemPropertiesUpdated(int32(item.id), layout.V1)
+		// Without what can't change: GNOME makes the entry anew for that, and its open submenu closes
+		words := maps.Clone(layout.V1)
+		delete(words, "type")
+		delete(words, "children-display")
+		emitItemPropertiesUpdated(int32(item.id), words)
 		// Property-only change on an existing item; per spec LayoutUpdated isn't required here,
 		// but kept as a fallback for clients that only watch LayoutUpdated.
 		refresh()
@@ -444,6 +448,16 @@ func emitItemPropertiesUpdated(id int32, props map[string]dbus.Variant) {
 	if err != nil {
 		log.Printf("systray error: failed to emit items properties updated signal: %v\n", err)
 	}
+}
+
+func words(changes func()) {
+	instance.lock.Lock()
+	instance.holds = true
+	instance.lock.Unlock()
+	changes()
+	instance.lock.Lock()
+	instance.holds = false // and `changed` stays
+	instance.lock.Unlock()
 }
 
 func together(changes func()) {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -413,6 +414,20 @@ func TestTray(t *testing.T) {
 	sender, path, _ := strings.Cut(icon, " ")
 	menu := c.Object(sender, dbus.ObjectPath(path+"/Menu"))
 	const about = "com.canonical.dbusmenu"
+	// anew counts how often the desktop is told that there are other entries. GNOME closes an open submenu then
+	anew, signals := atomic.Int32{}, make(chan *dbus.Signal, 1000)
+	if err := c.AddMatchSignal(dbus.WithMatchInterface(about), dbus.WithMatchMember("LayoutUpdated")); err != nil {
+		t.Fatal(err)
+	}
+	c.Signal(signals)
+	defer c.RemoveSignal(signals)
+	go func() {
+		for signal := range signals {
+			if signal.Name == about+".LayoutUpdated" {
+				anew.Add(1)
+			}
+		}
+	}()
 
 	// read gives what can be seen, such as "Prices (waits for you) > Start", and the number of each.
 	read := func() map[string]int32 {
@@ -560,13 +575,15 @@ func TestTray(t *testing.T) {
 		return said
 	}
 	run(agent(10, "Ten"), "Ten")
-	run(agent(11, "Eleven"), "Eleven")
+	eleven := run(agent(11, "Eleven"), "Eleven")
 	first := asks(12, "git push one")
 	allow := see(fake.Nora.Name + "’s agent (asks you) > Allow once")
 	stopTen, stopEleven := see("Ten (waiting) > Stop this agent"), see("Eleven (waiting) > Stop this agent")
 	open("opened")
 	time.Sleep(50 * time.Millisecond)
 	before = order()
+	time.Sleep(150 * time.Millisecond) // what was new in it is told by then
+	told := anew.Load()
 	server.Send(protocol.Stop{Start: "start_10"})
 	server.Send(protocol.Stop{Start: "start_12"})
 	fake.Eventually(t, "both stopped", func() bool {
@@ -581,6 +598,11 @@ func TestTray(t *testing.T) {
 	}
 	if now := order(); !slices.EqualFunc(now, before, who) {
 		t.Errorf("the open menu has others: %q", now)
+	}
+	eleven.Host.Working(true)
+	see("Eleven (working) > Stop this agent")
+	if now := anew.Load(); now != told {
+		t.Errorf("the open submenu closed %d times", now-told)
 	}
 	menu.Call(about+".Event", 0, stopTen, "clicked", dbus.MakeVariant(0), uint32(0))
 	menu.Call(about+".Event", 0, allow, "clicked", dbus.MakeVariant(0), uint32(0))

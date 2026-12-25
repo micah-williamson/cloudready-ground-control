@@ -180,6 +180,8 @@ func addOrUpdateMenuItem(item *MenuItem) {
 
 func together(changes func()) { changes() }
 
+func words(changes func()) { changes() }
+
 func addSeparator(id uint32, parent uint32) {
 	C.add_separator(C.int(id), C.int(parent))
 }

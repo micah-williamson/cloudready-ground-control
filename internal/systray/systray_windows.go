@@ -1145,6 +1145,8 @@ func SetTooltip(tooltip string) {
 
 func together(changes func()) { changes() }
 
+func words(changes func()) { changes() }
+
 func addOrUpdateMenuItem(item *MenuItem) {
 	wt.muVisibleItems.RLock()
 	known := slices.Contains(wt.order[item.parentId()], uint32(item.id))

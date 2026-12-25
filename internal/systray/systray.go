@@ -86,6 +86,10 @@ func Insert(parent, next *MenuItem, e Entry) *MenuItem {
 // Together makes several changes that a desktop hears about at once, where it is told about them.
 func Together(changes func()) { together(changes) }
 
+// Words changes how entries are called, or whether they are gray, while the menu is open. A desktop on Linux hears only that. What else it would be told waits
+// for Together: GNOME makes all entries with a submenu anew then, so the one that is open would close.
+func Words(changes func()) { words(changes) }
+
 var onOpen func(open bool)
 
 // SetOnOpen says what to do when the menu opens and closes. It has to come back at once. Not every desktop on Linux says that. Call it before Run.
