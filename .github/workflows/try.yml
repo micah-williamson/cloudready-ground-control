@@ -9,27 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [final]
-        part: [1, 2, 3]
-    runs-on: macos-15-intel
+        os: [macos-15, macos-26, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - shell: bash
-        env:
-          TRY: ${{ matrix.code }}
-        run: |
-          go test -c -o window.test ./internal/window
-          passed=0; failed=0; end=$((SECONDS+420)); : > failed.log
-          while [ $SECONDS -lt $end ]; do
-            if (cd internal/window && ../../window.test -test.v -test.run TestRealWindow) > one.log 2>&1; then passed=$((passed+1)); else failed=$((failed+1)); fi
-            grep -E '^ +real_test.go|panic' one.log | grep -v measured >> failed.log || true
-          done
-          text="${{ matrix.code }}: $passed passed, $failed failed"$'\n'"$(head -c 3400 failed.log)"
-          text=${text//\%/%25}; text=${text//$'\n'/%0A}; echo "::notice title=Mac window::$text"
+      - run: uname -m && go test -v ./internal/window/... ./internal/systray ./internal/desktop
