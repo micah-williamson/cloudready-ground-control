@@ -1,6 +1,6 @@
 name: Release
-# A pushed tag such as v1.2.3 publishes that version. Started by hand, or on the branch "release", everything is built and checked and nothing is
-# published. docs/releasing.md says more.
+# On a tag such as v1.2.3 it publishes that version: when the tag is pushed, or when the workflow "Version" starts it there. On a branch everything is built
+# and checked, and nothing is published. docs/releasing.md says more.
 on:
   push:
     tags: ['v*']
@@ -22,7 +22,7 @@ jobs:
         run: |
           version=0.0.0-dev
           publish=false
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [[ ! $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?$ ]] || [[ $GITHUB_REF_NAME == *-dev ]]; then
               echo "::error::The tag $GITHUB_REF_NAME isn't a version such as v1.2.3 or v1.2.3-rc.1"
               exit 1

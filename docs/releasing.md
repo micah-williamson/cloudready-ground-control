@@ -4,14 +4,16 @@ The workflow [`Release`](../.github/workflows/release.yml) builds and publishes 
 
 ## Make a release
 
-Tag a commit of `main` whose tests pass, and push the tag:
+When the tests of `main` pass, write the new version, such as `1.2.3`, into the file [`VERSION`](../VERSION) and push that to `main`. The workflow [`Version`](../.github/workflows/version.yml) tags the commit with `v1.2.3` and starts `Release` on the tag. An agent on Outpost can do that too, because it only needs a push to `main`.
+
+A tag that you push yourself also starts `Release`. Change `VERSION` with it, or the file says an older version:
 
 ```sh
 git tag v1.2.3 <commit>
 git push origin v1.2.3
 ```
 
-The workflow then:
+`Release` then:
 
 1. Runs the tests on all systems.
 2. Builds the eight files with the options under [Reproducible builds](building.md#reproducible-builds). The macOS files are built on a Mac, then signed and notarized. For Linux, the window is a file of its own, which only works with the Outpost of the same version.
@@ -22,7 +24,7 @@ Nothing is published if a step fails. When the cause was passing, such as a runn
 
 ## Trial
 
-Start the workflow by hand (Actions, Release, Run workflow), or push to the branch `release`. Everything is built and checked as for a release, with the version `0.0.0-dev`. Nothing is published or attested. The files are kept with the run for one day.
+Start the workflow by hand on a branch (Actions, Release, Run workflow), or push to the branch `release`. Everything is built and checked as for a release, with the version `0.0.0-dev`. Nothing is published or attested. The files are kept with the run for one day.
 
 The macOS files are only signed in a trial that is started by hand on `main`. Elsewhere they are unsigned, and the run says so.
 
@@ -40,7 +42,7 @@ The secrets are in the environment `signing` (Settings, Environments). Its deplo
 
 Without them, a release stops. A Developer ID certificate is valid for five years. Releases that were signed before it ran out stay valid.
 
-Because a tag starts a release, limit who can create tags `v*` (Settings, Rules, Rulesets).
+Because a tag starts a release, and a new `VERSION` on `main` creates one, whoever can push to `main` can publish. Limit who can do that, and who can create tags `v*` (Settings, Rules, Rulesets). `Version` has to be allowed to create them.
 
 ## Windows
 
