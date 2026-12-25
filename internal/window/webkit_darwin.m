@@ -1,6 +1,5 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
-#import <QuartzCore/QuartzCore.h>
 
 #include "_cgo_export.h"
 #include "webkit_darwin.h"
@@ -55,7 +54,7 @@ static BOOL does(NSWindow *window, NSEvent *event) {
 static NSMutableString *noted;
 static void note(NSString *what, NSWindow *w) {
   if (!noted) noted = [NSMutableString string];
-  [noted appendFormat:@"%.0f %@ v%d m%d k%d a%d p%ld; ", fmod(CACurrentMediaTime() * 1000, 1000000), what, w.visible, w.miniaturized, w.keyWindow, NSApp.active, (long)NSApp.activationPolicy];
+  [noted appendFormat:@"%.0f %@ v%d m%d k%d a%d p%ld; ", fmod(NSProcessInfo.processInfo.systemUptime * 1000, 1000000), what, w.visible, w.miniaturized, w.keyWindow, NSApp.active, (long)NSApp.activationPolicy];
 }
 const char *windowNoted(void) {
   static char text[8000];
