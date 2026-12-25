@@ -258,5 +258,5 @@ func systray_menu_will_open() {
 
 //export systray_menu_did_close
 func systray_menu_did_close() {
-	opened(false)
+	closed()
 }

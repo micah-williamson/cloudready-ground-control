@@ -163,8 +163,10 @@ func happened(id int32, what string) {
 	case what == "clicked":
 		systrayMenuItemSelected(uint32(id))
 		opened(false) // a menu closes with a click, and not every desktop says so
-	case id == 0 && (what == "opened" || what == "closed"):
-		opened(what == "opened")
+	case id == 0 && what == "opened":
+		opened(true)
+	case id == 0 && what == "closed":
+		closed()
 	}
 }
 

@@ -22,8 +22,9 @@ type Open struct {
 	At *Point `json:"at,omitempty"`
 	// Toggle says that the window closes when it is open already.
 	Toggle bool `json:"toggle,omitempty"`
-	// Limit opens the settings at the agent limit.
-	Limit bool `json:"limit,omitempty"`
+	// Settings opens the settings, and Limit does that at the agent limit.
+	Settings bool `json:"settings,omitempty"`
+	Limit    bool `json:"limit,omitempty"`
 	// Ask is the ID of one of the Asks, which the window opens at.
 	Ask string `json:"ask,omitempty"`
 	// Front says that the person wants to see it now, so it comes before all others and gets the keyboard. One that opens by itself doesn't.

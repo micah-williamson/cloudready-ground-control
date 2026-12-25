@@ -91,6 +91,18 @@ var onOpen func(open bool)
 // SetOnOpen says what to do when the menu opens and closes. It has to come back at once. Not every desktop on Linux says that. Call it before Run.
 func SetOnOpen(f func(open bool)) { onOpen = f }
 
+// saysClosed is set once the system said that the menu closed.
+var saysClosed atomic.Bool
+
+// SaysClosed says whether this system tells when the menu closes. That is known once it did.
+func SaysClosed() bool { return saysClosed.Load() }
+
+// closed is for a system that says that the menu closed.
+func closed() {
+	saysClosed.Store(true)
+	opened(false)
+}
+
 func opened(open bool) {
 	if onOpen != nil {
 		onOpen(open)

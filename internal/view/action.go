@@ -14,7 +14,7 @@ import (
 type Do string
 
 const (
-	OpenSite     Do = "open-site"     // CloudReady, in the browser of the person
+	OpenSite     Do = "open-site"     // CloudReady, in the browser of the person. With the ID of a product, it is the page of that with its Outposts
 	OpenAsks     Do = "open-asks"     // ID is a question. Opens where CloudReady shows it, for one that is too long for here
 	OpenChat     Do = "open-chat"     // ID is the agent
 	OpenPage     Do = "open-page"     // ID is the agent
@@ -89,12 +89,18 @@ func (h Hands) do(a Action) error {
 	agent := slices.IndexFunc(now.Agents, func(one control.Agent) bool { return one.Start == a.ID })
 	switch a.Do {
 	case OpenSite:
-		return h.Browse(now.Settings.Server + "/app")
+		if a.ID == "" {
+			return h.Browse(now.Settings.Server + "/app")
+		}
+		if !slices.ContainsFunc(now.Settings.Products, func(p settings.Product) bool { return p.ID == a.ID }) {
+			return errGone
+		}
+		return h.Browse(outposts(now.Settings.Server, a.ID))
 	case OpenAsks:
 		for _, one := range now.Agents {
 			for _, y := range one.Yours {
 				if y.Request == a.ID {
-					return h.Browse(now.Settings.Server + "/app/" + y.ProductID + "/settings/outposts")
+					return h.Browse(outposts(now.Settings.Server, y.ProductID))
 				}
 			}
 		}
@@ -172,7 +178,7 @@ func (h Hands) do(a Action) error {
 		if len(now.Settings.Products) == 0 {
 			return h.Browse(now.Settings.Server + "/app")
 		}
-		return h.Browse(now.Settings.Server + "/app/" + now.Settings.Products[0].ID + "/settings/outposts")
+		return h.Browse(outposts(now.Settings.Server, now.Settings.Products[0].ID))
 	case KeepFolders:
 		return c.Change("products go on sharing a folder, "+h.Where, func(s *settings.Settings) error { s.KeepFolders = true; return nil })
 	case AddSite:
@@ -181,6 +187,11 @@ func (h Hands) do(a Action) error {
 		return fmt.Errorf("Outpost can't do %q", a.Do)
 	}
 	return nil
+}
+
+// outposts is where CloudReady shows the Outposts of a product.
+func outposts(server, product string) string {
+	return server + "/app/" + product + "/settings/outposts"
 }
 
 // Address is where CloudReady shows a chat. See "Opening a chat" in PROTOCOL.md.

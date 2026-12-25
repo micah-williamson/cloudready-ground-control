@@ -59,7 +59,10 @@ const inTime = 45 * time.Second
 
 // Front opens the window because the person started Outpost from the apps while it runs, or brings it to the front. token is what the desktop gave them for
 // that. When the window couldn't open before, it is tried again: what was missing can be there now.
-func (d *Desktop) Front(token string) error {
+func (d *Desktop) Front(token string) error { return d.opens(window.Open{Token: token}) }
+
+// opens does that, with what the window opens at.
+func (d *Desktop) opens(o window.Open) error {
 	late := time.After(inTime)
 	p, came := d.inWindow()
 	if p == nil {
@@ -82,7 +85,7 @@ func (d *Desktop) Front(token string) error {
 			return errLate
 		}
 	}
-	if err := p.comes(window.Open{Token: token}); err != nil {
+	if err := p.comes(o); err != nil {
 		return whyNot(err)
 	}
 	return nil

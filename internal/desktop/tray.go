@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -128,6 +129,8 @@ type tray struct {
 	look    look
 	drawn   bool
 	tooltip string
+	system  string    // whose labels the entries have
+	asked   time.Time // when that was found out last
 
 	mu    sync.Mutex
 	open  bool // the menu is on the screen
@@ -139,6 +142,8 @@ type entry struct {
 	key   string
 	item  *systray.MenuItem
 	items []*entry
+
+	label string // as the system has it
 
 	mu    sync.Mutex
 	shown menu.Item
@@ -180,6 +185,9 @@ func (t *tray) update() {
 	if p, _ := t.desktop.inWindow(); p != nil {
 		p.show(v)
 	}
+	if t.system != onGNOME && time.Since(t.asked) > 10*time.Second { // Outpost can start before the desktop
+		t.system, t.asked = system(), time.Now()
+	}
 	systray.Together(func() { t.menu = t.show(nil, t.menu, menu.Of(v), left > 0) })
 	if now := (look{agents: v.Agents, away: s.Link.State != link.Connected, light: light()}); !t.drawn || now != t.look {
 		t.look, t.drawn = now, true
@@ -196,6 +204,8 @@ const (
 	// so there a new entry can come this much later. It has to: when a menu grows while it is open, GTK shows it with an arrow to scroll, and the program
 	// that has the icons of Cinnamon can crash.
 	longestOpen = 15 * time.Second
+	// longestSaid is that on a desktop that says when the menu closes. It could end without saying so.
+	longestSaid = 5 * time.Minute
 	// afterwards is how much longer they stay when it closed: what was pressed in it can come after that.
 	afterwards = time.Second / 2
 )
@@ -212,7 +222,9 @@ func (t *tray) opened(open bool) {
 func (t *tray) still() time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.open {
+	if t.open && systray.SaysClosed() {
+		return longestSaid - time.Since(t.since)
+	} else if t.open {
 		return longestOpen - time.Since(t.since)
 	}
 	return afterwards - time.Since(t.since)
@@ -241,7 +253,7 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 	if still {
 		for _, e := range all {
 			if i := slices.IndexFunc(items, func(item menu.Item) bool { return item.Key == e.key }); i >= 0 {
-				e.update(items[i])
+				t.write(e, items[i])
 				e.items = t.show(e.item, e.items, items[i].Items, true)
 			}
 		}
@@ -266,10 +278,10 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 	for i, item := range slices.Backward(items) {
 		e := known[item.Key]
 		if stay[item.Key] {
-			e.update(item)
+			t.write(e, item)
 		} else {
-			e = &entry{key: item.Key, shown: item}
-			e.item = systray.Insert(above, next, systray.Entry{Title: label(runtime.GOOS, item.Text), Separator: item.Line, Disabled: item.Gray})
+			e = &entry{key: item.Key, shown: item, label: label(t.system, item.Text)}
+			e.item = systray.Insert(above, next, systray.Entry{Title: e.label, Separator: item.Line, Disabled: item.Gray})
 		}
 		e.items = t.show(e.item, e.items, item.Items, false)
 		if !stay[item.Key] && !item.Line && len(item.Items) == 0 {
@@ -280,14 +292,15 @@ func (t *tray) show(above *systray.MenuItem, all []*entry, items []menu.Item, st
 	return made
 }
 
-// update changes what is different.
-func (e *entry) update(item menu.Item) {
+// write changes what is different.
+func (t *tray) write(e *entry, item menu.Item) {
 	e.mu.Lock()
 	before := e.shown
 	e.shown = item
 	e.mu.Unlock()
-	if item.Text != before.Text {
-		e.item.SetTitle(label(runtime.GOOS, item.Text))
+	if now := label(t.system, item.Text); now != e.label {
+		e.label = now
+		e.item.SetTitle(now)
 	}
 	if item.Gray != before.Gray {
 		if item.Gray {
@@ -304,8 +317,8 @@ func (t *tray) listen(e *entry) {
 		e.mu.Lock()
 		press, off := e.shown.Press, e.shown.Gray
 		e.mu.Unlock()
-		if press.Do == menu.OpenWindow {
-			go t.openWindow(token())
+		if press.Do == menu.OpenSettings {
+			go t.openSettings(token())
 		} else if !off && press.Do != "" {
 			t.hands.Do(press) // a failure is in the log, and the menu goes on with what counts
 		}
@@ -313,17 +326,34 @@ func (t *tray) listen(e *entry) {
 	}
 }
 
-// openWindow does the same as Outpost among the apps, also where the window couldn't open so far. When it still can't, it says what is missing.
-func (t *tray) openWindow(token string) {
-	if err := t.desktop.Front(token); err != nil {
-		t.c.Log("The window was opened in the menu, but %v", err)
+// openSettings opens the window there, also where it couldn't open so far. When it still can't, it says what is missing.
+func (t *tray) openSettings(token string) {
+	if err := t.desktop.opens(window.Open{Settings: true, Token: token}); err != nil {
+		t.c.Log("The settings were opened in the menu, but %v", err)
 		t.desktop.Tell("Outpost can’t open", err.Error())
 	}
 }
 
+// onGNOME is the system of labels on GNOME.
+const onGNOME = "gnome"
+
+func system() string {
+	if runtime.GOOS == "linux" && gnome() {
+		return onGNOME
+	}
+	return runtime.GOOS
+}
+
+// marked is what the extension of GNOME with the icons takes for the mark of a key.
+var marked = regexp.MustCompile(`_[^_]`)
+
 // label writes a text so that no character of it counts as the mark for a key on this system.
 func label(system, text string) string {
 	switch system {
+	case onGNOME: // it takes away the first one, and shows all others as they are, also two in a row
+		if at := marked.FindStringIndex(text); at != nil {
+			return text[:at[0]] + "_" + text[at[0]:]
+		}
 	case "linux":
 		return strings.ReplaceAll(text, "_", "__")
 	case "windows":

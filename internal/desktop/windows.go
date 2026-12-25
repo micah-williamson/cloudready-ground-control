@@ -33,6 +33,8 @@ func iconDoes(f func(x, y int)) { systray.SetOnPressed(f) }
 
 func token() string { return "" }
 
+func gnome() bool { return false }
+
 // light says that the taskbar is light.
 func light() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
