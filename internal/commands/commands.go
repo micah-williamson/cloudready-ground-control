@@ -338,8 +338,9 @@ func git(args []string) (f Found) {
 		case "--no-pager", "-P", "--no-optional-locks", "--version", "--help":
 		case "-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env":
 			odd = true
+			setting := args[i] == "-c" || args[i] == "--config-env" // the others have a folder or a name after them, which can have any word in it
 			i++
-			if i < len(args) && strings.Contains(args[i], "push") {
+			if setting && i < len(args) && strings.Contains(args[i], "push") {
 				f.Push = true // such as an alias
 			}
 		default:

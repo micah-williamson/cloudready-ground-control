@@ -410,3 +410,23 @@ func (p Place) Leads() (all []Lead) {
 
 // Lead is a path that is written down somewhere. From is the folder that it counts from when it isn't a full one.
 type Lead struct{ From, To string }
+
+// In says whether something is in a folder, or is that folder. It goes by which folder it is and not only by its name: on macOS and Windows, a name with
+// other capitals is the same folder.
+func In(path, folder string) bool {
+	if rel, err := filepath.Rel(folder, path); err == nil && filepath.IsLocal(rel) {
+		return true
+	}
+	is, err := os.Stat(folder)
+	if err != nil {
+		return false
+	}
+	for at := path; ; at = filepath.Dir(at) {
+		if info, err := os.Stat(at); err == nil && os.SameFile(info, is) {
+			return true
+		}
+		if filepath.Dir(at) == at {
+			return false
+		}
+	}
+}

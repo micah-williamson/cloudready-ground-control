@@ -260,3 +260,29 @@ func sorted(all []string) []string {
 	slices.Sort(all)
 	return all
 }
+
+func TestIn(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(root, "settings")
+	if err := os.MkdirAll(filepath.Join(settings, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{settings: true, filepath.Join(settings, "deep"): true, filepath.Join(settings, "none", "yet"): true, root: false, settings + "2": false} {
+		if In(path, settings) != want {
+			t.Error(path, !want)
+		}
+	}
+	// Another name for the same folder, as "Settings" is on macOS and Windows
+	other := filepath.Join(root, "Settings")
+	if _, err := os.Stat(other); err != nil {
+		if err := os.Symlink(settings, other); err != nil {
+			t.Skip(err)
+		}
+	}
+	if !In(filepath.Join(other, "deep"), settings) || !In(filepath.Join(other, "none"), settings) {
+		t.Error("the same folder with another name isn't found")
+	}
+}

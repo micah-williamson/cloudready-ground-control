@@ -18,7 +18,7 @@ import (
 )
 
 // project is the one that an agent works in now. It is the same after Claude Code was started again. It is only what a tool takes when nothing else is
-// said, and what the person sees: the agent can open all of its folder anyway.
+// said, and what the person sees: the agent can open all of its folder anyway, and without the sandbox all that the person can.
 type project struct {
 	mu   sync.Mutex
 	path string
@@ -32,7 +32,7 @@ func (p *project) now() string {
 
 var projectTool = func() tool {
 	t := tool{Name: "project", Description: "Says which project you work in, and gives its instructions. Call it before you work in another project than the one you are in. " +
-		"The other tools use this one when you give no folder, and the next agent for this product starts there. It doesn't change the folder of your commands."}
+		"The other tools use this one when you give no folder, and the next agent for this product starts there when it is in your folder. It doesn't change the folder of your commands."}
 	t.Input.Type, t.Input.Required = "object", []string{"folder"}
 	t.Input.Properties = map[string]property{"folder": {Type: "string", Description: "Full path of the project, such as the folder with its repository."}}
 	return t
@@ -47,14 +47,24 @@ func (s *session) wantedProject(input jsontext.Value) (string, error) {
 		return "", errors.New("this tool takes the full path of a folder, and nothing else")
 	}
 	path := resolved(filepath.Clean(w.Folder))
-	if !within(path, s.job.Folder) {
+	inside := within(path, s.job.Folder)
+	if !inside && !s.job.Anywhere() {
 		return "", fmt.Errorf("this is outside of your folder, %s", s.job.Folder)
 	}
 	if !isFolder(path) {
 		return "", errors.New("there is no such folder")
 	}
+	if !inside && repositories.In(path, resolved(s.runner.Store.Folder)) {
+		return "", errors.New("the settings of Outpost are closed for agents")
+	}
+	if !inside && !mine(path) { // its instructions are told to the agent as those of the person
+		return "", errors.New("this folder belongs to another user of this computer")
+	}
 	return path, nil
 }
+
+// mine is for tests, which can't make something that belongs to someone else.
+var mine = repositories.Mine
 
 func (s *session) goTo(input jsontext.Value) (string, error) {
 	path, err := s.wantedProject(input)
@@ -68,9 +78,12 @@ func (s *session) goTo(input jsontext.Value) (string, error) {
 	if err := s.host.Project(path); err != nil {
 		s.host.Log("The project couldn't be remembered for the next agent: %v", err)
 	}
-	text := ofProject(s.job.Folder, path)
+	text := s.ofProject(path)
 	if text == "" {
 		text = "It has no instructions for agents."
+	}
+	if !within(path, s.job.Folder) {
+		text = fmt.Sprintf("It is outside of the folder of this product, so the next agent doesn't start there.\n\n%s", text)
 	}
 	return fmt.Sprintf("You are in the project %s now.\n\n%s", path, text), nil
 }
@@ -103,6 +116,14 @@ func listed(found repositories.Found) (list []string, more string) {
 
 // largest is how much of a file with instructions is taken.
 const largest = 100_000
+
+// ofProject gives the instructions of a project, also of one outside of the folder for an agent that works anywhere.
+func (s *session) ofProject(path string) string {
+	if s.job.Anywhere() && !within(path, s.job.Folder) {
+		return ofProject(path, path)
+	}
+	return ofProject(s.job.Folder, path)
+}
 
 // ofProject gives the instructions of a project, because Claude Code doesn't read them without the settings of the project. This is outside of the
 // sandbox, so a link that leads out of the project isn't followed, and neither is one that takes the place of a folder on the way to it.

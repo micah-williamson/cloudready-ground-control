@@ -62,6 +62,46 @@ func (r *trial) again(connection int) {
 	r.server.Connected(connection)
 }
 
+// Without the sandbox, an agent of the person can work outside of the folder. The next one starts in there all the same.
+func TestAnAgentThatWorksElsewhere(t *testing.T) {
+	r := set(t, func(s *settings.Settings) { s.Sandbox = protocol.SandboxOff })
+	r.server.Connected(1)
+	docs := r.dirs("docs")[0]
+	outside := filepath.Dir(r.folder)
+	a, _ := r.starts(1)
+	for _, path := range []string{docs, outside} {
+		if err := a.Host.Project(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake.Eventually(t, "the menu says it", func() bool {
+		agents := r.Look().Agents
+		return len(agents) == 1 && agents[0].Folder == settings.Show(outside)
+	})
+	for _, path := range []string{"docs", "", filepath.Join(outside, "nowhere")} {
+		if err := a.Host.Project(path); err == nil {
+			t.Errorf("%q was taken", path)
+		}
+	}
+	if known, err := os.ReadFile(r.store.Projects()); err != nil || !strings.Contains(string(known), docs) || strings.Contains(string(known), `"path":"`+outside+`"`) {
+		t.Errorf("for the next agent, this is remembered: %s %v", known, err)
+	}
+	// What it started with counts, also after the sandbox was turned on
+	if err := r.Change("the sandbox", func(s *settings.Settings) error { return s.SetSandbox("on") }); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(2) // it says hello with the new settings
+	if err := a.Host.Project(outside); err != nil {
+		t.Error(err)
+	}
+	r.stops(1)
+	if a, at := r.starts(2); at != docs {
+		t.Errorf("in %s", at)
+	} else if err := a.Host.Project(outside); err == nil {
+		t.Error("the new one can work outside of the folder")
+	}
+}
+
 func TestWhereAnAgentStarts(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)

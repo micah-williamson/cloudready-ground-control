@@ -370,7 +370,7 @@ func TestRepositoriesThatAreMadeLater(t *testing.T) {
 		if _, err := r.Fetch(t.Context(), folder, "origin"); err == nil {
 			t.Error(what, "was fetched")
 		}
-		if _, err := r.PullRequest(folder, "origin", "main", "", "x", "", false); err == nil || !strings.Contains(err.Error(), "wasn't there when you started") {
+		if _, err := r.PullRequest(t.Context(), folder, "origin", "main", "", "x", "", false); err == nil || !strings.Contains(err.Error(), "wasn't there when you started") {
 			t.Error(what, err)
 		}
 	}
@@ -560,7 +560,7 @@ func TestLoginInTheAddress(t *testing.T) {
 
 func TestPullRequests(t *testing.T) {
 	r := set(t, func(r *try) { hub.Git(t, r.folder, "remote", "add", "hub", "git@github.com:sam/shop.git") })
-	a, err := r.PullRequest("", "hub", "feature", "main", "It's done", "First line\nSecond", false)
+	a, err := r.PullRequest(t.Context(), "", "hub", "feature", "main", "It's done", "First line\nSecond", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestPullRequests(t *testing.T) {
 	if err != nil || !strings.Contains(done.Text, "https://github.com/sam/shop/compare/main...feature?expand=1&title=It%27s+done") {
 		t.Error(done, err)
 	}
-	m, err := r.Merge("", "hub", 7, "squash")
+	m, err := r.Merge(t.Context(), "", "hub", 7, "squash")
 	if err != nil || m.Permission != protocol.AskedPushMain || m.Exact != "gh pr merge 7 --repo github.com/sam/shop --squash" {
 		t.Fatal(m, err)
 	}
@@ -590,11 +590,11 @@ func TestPullRequests(t *testing.T) {
 		t.Errorf("%s", said)
 	}
 	for _, bad := range [][3]string{{"hub", "--web", "x"}, {"hub", "feature", " "}, {"nowhere", "feature", "x"}} {
-		if _, err := r.PullRequest("", bad[0], bad[1], "", bad[2], "", false); err == nil {
+		if _, err := r.PullRequest(t.Context(), "", bad[0], bad[1], "", bad[2], "", false); err == nil {
 			t.Error(bad)
 		}
 	}
-	if _, err := r.Merge("", "hub", 0, ""); err == nil {
+	if _, err := r.Merge(t.Context(), "", "hub", 0, ""); err == nil {
 		t.Error("no number")
 	}
 }

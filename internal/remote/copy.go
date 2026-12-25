@@ -22,6 +22,8 @@ var (
 	pack  = regexp.MustCompile(`^objects/pack/pack-[0-9a-f]+\.(pack|idx|rev)$`)
 )
 
+var errOther = errors.New("another repository is in this place now")
+
 // largestRef is the most that a file for one branch or tag can have. It has 41 or 65 characters, or the name of another one.
 const largestRef = 4 << 10
 
@@ -33,7 +35,7 @@ func (r *Remotes) copied(ctx context.Context, f *repository) (string, error) {
 	}
 	defer from.Close()
 	if is, err := from.Stat("."); err != nil || !os.SameFile(is, f.is) {
-		return "", errors.New("the repository isn't the one that was there when you started")
+		return "", errOther
 	}
 	to := filepath.Join(r.own, "copy-"+filepath.Base(r.path(f)))
 	tables := false

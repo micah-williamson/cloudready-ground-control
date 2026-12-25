@@ -34,9 +34,10 @@ type Job struct {
 	// Address is that of the MCP server for this chat. It has the key in it, which connects one agent, once. It never goes in a log, nor in the
 	// arguments of a program, where others on this computer can see it.
 	Address string
-	// Folder is all that the agent can open, as a full path. It is there.
+	// Folder is all that the agent can open, as a full path. It is there. With Anywhere, it is only where the agent starts.
 	Folder string
-	// Only says that the folder was chosen for this one product, so that nothing outside of it is opened: no Git folder that a worktree in it belongs to.
+	// Only says that the folder was chosen for this one product, so that nothing outside of it is opened: no Git folder that a worktree in it belongs to. With
+	// Anywhere it doesn't count.
 	Only bool
 	// Project is where it starts: a folder in Folder, or Folder itself when none is known.
 	Project string
@@ -50,6 +51,10 @@ type Job struct {
 	// Sandbox is SandboxNone on a system that has none, whatever the settings say.
 	Sandbox protocol.Sandbox
 }
+
+// Anywhere says that this agent works in every project of the person on this computer, and not only in Folder: it is their own, and they turned the sandbox
+// off. The permissions count everywhere. On a system without a sandbox nobody chose that, so Folder is the limit there, as far as Outpost can tell.
+func (j Job) Anywhere() bool { return j.By == "" && j.Sandbox == protocol.SandboxOff }
 
 // AsksRunner says whether a question about this goes to the person who runs the computer, and not to the one of the chat: it is about their login for Git,
 // or theirs for deploying.
@@ -99,8 +104,8 @@ type Host interface {
 	Page(open func() error)
 	// Refused tells of a website that isn't on the list of the person, so that they can add it. An agent chooses these names.
 	Refused(website string)
-	// Project says that the agent works in this folder now, which has to be in Job.Folder. It is remembered for the product, so that the next
-	// agent for it starts there.
+	// Project says that the agent works in this folder now, which has to be in Job.Folder, but with Job.Anywhere. One in there is remembered for the product,
+	// so that the next agent for it starts there.
 	Project(folder string) error
 	// Log writes a line in the log on this computer.
 	Log(format string, values ...any)

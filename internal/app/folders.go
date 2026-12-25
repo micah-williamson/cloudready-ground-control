@@ -105,8 +105,10 @@ func (a App) asksFolder(ctx context.Context, s settings.Settings, id, name strin
 	var trouble error
 	for {
 		title := fmt.Sprintf("Where are the projects of %s?\nIts agents see only this folder. No other product can be in it.", name)
-		if noSandbox() || s.Sandbox == protocol.SandboxOff {
-			title = fmt.Sprintf("Where are the projects of %s?\nIts agents work in this folder. Without the sandbox, they can open whatever you can.", name)
+		if noSandbox() {
+			title = fmt.Sprintf("Where are the projects of %s?\nIts agents work in this folder. Without a sandbox, they can open whatever you can.", name)
+		} else if s.Sandbox == protocol.SandboxOff {
+			title = fmt.Sprintf("Where are the projects of %s?\nIts agents start in this folder. Without the sandbox, they can open whatever you can.", name)
 		}
 		for i, one := range list {
 			title += fmt.Sprintf("\n  %d  %s\n     %s", i+1, settings.Show(one.Path), one.Says)

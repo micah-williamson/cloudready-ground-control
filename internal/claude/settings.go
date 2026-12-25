@@ -177,17 +177,29 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	} else {
 		say("Outpost started you for one chat in CloudReady. The computer that you are on belongs to someone else, who shares it with the person of your chat. There is no terminal: the person only sees what you say with the cloudready tools, and can't open anything on this computer.\n")
 	}
-	say("- Your folder: %s.", job.Folder)
+	anywhere := job.Anywhere()
+	if anywhere {
+		say("- You start in %s, the folder of the product of this chat.", job.Folder)
+		say("- There is no sandbox. The folder is where you start, and not a limit: when the work needs it, you can read, change, commit and push in every other project of the person on this computer too. What you may do is below, and counts everywhere. Before you work in a project outside of the folder, call the tool %s of %s with its full path. Leave alone what the work doesn't need. The settings of Outpost are closed. Your tools for files can't change .git, .mcp.json and the settings of Claude Code in any project.", projectTool.Name, own)
+	} else {
+		say("- Your folder: %s. Only work in there.", job.Folder)
+	}
 	list, more := listed(found)
 	alone := len(list) == 0 || len(list) == 1 && list[0] == job.Folder // the folder is the project
 	say("- The chat is about the product %q.", job.Product.Name)
+	next := "The next agent for this product starts there."
+	if anywhere {
+		next = "The next agent for this product starts there when it is in the folder of the product."
+	}
 	switch {
 	case at != job.Folder:
-		say("- You are in the project %s. When the work turns out to be in another one, first call the tool %s of %s with its folder. The next agent for this product starts there.", at, projectTool.Name, own)
+		say("- You are in the project %s. When the work turns out to be in another one, first call the tool %s of %s with its folder. %s", at, projectTool.Name, own, next)
 	case !alone:
-		say("- It isn't known which project belongs to it, so you are in the folder of all of them. Before you work on something, find the project that it is about, and call the tool %s of %s with its folder. If you can't tell, ask in the chat. The next agent for this product starts there.", projectTool.Name, own)
+		say("- It isn't known which project belongs to it, so you are in the folder of all of them. Before you work on something, find the project that it is about, and call the tool %s of %s with its folder. If you can't tell, ask in the chat. %s", projectTool.Name, own, next)
 	}
-	if all, err := os.ReadDir(job.Folder); err == nil && len(all) == 0 {
+	if all, err := os.ReadDir(job.Folder); err == nil && len(all) == 0 && anywhere {
+		say("- Nothing is in this folder yet. When the work is about a repository that isn't on this computer, clone it into a folder of its own there.")
+	} else if err == nil && len(all) == 0 {
 		whose := "the person can clone it there themselves"
 		if job.By != "" {
 			whose = "only who runs this computer can clone it there"
@@ -196,6 +208,9 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 	}
 	if !alone {
 		say("- You can work in all projects in your folder. The repositories in it: %s%s.", strings.Join(list, ", "), more)
+	}
+	if box == nil && !anywhere {
+		say("- There is no sandbox here, and your folder is the limit all the same. The tools of %s refuse everything outside of it.", own)
 	}
 	if box != nil {
 		say("- You and your commands are in a sandbox. Other folders, the home folder and logins are closed, and that is on purpose. The home folder that commands see is empty, and it is thrown away at the end, like /tmp.")
@@ -213,14 +228,22 @@ func instructions(job agents.Job, found repositories.Found, at string, box sandb
 			say("- For a page that the person should look at, use a port from %s to %s (OUTPOST_PORTS). They open it as http://%s:%s, on this computer only.", port(ports[0]), port(ports[len(ports)-1]), cmp.Or(box.Limits().Address, "127.0.0.1"), port(ports[0]))
 		}
 	}
-	say("- `git push` doesn't work. Use the tools of %s instead: push for one branch, pull_request, merge, and fetch when `git fetch` wants a login. They work for any repository that was there when you started, and its worktrees. Hooks before a push don't run there, so run such checks yourself.", own)
+	where := "They work for any repository in your folder that was there when you started, and its worktrees."
+	if anywhere {
+		where = "They work for the repositories of the person on this computer, wherever they are, also for one that you just cloned: give them the full path of a folder in it. They go to the address that the remote has at that moment. When one can't be used, such as after git clone --shared or git init --separate-git-dir, they say why."
+	}
+	say("- `git push` doesn't work. Use the tools of %s instead: push for one branch, pull_request, merge, and fetch when `git fetch` wants a login. %s Hooks before a push don't run there, so run such checks yourself.", own, where)
 	say("- If you make a file that the person's own tools run later, such as .mcp.json or .claude/settings.json, or a new clone or worktree, tell them.")
 	say("\n# What you may do\n")
+	files := "Read and change files in your folder"
+	if anywhere {
+		files = "Read and change files, in your folder and elsewhere"
+	}
 	for _, one := range []struct {
 		what string
 		of   protocol.Asked
 		is   protocol.Permission
-	}{{"Read and change files in your folder", protocol.AskedEdit, p.Edit}, {"Run commands", protocol.AskedCommands, p.Commands},
+	}{{files, protocol.AskedEdit, p.Edit}, {"Run commands", protocol.AskedCommands, p.Commands},
 		{"Make branches and commits", protocol.AskedCommit, p.Commit}, {"Push branches and make pull requests", protocol.AskedPullRequest, p.PullRequest},
 		{"Push to main, master or the default branch, and merge pull requests", protocol.AskedPushMain, p.PushMain},
 		{"Deploy or publish", protocol.AskedDeploy, p.Deploy}} {

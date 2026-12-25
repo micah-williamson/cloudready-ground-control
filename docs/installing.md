@@ -59,7 +59,7 @@ foreach ($old in 'cloudready-outpost\outpost.exe', 'ground-control\ground-contro
 What to do with the result:
 
 - **Claude Code is missing or older.** Install it as [its guide](https://code.claude.com/docs/en/setup) says, or run `claude update`. If it isn't logged in, run `claude` and then `/login`.
-- **On Windows,** the sandbox needs Windows 11, version 24H2 (build 26100) or later, with the updates of October 2026 or later, and PowerShell 7 or Git for Windows 2.98 or later. Windows Server has none. Without the sandbox, agents can open whatever you can, so decide first whether to continue. See [The sandbox on Windows](building.md#the-sandbox-on-windows).
+- **On Windows,** the sandbox needs Windows 11, version 24H2 (build 26100) or later, with the updates of October 2026 or later, and PowerShell 7 or Git for Windows 2.98 or later. Windows Server has none. Without the sandbox, commands of agents can open whatever you can, so decide first whether to continue. See [The sandbox on Windows](building.md#the-sandbox-on-windows).
 - **`outpost` is there.** Run `outpost status`. If the computer is connected already, there is nothing to install. To update, see [Update](#update).
 - **`ground-control` is there.** That is version 0.1, which was called Ground Control. Outpost doesn't take over its settings or login. An agent says what it found, and asks before it removes it. To remove it, run `ground-control uninstall` with its full path, then delete the program.
 

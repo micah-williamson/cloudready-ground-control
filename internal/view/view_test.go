@@ -213,6 +213,9 @@ func TestSettings(t *testing.T) {
 		if all[0].Word != want || all[0].Gray != (sandbox == protocol.SandboxNone) || !all[1].Gray || !all[2].Gray || !all[3].Gray {
 			t.Errorf("%s: %+v", sandbox, all)
 		}
+		if notes := Of(s).Settings.Sandbox.Notes; (len(notes) == 1 && strings.Contains(notes[0], "every project")) != (sandbox == protocol.SandboxOff) {
+			t.Errorf("%s: %q", sandbox, notes)
+		}
 	}
 }
 

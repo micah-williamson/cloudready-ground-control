@@ -6,6 +6,11 @@
 //
 // The addresses are those that were in the folder before the agent started, and a repository that it makes itself can't be pushed. For the next agent
 // that one was there before, so an agent can still leave a repository with an address of its choice for a later one.
+//
+// Without the sandbox, an agent of the person works in all of their repositories, see Everywhere. What is given up then is where an address comes from: it can
+// be from the agent. Nothing would be won by refusing that, because commands without a sandbox can open the login by themselves. All else stays: git doesn't run
+// in the repository, so its hooks, programs and links count for nothing, the address has to lead to another computer, and each push has its permission. The question
+// about it names the address, and an answer only counts for that one.
 package remote
 
 import (
@@ -36,6 +41,10 @@ type Remotes struct {
 	own          string // a folder that the agent can't open
 	found        repositories.Found
 	repositories []*repository
+	inFolder     int // how many of them Look was given. They are the first
+	everywhere   bool
+	closed       string     // the folder that Everywhere leaves out
+	numbers      sync.Mutex // for the repositories, which Everywhere adds to
 	mu           sync.Mutex // one at a time: they share the folder
 }
 
@@ -108,19 +117,39 @@ func Look(ctx context.Context, own string, found repositories.Found) (*Remotes, 
 		places <- struct{}{}
 		looking.Go(func() {
 			defer func() { <-places }()
-			ctx, done := context.WithTimeout(ctx, longest)
-			defer done()
-			if one.broken = r.look(ctx, one); ctx.Err() != nil {
-				one.broken = fmt.Errorf("looking at the settings of %s took too long", one.git)
-			}
+			one.broken = r.look(ctx, one)
 		})
 	}
 	looking.Wait()
+	r.inFolder = len(r.repositories)
 	return r, ctx.Err()
 }
 
+// Everywhere is for an agent of the person without the sandbox. It adds all repositories of the person on this computer, wherever they are, and those that are
+// made while the agent runs, but none in the folder `closed`. They aren't searched for: each is looked at when the agent names it.
+//
+// What was there before the agent started doesn't count then, also not in its folder. Outpost can't know that about a repository that it sees for the first
+// time, and an agent that can change all files can make an old one look like it. So the address is the one of this moment. The person is asked about exactly
+// that one, and when it is another one by the time of the push, nothing is pushed.
+func (r *Remotes) Everywhere(closed string) {
+	if real, err := filepath.EvalSymlinks(closed); err == nil {
+		closed = real
+	}
+	r.everywhere, r.closed = true, closed
+}
+
 // look reads the settings of one repository.
-func (r *Remotes) look(ctx context.Context, one *repository) (err error) {
+func (r *Remotes) look(ctx context.Context, one *repository) error {
+	ctx, done := context.WithTimeout(ctx, longest)
+	defer done()
+	err := r.read(ctx, one)
+	if ctx.Err() != nil {
+		return fmt.Errorf("looking at the settings of %s took too long", one.git)
+	}
+	return err
+}
+
+func (r *Remotes) read(ctx context.Context, one *repository) (err error) {
 	if find("git") == "" {
 		return errors.New("git isn't installed on this computer")
 	}
@@ -248,10 +277,13 @@ func away(address string) bool {
 func shown(address string) string { return logins.ReplaceAllString(address, "://") }
 
 // repository gives the one that a folder is in. Without a folder, it is the only one that there is. Whatever an agent does to the folders meanwhile, this
-// can only give one that was there before it started.
-func (r *Remotes) repository(path string) (*repository, error) {
+// can only give one that was there before it started, but with Everywhere.
+func (r *Remotes) repository(ctx context.Context, path string) (*repository, error) {
 	if path == "" {
-		if len(r.repositories) == 1 {
+		if r.inFolder == 1 {
+			if r.everywhere {
+				return r.now(ctx, r.repositories[0].path)
+			}
 			return r.repositories[0], r.repositories[0].broken
 		}
 		path = r.found.Folder
@@ -265,6 +297,9 @@ func (r *Remotes) repository(path string) (*repository, error) {
 	path, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, errors.New("this folder isn't there")
+	}
+	if r.everywhere {
+		return r.now(ctx, path)
 	}
 	if !within(path, r.found.Folder) {
 		return nil, fmt.Errorf("this is outside of your folder, %s", r.found.Folder)
@@ -296,8 +331,59 @@ func (r *Remotes) repository(path string) (*repository, error) {
 	return nil, fmt.Errorf("%s isn't in a repository", path)
 }
 
-func (r *Remotes) find(path, name string) (*repository, addresses, error) {
-	f, err := r.repository(path)
+// now gives a repository as it is at this moment, for Everywhere. Nothing of an earlier look counts: an agent can move a repository, delete it, and clone another
+// one to the same place, which can even get the same number from the file system. So what is pushed always goes to the address that belongs to it now.
+//
+// It has to be the person's own. git doesn't work in one of another user of the computer either, because its settings are from them.
+func (r *Remotes) now(ctx context.Context, path string) (*repository, error) {
+	at := path
+	for {
+		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
+			break
+		}
+		if filepath.Dir(at) == at {
+			return nil, fmt.Errorf("%s isn't in a repository", path)
+		}
+		at = filepath.Dir(at)
+	}
+	place, err := repositories.At(at)
+	if err != nil {
+		return nil, fmt.Errorf("the repository in %s can't be used: %w", at, err)
+	}
+	if repositories.In(place.Path, r.closed) || repositories.In(place.Common, r.closed) {
+		return nil, errors.New("the settings of Outpost are closed for agents")
+	}
+	if !mine(place.Common) || !mine(filepath.Join(place.Common, "config")) {
+		return nil, fmt.Errorf("the repository in %s belongs to another user of this computer, so Outpost doesn't use the login of the person for it", at)
+	}
+	one := &repository{path: place.Path, git: place.Common, remotes: map[string]addresses{}}
+	if place.Worktree {
+		if main, err := repositories.At(filepath.Dir(place.Common)); err == nil && main.Common == place.Common {
+			one.path = main.Path
+		}
+	}
+	if err := r.look(ctx, one); err != nil {
+		return nil, err
+	}
+	// Only the number is taken over, for the copy that was made of it, so that the next push is quick. The copy is brought up to date each time
+	r.numbers.Lock()
+	defer r.numbers.Unlock()
+	for _, known := range r.repositories {
+		if known.git == one.git && known.is != nil && os.SameFile(known.is, one.is) && known.format == one.format {
+			one.number = known.number
+			return one, nil
+		}
+	}
+	one.number = len(r.repositories)
+	r.repositories = append(r.repositories, one)
+	return one, nil
+}
+
+// mine is for tests, which can't make something that belongs to someone else.
+var mine = repositories.Mine
+
+func (r *Remotes) find(ctx context.Context, path, name string) (*repository, addresses, error) {
+	f, err := r.repository(ctx, path)
 	if err != nil {
 		return nil, addresses{}, err
 	}
@@ -305,6 +391,9 @@ func (r *Remotes) find(path, name string) (*repository, addresses, error) {
 		return f, addresses{}, fmt.Errorf("the settings of git in %s have a program for a remote (uploadpack or vcs). Outpost doesn't push from such a folder", f.path)
 	}
 	a, ok := f.remotes[name]
+	if !ok && r.everywhere {
+		return f, a, fmt.Errorf("%s has no remote with this name", f.path)
+	}
 	if !ok {
 		return f, a, fmt.Errorf("%s had no remote with this name when you started. One that was added later doesn't count", f.path)
 	}
@@ -318,7 +407,7 @@ func (r *Remotes) find(path, name string) (*repository, addresses, error) {
 
 // Push checks a push of one branch. main, master and the default branch of the remote have a permission of their own.
 func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace bool) (*Action, error) {
-	f, a, err := r.find(path, name)
+	f, a, err := r.find(ctx, path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +466,7 @@ func (r *Remotes) Push(ctx context.Context, path, name, branch string, replace b
 			return Done{}, err
 		}
 		return Done{
-			Text:   strings.TrimSpace(fmt.Sprintf("Pushed %s to %s, at %.12s.\n%s", branch, name, commit, said)),
+			Text:   strings.TrimSpace(fmt.Sprintf("Pushed %s to %s (%s), at %.12s.\n%s", branch, name, shown(a.push), commit, said)),
 			Folder: cmp.Or(path, f.path),
 			Then:   fmt.Sprintf("git update-ref refs/remotes/%s/%s %s", name, branch, commit),
 		}, nil
@@ -409,7 +498,7 @@ func (r *Remotes) there(ctx context.Context, address string) (branches map[strin
 
 // Fetch gets all branches and tags of a remote. It gives them to the agent in a file, because git can't run in its folder here.
 func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
-	f, a, err := r.find(path, name)
+	f, a, err := r.find(ctx, path, name)
 	if err != nil {
 		return Done{}, err
 	}
@@ -481,8 +570,8 @@ func (r *Remotes) Fetch(ctx context.Context, path, name string) (Done, error) {
 }
 
 // PullRequest checks one on GitHub, for a branch that was pushed.
-func (r *Remotes) PullRequest(path, name, branch, base, title, body string, draft bool) (*Action, error) {
-	f, a, err := r.find(path, name)
+func (r *Remotes) PullRequest(ctx context.Context, path, name, branch, base, title, body string, draft bool) (*Action, error) {
+	f, a, err := r.find(ctx, path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -521,8 +610,8 @@ func (r *Remotes) PullRequest(path, name, branch, base, title, body string, draf
 }
 
 // Merge checks merging a pull request. It is as much as a push to main.
-func (r *Remotes) Merge(path, name string, number int, how string) (*Action, error) {
-	f, a, err := r.find(path, name)
+func (r *Remotes) Merge(ctx context.Context, path, name string, number int, how string) (*Action, error) {
+	f, a, err := r.find(ctx, path, name)
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +675,14 @@ func (r *Remotes) take(ctx context.Context, repository string, f *repository, re
 	if err != nil {
 		return "", err
 	}
-	return r.out(ctx, repository, "file", append(append(args, "--", from), refs...)...)
+	said, err := r.out(ctx, repository, "file", append(append(args, "--", from), refs...)...)
+	if err != nil {
+		if _, is := os.Lstat(filepath.Join(f.git, "objects", "info", "alternates")); is == nil {
+			err = fmt.Errorf("%w. This repository has only a part of its commits, and the rest is in another one, such as after git clone --shared. Outpost only takes what is "+
+				"really in it. `git repack -a -d` and then deleting .git/objects/info/alternates gives it all of them", err)
+		}
+	}
+	return said, err
 }
 
 func (r *Remotes) git(ctx context.Context, repository string, args ...string) (string, error) {

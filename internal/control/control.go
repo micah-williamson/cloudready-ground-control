@@ -1251,7 +1251,15 @@ type host struct {
 
 // Project is where the agent says that it works now.
 func (h host) Project(folder string) error {
-	found, err := within(h.a.folder, folder)
+	h.c.mu.Lock()
+	in, anywhere, elsewhere := h.a.folder, agents.Job{By: h.a.by, Sandbox: h.c.sandbox(h.a.settings)}.Anywhere(), false
+	h.c.mu.Unlock()
+	found, err := within(in, folder) // the disk can be slow
+	if err != nil && anywhere {
+		if real, wrong := within(folder, folder); wrong == nil {
+			found, err, elsewhere = real, nil, true
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -1264,6 +1272,9 @@ func (h host) Project(folder string) error {
 		h.a.project = found
 		h.c.log("%s works in %s now", h.a.called(), settings.Show(found))
 		h.c.tell()
+	}
+	if elsewhere { // the next agent starts in the folder of its product
+		return nil
 	}
 	if err := h.c.projects.set(h.a.product.ID, found); err != nil {
 		h.c.log("The list of projects couldn't be saved: %v", err)

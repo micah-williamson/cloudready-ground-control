@@ -395,7 +395,7 @@ Opens a connection, and says all that CloudReady knows about the computer.
 | `products` | At most 50: those that the person at this computer knows of. See below |
 | `permissions` | What the person chose. All eight are always there |
 | `othersMay` | What happens when an agent of someone else wants to push to main or merge (`pushMain`), or to deploy (`deploy`): `runner`, who runs the computer is asked, `person`, the person of the chat is asked, or `never` |
-| `sandbox` | `on`, `off`, or `none` on a system that has none |
+| `sandbox` | `on`, `off`, or `none` on a system that has none. With `off`, agents of the person who runs this computer work and push in all of that person's projects on it, and not only in the folder of the product. Agents of others don't run then |
 | `agentLimit` | How many agents can be there at a time, 1 to 50 |
 | `prompt` | As in [`prompt`](#prompt) |
 | `agents` | At most 100: `start`, `state` and `reason` as in [`agent`](#agent). Those that are here, and those that ended without a message about it having arrived |
@@ -410,12 +410,14 @@ Opens a connection, and says all that CloudReady knows about the computer.
 
 **`never` in `permissions` counts for everyone:** `othersMay` can't give more. What is `allow` there is still asked about for agents of others when it is about pushing to main or deploying.
 
+**All permissions count wherever an agent works.** With the sandbox off, the `folder` of an [`ask`](#ask) can be outside of the one of the product: it is the real one of the repository.
+
 **The names of the folders and the permissions are sent so that CloudReady can show them**, such as "On office-desktop, in ~/products/cloudready". It can't change them. Nothing else about the files is in a message, apart from what an [`ask`](#ask) shows. What isn't sent: the lists of websites, what the browser that agents can open may reach, and which logins were opened for deploying. An [`ask`](#ask) only names of what kind those are, such as "AWS".
 
 | Permission | Can be | About |
 | --- | --- | --- |
 | `newChat` | `allow`, `ask` | Start an agent for a new chat. `ask` comes up on the desktop |
-| `edit` | `allow`, `ask`, `never` | Read and edit files in the folder |
+| `edit` | `allow`, `ask`, `never` | Read and edit files in the folder. With `sandbox` `off`, also elsewhere |
 | `commands` | `allow`, `ask`, `never` | Run commands |
 | `internet` | `allow`, `listed`, `never` | Use the internet. `listed` is "Only these websites" |
 | `commit` | `allow`, `ask`, `never` | Create branches and commits |

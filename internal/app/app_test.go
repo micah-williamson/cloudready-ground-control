@@ -290,6 +290,8 @@ func TestWhatTheSandboxLacks(t *testing.T) {
 	has(t, r.must("status"), why)
 	if said := r.must("permissions", "--sandbox", "off"); strings.Contains(said, why) {
 		t.Errorf("the sandbox is off, and it says:\n%s", said)
+	} else if !noSandbox() {
+		has(t, said, "work and push in every project on this computer")
 	}
 	has(t, r.must("permissions", "--sandbox", "on"), why)
 	r.Problems = func(context.Context) []sandbox.Problem { return nil }

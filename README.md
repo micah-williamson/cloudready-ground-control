@@ -10,7 +10,7 @@ Outpost runs on your computer and starts a coding agent for each new chat in [Cl
 - **Your permissions.** You decide what agents may do, such as pushing branches or deploying. The settings are stored on your computer, and CloudReady can't change them.
 - **A folder for each product.** You choose it once, such as `~/dev/shop`. An agent starts in the project of its chat and can work across the others in that folder.
 - **Your starting prompt.** Tell every agent what this computer has, such as a graphics card, and [what they can try](#the-starting-prompt).
-- **Sandboxed.** Agents work in that folder, without access to your other files and logins.
+- **Sandboxed.** Agents work in that folder, without access to your other files and logins. You can turn it off for your own agents, and they [work in all of your projects](#without-the-sandbox).
 - **Docker included.** Agents build, run and push images in their sandbox, without access to the Docker of your computer. On Linux.
 - **Guarded browser.** Agents show you their work in a browser window that is separate from yours. On Linux.
 - **Take over from a terminal.** A chat whose agent runs in a terminal can move to Outpost. The old agent hands over its work.
@@ -54,7 +54,7 @@ CloudReady can only send a small, fixed set of messages. None of them can contai
 
 Each product that a computer is connected to has a folder of its own there. `outpost install` takes the folder that you run it in, or the one after `--folder`. When you connect another product later, under Outposts in its settings in CloudReady, Outpost asks on your desktop whether to connect it, who can use it, and for its folder. `outpost connect` asks the same in a terminal.
 
-- **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products.
+- **Every agent of a product can open everything in its folder**, including keys in files such as `.env`. With the sandbox on, it sees nothing of your other products. [Without it](#without-the-sandbox), the folder is only where your agents start.
 - **No other product can be in it, in a folder in it, or around it**, also not through a link. Outpost suggests a new one, such as `~/products/shop`. It only moves your projects when you say so, and never copies or deletes them.
 - **To change it**, choose "Folders" in the settings of Outpost, or run `outpost folders`. Your agents that run keep the earlier one until you [restart them](#after-a-change), and those of others stop.
 - **After an update from Outpost 0.3**, your products go on in the one folder that they share, for your own agents only. Their agents can open each other's projects until you give each product its own. When a product worked in one project there, and all worktrees of that are in it, Outpost suggests that project.
@@ -162,7 +162,7 @@ When a chat is connected to Claude Code in a terminal on the same computer, Clou
 
 After you choose "Migrate" in the chat, or the agent in the window of Outpost, the old agent finishes its task and writes a handover. A new agent starts, reads it, and takes over when it is ready. Then Outpost asks the program in the terminal to end. If anything fails before that, the old agent stays and continues.
 
-The new agent starts in the folder of the old one when that is inside [your folder](#the-folder-of-a-product), and in your folder otherwise. Taking over gives it no access to anything outside of your folder.
+The new agent starts in the folder of the old one when that is inside [your folder](#the-folder-of-a-product), and in your folder otherwise. Taking over gives it no access to anything outside of your folder that it wouldn't have otherwise.
 
 - Outpost looks at the programs of your user account to find Claude Code. It sends CloudReady only a hash of the key that each one connected with, never a command line, path or process number.
 - When one of them is connected to your CloudReady and waits for you in its terminal, the chat says so: for a permission, an answer or a dialog. What it asks isn't sent. If you move one that waits, it moves at once: it can't write a handover, and its open question is lost.
@@ -176,7 +176,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 | Permission | Default |
 | --- | --- |
 | Start an agent for a new chat | Allow |
-| Read and edit files in the folder | Allow |
+| Read and edit files in the folder, or [everywhere](#without-the-sandbox) with the sandbox off | Allow |
 | Run commands | Allow |
 | Create branches and commits | Allow |
 | Push branches and create pull requests | Allow |
@@ -231,6 +231,19 @@ The sandbox is on by default.
 | Browser, public internet | Never, Ask, Allow | Ask |
 
 It uses [bubblewrap](https://github.com/containers/bubblewrap) and [pasta](https://passt.top) on Linux, Seatbelt on macOS, and the process sandbox of Windows 11. Older versions of Windows and Windows Server have no sandbox, and agents run without one there.
+
+### Without the sandbox
+
+You can turn it off, in the settings of Outpost or with `outpost permissions --sandbox off`. Then your agents work in every project of yours on this computer, and are told so from the start. The folder of the product is only where they start.
+
+- **They can push, fetch, create pull requests and merge in your repositories**, wherever they are, also in one that they just cloned. Outpost doesn't search your disk for them: the agent names one. A few kinds can't be used, and the agent is told why: those made with `git clone --shared` or `git init --separate-git-dir`, and the main folder of one that has its Git folder in `.bare`. Worktrees work.
+- **Your permissions count everywhere.** When "Push to main or master, and merge" is Ask, you are asked for each repository, and the question names its folder and address. When it is Never, it is refused.
+- **What you give up:** a command can open whatever you can, also your logins, and a script can go around the permissions. The address of a repository can also come from the agent, and not from you. The tools of an agent for files can change the settings of your other programs, such as `~/.gitconfig`, also when "Run commands" is Ask or Never. Set "Read and edit files" to Ask if you want to see each change.
+- **What stays:** Outpost never runs Git in the repository that an agent names, so its hooks, its Git settings and links in it do nothing with your login. It only pushes to `https`, `http` and `ssh` addresses, and only from repositories that are yours and not of another user of the computer. It pushes to the address that the repository has at that moment. When you are asked, the question shows that address, and your answer doesn't count for another one. The tools of an agent for files can't change `.git`, `.mcp.json` and the settings of Claude Code in any project, and can't open those of Outpost.
+- **Agents of others** always need the sandbox, and stay in the folder of their product.
+- **A change counts for agents that start afterwards.** One that runs keeps what it started with until you [restart it](#after-a-change), in both directions.
+
+On a system that has no sandbox, you didn't choose to go without. So the tools of Outpost stay in the folder there, but commands can open whatever you can.
 
 ### Guarded browser
 

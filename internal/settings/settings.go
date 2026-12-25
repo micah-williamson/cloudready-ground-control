@@ -117,6 +117,14 @@ var Choices = []Choice{
 		protocol.Ask, func(s *Settings) *protocol.Permission { return &s.BrowserInternet }},
 }
 
+// With gives the choice with the labels that fit this sandbox: without one, agents of the person work in files everywhere, and it counts there too.
+func (c Choice) With(sandbox protocol.Sandbox) Choice {
+	if c.Flag == "edit" && sandbox == protocol.SandboxOff {
+		c.Label, c.Menu = "Read and edit files", "Read and edit files"
+	}
+	return c
+}
+
 // ForOthers says that the choice is about agents of others.
 func (c Choice) ForOthers() bool { return strings.HasPrefix(c.Flag, "others-") }
 

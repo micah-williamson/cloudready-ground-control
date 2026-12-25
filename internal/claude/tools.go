@@ -98,9 +98,9 @@ func (s *session) check(ctx context.Context, name string, input jsontext.Value) 
 	case "push":
 		a, err = s.remotes.Push(ctx, w.Folder, w.Remote, w.Branch, w.Replace)
 	case "pull_request":
-		a, err = s.remotes.PullRequest(w.Folder, w.Remote, w.Branch, w.Base, w.Title, w.Body, w.Draft)
+		a, err = s.remotes.PullRequest(ctx, w.Folder, w.Remote, w.Branch, w.Base, w.Title, w.Body, w.Draft)
 	case "merge":
-		a, err = s.remotes.Merge(w.Folder, w.Remote, w.Number, w.How)
+		a, err = s.remotes.Merge(ctx, w.Folder, w.Remote, w.Number, w.How)
 	case "fetch":
 	default:
 		err = fmt.Errorf("there is no tool %q", name)
@@ -120,7 +120,7 @@ func (s *session) allowTool(ctx context.Context, name string, input jsontext.Val
 		if _, err := s.wantedProject(input); err != nil {
 			return no("%v", err)
 		}
-		return verdict{allow: true} // the agent can open all of the folder anyway
+		return verdict{allow: true} // the agent can open all of it anyway
 	}
 	_, a, err := s.check(ctx, name, input)
 	if err != nil {

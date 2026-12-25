@@ -8,6 +8,8 @@ Runs an agent and its commands with access to one folder, which can have many pr
 | Sandboxed | The agent and its commands | Its commands | The agent and its commands |
 | Other local servers | Blocked | Reachable | Blocked |
 
+Without it, the agent isn't in a box at all. See [Without the sandbox](../../README.md#without-the-sandbox) for what still holds then.
+
 ## Usage
 
 - Call `sandbox.Hook()` first in `main`, and build with `CGO_ENABLED=0` on Linux.

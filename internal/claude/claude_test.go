@@ -78,6 +78,7 @@ type host struct {
 	running  int
 	keys     int
 	asked    []string
+	askedIn  []string // the folder of each question
 	why      []string // what was said about each question, such as "deploy npm publish, commit git commit"
 	log      []string
 	working  []bool
@@ -123,7 +124,7 @@ func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string,
 		return agents.Answer{}, agents.ErrTooLong
 	}
 	h.mu.Lock()
-	h.asked = append(h.asked, string(of)+": "+exact)
+	h.asked, h.askedIn = append(h.asked, string(of)+": "+exact), append(h.askedIn, folder)
 	var reasons []string
 	for _, w := range why {
 		reasons = append(reasons, strings.TrimSpace(string(w.Permission)+" "+strings.Join(w.Found, " and ")))

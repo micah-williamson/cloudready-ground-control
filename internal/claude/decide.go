@@ -15,6 +15,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/commands"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
+	"github.com/oknormal/cloudready-outpost/internal/repositories"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
 )
 
@@ -137,6 +138,9 @@ func (s *session) command(ctx context.Context, tool string, input jsontext.Value
 	}
 	f := look(tool, command)
 	use := "Use the tool %s of " + own + " for this. In a command it has no login."
+	if s.box == nil {
+		use = "Use the tool %s of " + own + " for this. It goes by what the person allows, and a command doesn't."
+	}
 	switch {
 	case f.Push:
 		return no(use, "push")
@@ -246,7 +250,7 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 	if runtime.GOOS == "windows" && s.box != nil && within(path, resolved(s.shared)) {
 		return verdict{allow: true}
 	}
-	if within(path, resolved(s.runner.Store.Folder)) {
+	if repositories.In(path, resolved(s.runner.Store.Folder)) {
 		return no("The settings of Outpost are closed for agents.")
 	}
 	if change && protected(path) {
@@ -263,7 +267,7 @@ func (s *session) file(ctx context.Context, input jsontext.Value, change bool) v
 	if s.box != nil && !s.box.Limits().AgentOutside && within(path, "/tmp") && err == nil && !within(path, resolved(home)) { // which is one of its own
 		return verdict{allow: true}
 	}
-	if s.job.Sandbox == protocol.SandboxOff {
+	if s.job.Anywhere() {
 		if !change && s.job.Settings.Permissions.Edit == protocol.Ask {
 			return verdict{allow: true}
 		}

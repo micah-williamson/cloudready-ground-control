@@ -210,8 +210,10 @@ func (f Folders) Make(p Place) (undo func(), err error) {
 // PlaceQuestion asks for the folder of a product: this one, another one, or not now. `trouble` says why the one that was chosen before can't be used.
 func PlaceQuestion(s settings.Settings, name string, p Place, trouble error, noSandbox bool) ask.Question {
 	text := "Its agents see only this folder. No other product can be in it."
-	if noSandbox || s.Sandbox == protocol.SandboxOff {
-		text = "Its agents work in this folder. Without the sandbox, they can open whatever you can."
+	if noSandbox {
+		text = "Its agents work in this folder. Without a sandbox, they can open whatever you can."
+	} else if s.Sandbox == protocol.SandboxOff {
+		text = "Its agents start in this folder. Without the sandbox, they can open whatever you can."
 	}
 	folder := &ask.Folder{Text: text, Path: settings.Show(p.Path), Says: strings.TrimSpace(p.Says + opened(s, p.Path, noSandbox))}
 	if trouble != nil {

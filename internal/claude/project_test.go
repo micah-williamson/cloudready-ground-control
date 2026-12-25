@@ -113,6 +113,7 @@ func TestAnAnswerIsForOneRepository(t *testing.T) {
 
 func TestProjectsThatAreRefused(t *testing.T) {
 	r, site := projects(t, false)
+	r.job.Sandbox = protocol.SandboxNone // where the folder is the limit
 	link(t, filepath.Join(r.home, ".ssh"), filepath.Join(r.folder, "link"))
 	r.write(".ssh/CLAUDE.md", "SECRET")
 	r.start()

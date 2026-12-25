@@ -424,6 +424,9 @@ func (a App) advise(s settings.Settings) {
 	fmt.Fprintln(a.Out)
 	if s.Sandbox == protocol.SandboxOff || noSandbox() {
 		fmt.Fprintln(a.Out, "Without the sandbox, an agent can open whatever you can, push to main with a script, and change these settings.")
+		if !noSandbox() {
+			fmt.Fprintln(a.Out, "Your agents are told that they can work and push in every project on this computer. What you allow counts there too.")
+		}
 	} else {
 		fmt.Fprintln(a.Out, "The sandbox keeps commands in the folder. It catches mistakes and most tricks, but it isn't a guarantee.")
 	}
@@ -677,6 +680,9 @@ func (a App) show(s settings.Settings) {
 	fmt.Fprintln(a.Out, "What agents may do:")
 	for _, c := range settings.Choices {
 		if !c.InSandbox() {
+			if !noSandbox() {
+				c = c.With(s.Sandbox)
+			}
 			line(c.Label, c.Word(c.Get(s)))
 		}
 	}
@@ -686,7 +692,7 @@ func (a App) show(s settings.Settings) {
 	if noSandbox() {
 		on = "No sandbox on this system"
 	} else if s.Sandbox == protocol.SandboxOff {
-		on = "Off, so the ones below don't count"
+		on = "Off: they work in all of your projects, and the ones below don't count"
 	}
 	line("Keep agents in the folder of Outpost", on)
 	for _, c := range settings.Choices {

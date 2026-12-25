@@ -16,6 +16,12 @@ func own(info os.FileInfo) bool {
 	return ok && int(st.Uid) == os.Getuid()
 }
 
+// Mine says whether something belongs to the person who runs this, and not to another user of the computer.
+func Mine(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && own(info)
+}
+
 // closed says that its names can be read, but not what is in it, or the other way round.
 func closed(info os.FileInfo) bool {
 	return os.Getuid() != 0 && own(info) && info.Mode()&0o500 != 0o500

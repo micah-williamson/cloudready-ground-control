@@ -106,9 +106,12 @@ func settingsOf(s control.State) Settings {
 		}
 	}
 	v.Sandbox.Settings = []Setting{sandbox(s)}
+	if s.Sandbox == protocol.SandboxOff {
+		v.Sandbox.Notes = []string{"Your agents can work and push in every project on this computer. Your permissions count there too"}
+	}
 	shared := slices.ContainsFunc(s.Settings.Products, func(p settings.Product) bool { return p.Others == protocol.Yes })
 	for _, c := range settings.Choices {
-		now := c.Get(s.Settings)
+		now, c := c.Get(s.Settings), c.With(s.Sandbox)
 		one := Setting{ID: c.Flag, Label: c.Menu, Value: string(now), Word: c.Word(now)}
 		for _, value := range c.Values {
 			one.Values = append(one.Values, Value{string(value), c.Word(value)})

@@ -102,6 +102,9 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if names := remotes.WithLogin(); len(names) > 0 {
 		host.Log("There is a login in the address of a remote (%s). Commands of the agent can use it, also to push to main", strings.Join(names, ", "))
 	}
+	if job.Anywhere() {
+		remotes.Everywhere(r.Store.Folder)
+	}
 	at := &project{path: job.Project}
 	page := r.newPage(job, host, work, at)
 	resume, restarted := job.Resume, job.Resume != ""
@@ -153,7 +156,7 @@ func (r *Runner) around(ctx context.Context, job agents.Job) (_ agents.Job, foun
 	if err != nil {
 		return job, found, err
 	}
-	if job.Only {
+	if job.Only && !job.Anywhere() {
 		found = found.Only()
 	}
 	return job, found, nil
@@ -250,7 +253,7 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 	s.job.Address = s.reachable(s.job.Address)
 	s.about = withPrompt(s.job, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil))
 	text := s.about
-	if of := ofProject(s.job.Folder, s.project.now()); of != "" {
+	if of := s.ofProject(s.project.now()); of != "" {
 		text += "\n" + of + "\n"
 	}
 	args, err := arguments(s.job, own, text, s.resume)
