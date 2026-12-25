@@ -70,6 +70,14 @@ func TestSavingInTheWindow(t *testing.T) {
 	if got := f.prompt(); got.Text != "Earlier" || got.Draft == nil || *got.Draft != long || got.Wrong != "it has 4,001 characters, and 4,000 is the most" || got.Saves != 1 {
 		t.Errorf("%.300v", got)
 	}
+	p.act(window.Action{Do: window.KeepPrompt, Value: long}) // it is still that one
+	if got := f.prompt(); got.Wrong == "" {
+		t.Error("it no longer says why")
+	}
+	p.act(window.Action{Do: window.KeepPrompt, Value: "Now"})
+	if got := f.prompt(); got.Draft == nil || *got.Draft != "Now" || got.Wrong != "" {
+		t.Errorf("another text isn't wrong: %.300v", got)
+	}
 	p.act(window.Action{Do: window.SavePrompt, Value: "Now\n"})
 	if got := f.prompt(); got.Text != "Now" || got.Draft != nil || got.Wrong != "" || got.Saves != 2 {
 		t.Errorf("%+v", got)
@@ -97,7 +105,12 @@ func TestToldInTheWindow(t *testing.T) {
 			}
 			return now, nil
 		}
-		p.show(view.State{})
+		limit := 0
+		changes := func() {
+			limit++
+			p.show(view.State{Settings: view.Settings{Rules: settings.Settings{AgentLimit: limit}}})
+		}
+		changes()
 		p.pressed(1200, 780)
 		if synctest.Wait(); len(asked) != 0 || f.prompt().Told != nil {
 			t.Error("it is read although nobody looks at it")
@@ -114,29 +127,34 @@ func TestToldInTheWindow(t *testing.T) {
 		p.act(window.Action{Do: window.ReadPrompt, ID: "all"}) // that of the folder of all has no product
 		is(window.Told{ID: "all", Text: "Rules of "})
 
+		p.show(view.State{Name: "desk", Settings: p.state.Settings}) // no setting is different, such as when an agent has something to do
+		if synctest.Wait(); len(asked) != 2 {
+			t.Error("it is read again for nothing")
+		}
+
 		// A change while it is read: the later one counts
 		slow = time.Second
-		p.show(view.State{})
+		changes()
 		synctest.Wait()
 		text = "New rules"
-		p.show(view.State{})
-		p.show(view.State{})
+		changes()
+		changes()
 		time.Sleep(3 * time.Second)
 		is(window.Told{ID: "all", Text: "New rules of "})
 		if len(asked) != 4 {
 			t.Errorf("read %d times", len(asked))
 		}
 		slow, text = 0, ""
-		p.show(view.State{})
+		changes()
 		is(window.Told{ID: "all", Why: "No folder is chosen yet."})
 		text = strings.Repeat("a", longestTold)
-		p.show(view.State{})
+		changes()
 		if synctest.Wait(); f.prompt().Told.Text != "" || !strings.Contains(f.prompt().Told.Why, "outpost prompt") {
 			t.Errorf("%.100v", f.prompt().Told)
 		}
 		f.is(false)
 		read := len(asked)
-		p.show(view.State{})
+		changes()
 		if synctest.Wait(); f.prompt().Told != nil || len(asked) != read {
 			t.Error("it is read on after the window closed")
 		}

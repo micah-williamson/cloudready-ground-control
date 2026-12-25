@@ -20,7 +20,7 @@ type prompt struct {
 	wrong string
 	saves int
 
-	// While the page shows what Outpost tells an agent, that is read again after each change.
+	// While the page shows what Outpost tells an agent, that is read again after each change of the settings.
 	reads   bool
 	product string // the id, or empty for all
 	named   string // what the page calls it
@@ -47,6 +47,9 @@ func (p *panel) prompts(state view.State, a window.Action) bool {
 	case window.KeepPrompt:
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if q.draft != nil && a.Value != *q.draft {
+			q.wrong = "" // that was about the text before
+		}
 		if q.draft = &a.Value; a.Value == p.state.Settings.Prompt {
 			q.draft, q.wrong = nil, ""
 		}

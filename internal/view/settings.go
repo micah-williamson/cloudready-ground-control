@@ -30,6 +30,8 @@ type Settings struct {
 	Account string
 	// Locked says that nothing here can be changed now, such as while the settings file is broken.
 	Locked bool
+	// Rules are all of the settings as they are, to see whether one of them is different.
+	Rules settings.Settings
 }
 
 // Restart offers to start those agents again, which is the Action Restarts. Label is for its button.
@@ -78,7 +80,7 @@ const theSandbox = "sandbox"
 
 func settingsOf(s control.State) Settings {
 	v := Settings{
-		Limit: s.Settings.AgentLimit, MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account, Prompt: s.Settings.Prompt,
+		Limit: s.Settings.AgentLimit, MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account, Prompt: s.Settings.Prompt, Rules: s.Settings,
 		Keep: s.Settings.KeepFolders, Locked: s.Broken != "" || s.Ending,
 	}
 	if !s.Moving {

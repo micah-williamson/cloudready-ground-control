@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,8 +56,11 @@ type asked struct {
 func (p *panel) show(s view.State) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	other := !reflect.DeepEqual(p.state.Settings.Rules, s.Settings.Rules)
 	p.state = s
-	p.read()
+	if other { // and not each time that an agent does something, because it looks through the whole folder
+		p.read()
+	}
 	p.draw()
 }
 
