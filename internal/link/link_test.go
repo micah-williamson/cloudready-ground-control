@@ -25,6 +25,7 @@ type side struct {
 	status   link.Status
 	log      []string
 	out      *link.Outbox
+	slow     time.Duration // how long it takes to look at a message
 }
 
 func (s *side) Hello(version int) protocol.Hello {
@@ -40,6 +41,7 @@ func (s *side) Received(m protocol.FromServer) {
 	if _, ok := m.(protocol.Products); ok { // comes at the start of each connection
 		return
 	}
+	time.Sleep(s.slow)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.received = append(s.received, m)
@@ -147,6 +149,19 @@ func TestSignsOfLife(t *testing.T) {
 	fake.Eventually(t, "signs of life", func() bool { return r.server.Alive() >= 3 })
 	r.server.Mute(true)
 	r.server.Connected(2) // the first one was dead without saying so
+}
+
+func TestASlowComputerIsNoDeadConnection(t *testing.T) {
+	r := begin(t, fake.Quick, nil)
+	r.server.Connected(1)
+	r.slow = 2 * fake.Quick.Quiet // such as with a slow disk
+	for _, name := range []string{"one", "two"} {
+		r.server.Send(protocol.Name{Start: "start_1", Name: name})
+	}
+	fake.Eventually(t, "two messages", func() bool { return len(r.got()) == 2 })
+	if n := len(r.server.Hellos()); n != 1 {
+		t.Errorf("%d connections", n)
+	}
 }
 
 func TestSendsAgainUntilItArrives(t *testing.T) {

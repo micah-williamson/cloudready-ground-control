@@ -195,7 +195,13 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 	}
 	defer answer.Body.Close()
 	events := reader{in: bufio.NewReader(answer.Body), heard: func() { quiet.Reset(l.times.Quiet) }}
-	first, err := events.next()
+	// Only while this waits for something: what CloudReady sends meanwhile is read later, so the connection isn't dead because this computer is slow
+	next := func() ([]byte, error) {
+		quiet.Reset(l.times.Quiet)
+		defer quiet.Stop()
+		return events.next()
+	}
+	first, err := next()
 	if err != nil {
 		return 0, cause(ctx, err)
 	}
@@ -223,7 +229,7 @@ func (l *Link) once(above context.Context, woke <-chan struct{}) (time.Duration,
 		}
 	})
 	for {
-		data, err := events.next()
+		data, err := next()
 		if errors.Is(err, errTooLarge) {
 			l.side.Log("Refused a message from CloudReady: %v", err)
 			continue
