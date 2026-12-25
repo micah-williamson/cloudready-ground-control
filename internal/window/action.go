@@ -13,6 +13,7 @@ type Do string
 
 const (
 	OpenSite     Do = "open-site"     // CloudReady, in the browser of the person
+	OpenSettings Do = "open-settings" // the window of the settings. The small one closes
 	OpenChat     Do = "open-chat"     // ID is the agent
 	OpenPage     Do = "open-page"     // ID is the agent
 	Stop         Do = "stop"          // ID is the agent
@@ -33,7 +34,7 @@ const (
 	Rename       Do = "rename"        // opens where the site has the name
 	AskProducts  Do = "ask-products"  // brings the questions of Joining back
 	AddSite      Do = "add-site"      // ID is one of the refused websites
-	ReadPrompt   Do = "read-prompt"   // brings Told, and keeps it as it is now until the window closes. ID is the product
+	ReadPrompt   Do = "read-prompt"   // brings Told, and keeps it as it is now until the window of the settings closes. ID is the product
 	KeepPrompt   Do = "keep-prompt"   // Value is what the person types now, so that it isn't lost. What is saved already is nothing to keep
 	SavePrompt   Do = "save-prompt"   // Value is the text
 )
@@ -48,7 +49,7 @@ type Action struct {
 
 // has says which fields an action has, as "id", "value" and "items". Only Items can be left out, and "text" is a Value that can be empty.
 var has = map[Do]string{
-	OpenSite: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Restarts: "", Seen: "id", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
+	OpenSite: "", OpenSettings: "", OpenChat: "id", OpenPage: "id", Stop: "id", StopAll: "", Restarts: "", Seen: "id", Migrate: "id", TryAgain: "", LogIn: "", LogOut: "", Quit: "",
 	Answer: "id value items", ChooseFolder: "id", UndoMove: "id", FinishMove: "", Set: "id value", Limit: "value", Rename: "", AskProducts: "", AddSite: "id",
 	ReadPrompt: "id", KeepPrompt: "text", SavePrompt: "text",
 }
@@ -85,7 +86,7 @@ func (s State) Allows(a Action) error {
 	}
 	ok := false
 	switch a.Do {
-	case OpenSite, Quit:
+	case OpenSite, OpenSettings, Quit:
 		ok = true
 	case OpenChat, OpenPage, Stop:
 		one := s.agent(a.ID)
@@ -107,8 +108,10 @@ func (s State) Allows(a Action) error {
 		q := s.question(a.ID)
 		ok = q != nil && q.takes(a)
 	case ChooseFolder:
-		q := s.Question
-		ok = q != nil && (q.ID == a.ID && q.Pick != nil || in(q.Folders, a.ID)) || in(s.Settings.Folders, a.ID) && !s.Settings.Locked
+		for _, q := range []*Question{s.Question, s.Settings.Question} {
+			ok = ok || q != nil && (q.ID == a.ID && q.Pick != nil || in(q.Folders, a.ID))
+		}
+		ok = ok || in(s.Settings.Folders, a.ID) && !s.Settings.Locked
 	case UndoMove:
 		ok = slices.ContainsFunc(s.Settings.Moves, func(m Moved) bool { return m.ID == a.ID }) && !s.Settings.Locked
 	case Set:
@@ -153,8 +156,10 @@ func (s State) agent(id string) *Agent {
 }
 
 func (s State) question(id string) *Question {
-	if s.Question != nil && s.Question.ID == id {
-		return s.Question
+	for _, q := range []*Question{s.Question, s.Settings.Question} {
+		if q != nil && q.ID == id {
+			return q
+		}
 	}
 	for i := range s.Asks {
 		if s.Asks[i].ID == id {

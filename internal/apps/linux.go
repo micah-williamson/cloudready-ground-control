@@ -20,7 +20,10 @@ func entryFile() (string, error) {
 	return filepath.Join(above, "applications", ID+".desktop"), nil
 }
 
-func (o OfPerson) icon() string { return filepath.Join(o.Folder, IconFile) }
+// Icon gives the file with the icon, once Add made it. folder is that of Outpost.
+func Icon(folder string) string { return filepath.Join(folder, "icon.png") }
+
+func (o OfPerson) icon() string { return Icon(o.Folder) }
 
 func (o OfPerson) Add(program string) error {
 	file, err := entryFile()

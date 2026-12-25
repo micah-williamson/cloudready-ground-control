@@ -46,6 +46,9 @@ func stand(what string) {
 			say(window.Event{Act: &window.Action{Do: window.Stop, ID: "start_9"}})
 			say(window.Event{Act: &window.Action{Do: window.Stop, ID: "start_1"}})
 		}
+		if o.Close {
+			say(window.Event{Open: new(bool), In: o.In})
+		}
 		if o.Open == nil {
 			return
 		}
@@ -56,7 +59,7 @@ func stand(what string) {
 			fmt.Println(`{"act":{"do":"run","value":"ls"}}`)
 			return
 		}
-		say(window.Event{Open: &yes})
+		say(window.Event{Open: &yes, In: o.Open.In()})
 		switch what {
 		case "crashes":
 			os.Exit(2)
@@ -73,7 +76,8 @@ func stand(what string) {
 type watch struct {
 	mu   sync.Mutex
 	acts []window.Action
-	open []bool
+	open []bool // of the small one
+	in   []window.Which
 	lost []error
 	logs []string
 }
@@ -108,9 +112,19 @@ func with(t *testing.T, what string) (*window.Window, *watch) {
 			}
 			return []string{does + "=" + what}
 		},
-		Act:   func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
-		Shown: func(open bool) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.open = append(saw.open, open) },
-		Lost:  func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
+		Act: func(_ window.Which, a window.Action) {
+			saw.mu.Lock()
+			defer saw.mu.Unlock()
+			saw.acts = append(saw.acts, a)
+		},
+		Shown: func(in window.Which, open bool) {
+			saw.mu.Lock()
+			defer saw.mu.Unlock()
+			if saw.in = append(saw.in, in); in == window.Small {
+				saw.open = append(saw.open, open)
+			}
+		},
+		Lost: func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
 		Log: func(f string, v ...any) {
 			saw.mu.Lock()
 			defer saw.mu.Unlock()
@@ -209,6 +223,31 @@ func TestIdle(t *testing.T) {
 	}
 }
 
+// Its program goes on for as long as one of the two is open.
+func TestIdleWithTwo(t *testing.T) {
+	w, saw := with(t, "stays")
+	for _, o := range []window.Open{{}, {Settings: true}} {
+		if err := w.Open(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Close(window.Small)
+	time.Sleep(400 * time.Millisecond)
+	if saw.mu.Lock(); fmt.Sprintf("%q", saw.in) != `["" "settings" ""]` {
+		t.Errorf("%q", saw.in)
+	}
+	saw.mu.Unlock()
+	w.Close(window.Apart)
+	time.Sleep(400 * time.Millisecond) // it ended now, and starts again
+	if err := w.Open(window.Open{Limit: true}); err != nil {
+		t.Error(err)
+	}
+	if saw.mu.Lock(); fmt.Sprintf("%q", saw.in) != `["" "settings" "" "settings" "settings"]` || len(saw.logs)+len(saw.lost) > 0 {
+		t.Errorf("%q %v", saw.in, saw.logs)
+	}
+	saw.mu.Unlock()
+}
+
 // A window that asks for something that it doesn't show gets nothing, and goes on.
 func TestOnlyWhatItShows(t *testing.T) {
 	w, saw := with(t, "asks")
@@ -271,8 +310,12 @@ func TestRealWindow(t *testing.T) {
 			}
 			return env
 		},
-		Act:   func(a window.Action) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.acts = append(saw.acts, a) },
-		Shown: func(open bool) {},
+		Act: func(_ window.Which, a window.Action) {
+			saw.mu.Lock()
+			defer saw.mu.Unlock()
+			saw.acts = append(saw.acts, a)
+		},
+		Shown: func(window.Which, bool) {},
 		Lost:  func(err error) { saw.mu.Lock(); defer saw.mu.Unlock(); saw.lost = append(saw.lost, err) },
 		Log: func(f string, v ...any) {
 			saw.mu.Lock()
@@ -288,6 +331,7 @@ func TestRealWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range example.All() {
+		w.Close(window.Apart) // so that it opens anew
 		w.Show(e.State)
 		o := e.Open
 		if e.State.Question == nil {

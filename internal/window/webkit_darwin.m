@@ -4,7 +4,30 @@
 #include "_cgo_export.h"
 #include "webkit_darwin.h"
 
-// A panel can have the keyboard while another program is in front, as a menu of the menu bar does.
+// These are in the menus "Edit" and "Window" of other programs, and Outpost has no menu.
+static BOOL does(NSWindow *window, NSEvent *event) {
+  NSEventModifierFlags held = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask & ~NSEventModifierFlagCapsLock;
+  if (held == NSEventModifierFlagCommand) {
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    BOOL apart = (window.styleMask & NSWindowStyleMaskMiniaturizable) != 0; // the settings
+    if (apart && [key isEqualToString:@"q"]) {
+      outpostHappened(windowApart, windowQuit);
+      return YES;
+    }
+    SEL does = [key isEqualToString:@"c"] ? @selector(copy:)
+             : [key isEqualToString:@"v"] ? @selector(paste:)
+             : [key isEqualToString:@"x"] ? @selector(cut:)
+             : [key isEqualToString:@"a"] ? @selector(selectAll:)
+             : !apart                         ? NULL
+             : [key isEqualToString:@"w"] ? @selector(performClose:)
+             : [key isEqualToString:@"m"] ? @selector(performMiniaturize:)
+                                          : NULL;
+    return does && [NSApp sendAction:does to:nil from:window];
+  }
+  return NO;
+}
+
+// The small one. A panel can have the keyboard while another program is in front, as a menu of the menu bar does.
 @interface OutpostPanel : NSPanel
 @end
 
@@ -13,47 +36,60 @@
   return YES; // also without a frame
 }
 
-// These are in the menu "Edit" of other programs, and Outpost has no menu.
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-  NSEventModifierFlags held = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask & ~NSEventModifierFlagCapsLock;
-  if (held == NSEventModifierFlagCommand) {
-    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
-    SEL does = [key isEqualToString:@"c"] ? @selector(copy:)
-             : [key isEqualToString:@"v"] ? @selector(paste:)
-             : [key isEqualToString:@"x"] ? @selector(cut:)
-             : [key isEqualToString:@"a"] ? @selector(selectAll:)
-                                          : NULL;
-    if (does && [NSApp sendAction:does to:nil from:self]) {
-      return YES;
-    }
-  }
-  return [super performKeyEquivalent:event];
+  return does(self, event) || [super performKeyEquivalent:event];
 }
 @end
+
+// That of the settings, which is one like those of all other programs.
+@interface OutpostApart : NSWindow
+@end
+
+@implementation OutpostApart
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+  return does(self, event) || [super performKeyEquivalent:event];
+}
+@end
+
+static const NSWindowStyleMask framedApart = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+
+@class OutpostWindow;
+static OutpostWindow *windows[2];
 
 @interface OutpostWindow : NSObject <WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate>
 @end
 
 @implementation OutpostWindow {
 @public
-  OutpostPanel *panel;
+  int which;
+  NSWindow *panel;
   WKWebView *page;
   id presses; // hears of presses in other programs while the window is open
   BOOL loaded; // the page itself, which is the only thing that is ever loaded
 }
 
-- (instancetype)initWithPage:(NSString *)html {
+- (instancetype)initWithPage:(NSString *)html of:(int)number title:(NSString *)title least:(NSSize)least {
   self = [super init];
+  which = number;
   NSRect size = NSMakeRect(0, 0, 400, 400);
-  // It never brings Outpost to the front. This can't be changed later, so it is the same with and without a frame.
-  panel = [[OutpostPanel alloc] initWithContentRect:size
-                                          styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-                                            backing:NSBackingStoreBuffered
-                                              defer:NO];
+  if (which == windowApart) {
+    panel = [[OutpostApart alloc] initWithContentRect:size styleMask:framedApart backing:NSBackingStoreBuffered defer:NO];
+    panel.contentMinSize = least;
+    // Never in full screen: one that is hidden there leaves a black screen
+    panel.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenNone;
+  } else {
+    // It never brings Outpost to the front. This can't be changed later, so it is the same with and without a frame.
+    OutpostPanel *small = [[OutpostPanel alloc] initWithContentRect:size
+                                                          styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                                            backing:NSBackingStoreBuffered
+                                                              defer:NO];
+    small.hidesOnDeactivate = NO; // it can be open while Outpost isn't the active program
+    small.canHide = NO;           // macOS can hide a program that leaves the Dock, and a question can wait in this one while the settings close
+    small.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    panel = small;
+  }
   panel.releasedWhenClosed = NO;
-  panel.hidesOnDeactivate = NO; // Outpost is never the active program
-  panel.title = @"CloudReady Outpost";
-  panel.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  panel.title = title;
   panel.delegate = self;
 
   WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
@@ -78,7 +114,7 @@
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
   if ([message.body isKindOfClass:[NSString class]]) {
-    outpostSaid((char *)[(NSString *)message.body UTF8String]);
+    outpostSaid(which, (char *)[(NSString *)message.body UTF8String]);
   }
 }
 
@@ -91,20 +127,20 @@
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
-  outpostHappened(windowFailed);
+  outpostHappened(which, windowFailed);
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
-  outpostHappened(windowLeft);
+  outpostHappened(which, windowLeft);
 }
 
 - (BOOL)windowShouldClose:(NSWindow *)window {
-  outpostHappened(windowClose);
+  outpostHappened(which, windowClose);
   return NO; // it is hidden instead
 }
 
 - (void)screensChanged:(NSNotification *)notification {
-  outpostHappened(windowMoved);
+  outpostHappened(which, windowMoved);
 }
 
 - (void)hear:(BOOL)on {
@@ -115,13 +151,27 @@
   if (on) {
     presses = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown
                                                      handler:^(NSEvent *event) {
-                                                       outpostHappened(windowLeft);
+                                                       outpostHappened(windowSmall, windowLeft);
                                                      }];
   }
 }
+
 @end
 
-static OutpostWindow *window;
+// While the settings are open, Outpost is in the Dock, and "Quit" there would end it at once, with all of its agents. So this is the same as "Quit Outpost" in
+// the settings. When the person logs out or turns off the Mac, it ends as before.
+@interface OutpostQuits : NSObject
+@end
+
+@implementation OutpostQuits
+- (void)quit:(NSAppleEventDescriptor *)event with:(NSAppleEventDescriptor *)answer {
+  if ([event attributeDescriptorForKeyword:kAEQuitReason] || !windows[windowApart]) {
+    [NSApp terminate:nil];
+  } else {
+    outpostHappened(windowApart, windowQuit);
+  }
+}
+@end
 
 // AppKit counts from the bottom of the first screen, and Outpost from the top.
 static CGFloat height(void) {
@@ -138,14 +188,33 @@ bool windowOnMain(void) {
   return [NSThread isMainThread];
 }
 
-void windowMake(const char *html) {
+void windowMake(int which, const char *html, const char *title, const char *icon, int leastW, int leastH) {
   // A program that isn't in a bundle can have an icon, but no window that gets the keyboard, before it says what it is: one without a place in the Dock
-  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-  window = [[OutpostWindow alloc] initWithPage:[NSString stringWithUTF8String:html]];
+  if (!windows[windowApart]) { // which can have it in the Dock now
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  }
+  windows[which] = [[OutpostWindow alloc] initWithPage:[NSString stringWithUTF8String:html]
+                                                    of:which
+                                                 title:[NSString stringWithUTF8String:title]
+                                                 least:NSMakeSize(leastW, leastH)];
+  if (which == windowApart) {
+    NSImage *image = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:icon]];
+    if (image) {
+      NSApp.applicationIconImage = image;
+    }
+    static OutpostQuits *quits; // it stays: macOS has nobody else for this any more
+    if (!quits) {
+      quits = [[OutpostQuits alloc] init];
+      [[NSAppleEventManager sharedAppleEventManager] setEventHandler:quits
+                                                         andSelector:@selector(quit:with:)
+                                                       forEventClass:kCoreEventClass
+                                                          andEventID:kAEQuitApplication];
+    }
+  }
 }
 
-void windowRun(const char *script) {
-  [window->page evaluateJavaScript:[NSString stringWithUTF8String:script] completionHandler:nil];
+void windowRun(int which, const char *script) {
+  [windows[which]->page evaluateJavaScript:[NSString stringWithUTF8String:script] completionHandler:nil];
 }
 
 // The part of a screen without the menu bar and the Dock: the screen with this place, or the one where the person works.
@@ -170,12 +239,24 @@ void windowFrame(int *w, int *h) {
   *h = (int)ceil(NSHeight(frame)) - 400;
 }
 
-void windowPlace(int x, int y, int w, int h) {
-  [window->panel setFrame:NSMakeRect(x, height() - y - h, w, h) display:YES];
+void windowPlace(int which, int x, int y, int w, int h) {
+  [windows[which]->panel setFrame:NSMakeRect(x, height() - y - h, w, h) display:YES];
 }
 
-void windowShow(bool atIcon, bool front) {
-  OutpostPanel *panel = window->panel;
+void windowShow(int which, bool atIcon, bool front) {
+  OutpostWindow *window = windows[which];
+  NSWindow *panel = window->panel;
+  if (which == windowApart) { // in the Dock for as long as it is open
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    [NSApp activateIgnoringOtherApps:YES];
+    if (panel.miniaturized) {
+      [panel deminiaturize:nil];
+    }
+    [panel makeKeyAndOrderFront:nil];
+    [panel orderFrontRegardless]; // since macOS 14, a program can't always come to the front by itself
+    [panel makeFirstResponder:window->page];
+    return;
+  }
   panel.level = atIcon ? NSPopUpMenuWindowLevel : NSNormalWindowLevel;
   if (!atIcon) {
     [panel orderFrontRegardless];
@@ -187,22 +268,38 @@ void windowShow(bool atIcon, bool front) {
   [window hear:atIcon];
 }
 
-void windowStyle(bool framed) {
+void windowStyle(int which, bool framed) {
+  if (which == windowApart) {
+    return; // it always has the same
+  }
+  NSWindow *panel = windows[which]->panel;
   NSWindowStyleMask frame = framed ? NSWindowStyleMaskTitled | NSWindowStyleMaskClosable : NSWindowStyleMaskBorderless;
-  window->panel.styleMask = frame | NSWindowStyleMaskNonactivatingPanel;
-  window->panel.hasShadow = YES;
+  panel.styleMask = frame | NSWindowStyleMaskNonactivatingPanel;
+  panel.hasShadow = YES;
 }
 
-void windowHide(void) {
-  [window hear:NO];
-  [window->panel orderOut:nil];
+void windowHide(int which) {
+  [windows[which] hear:NO];
+  [windows[which]->panel orderOut:nil];
+  if (which == windowApart) {
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  }
 }
 
-void windowEnd(void) {
+bool windowSeen(int which) {
+  return windows[which]->panel.visible;
+}
+
+void windowMinimize(int which) {
+  [windows[which]->panel miniaturize:nil];
+}
+
+void windowEnd(int which) {
+  OutpostWindow *window = windows[which];
   if (!window) {
     return;
   }
-  windowHide();
+  windowHide(which);
   [[NSNotificationCenter defaultCenter] removeObserver:window];
   [window->page.configuration.userContentController removeScriptMessageHandlerForName:@"outpost"]; // it holds the window
   window->page.navigationDelegate = nil;
@@ -210,9 +307,8 @@ void windowEnd(void) {
   window->panel.delegate = nil;
   window->panel.contentView = nil;
   [window->panel close];
-  OutpostWindow *last = window;
-  window = nil;
+  windows[which] = nil;
   dispatch_async(dispatch_get_main_queue(), ^{
-    (void)last; // it goes only now, because one of its own functions can have called this
+    (void)window; // it goes only now, because one of its own functions can have called this
   });
 }

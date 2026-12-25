@@ -6,6 +6,12 @@ type Rect struct{ X, Y, W, H int }
 // Gap is between the window and the panel with the icon, and the edges of the screen, on a screen without a scale.
 const Gap = 8
 
+// Least is how small the person can make the window of the settings, in pixels of the page.
+var Least = Size{W: 420, H: 360}
+
+// Titles are what stands in the title bars, and in the list of the windows that are open.
+var Titles = map[Which]string{Small: "CloudReady Outpost", Apart: "Outpost settings"}
+
 // Place gives the place of a window of this size: at the icon, on the side where there is room, and completely in the part of the screen that is free.
 // What is higher than that gets a scroll bar. Without an icon it is in the middle.
 func Place(at *Point, size Size, free Rect, gap int) Rect {

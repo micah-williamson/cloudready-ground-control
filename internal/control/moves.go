@@ -513,10 +513,11 @@ func (c *Control) AskUndoMove(id string) {
 			defer c.mu.Unlock()
 			c.undoing = false
 		}()
+		ctx := ask.Pressed(c.life)
 		if id == "" {
-			c.tries(c.life, func() error { return c.FinishMove(c.life) })
-		} else if c.asksToMove(c.life, list[i].Question()) == ask.Yes {
-			c.tries(c.life, func() error { return c.UndoMove(c.life, id) })
+			c.tries(ctx, func() error { return c.FinishMove(ctx) })
+		} else if c.asksToMove(ctx, list[i].Question()) == ask.Yes {
+			c.tries(ctx, func() error { return c.UndoMove(ctx, id) })
 		}
 	})
 }

@@ -19,7 +19,10 @@ func shortcut() (string, error) {
 	return filepath.Join(menu, Name+".lnk"), err
 }
 
-func (o OfPerson) icon() string { return filepath.Join(o.Folder, "icon.ico") }
+// Icon gives the file with the icon, once Add made it. folder is that of Outpost.
+func Icon(folder string) string { return filepath.Join(folder, "icon.ico") }
+
+func (o OfPerson) icon() string { return Icon(o.Folder) }
 
 // Add makes the entry in the Start menu. conhost runs Outpost without a window for its text, as the scheduled task does.
 func (o OfPerson) Add(program string) error {

@@ -1,11 +1,11 @@
-// Package window is the window of Outpost: what it shows, and what can be pressed in it. The page is the same on every system, and what holds it is
-// different. On Linux that is a program of its own, cmd/outpost-window, because the main one has to stay without shared libraries.
+// Package window has the two windows of Outpost, the small one at the icon and that of the settings: what they show, and what can be pressed in them. The
+// page is the same in both and on every system, and what holds it is different. On Linux that is a program of its own, cmd/outpost-window, because the main one has to stay without shared libraries.
 //
 // The page knows nothing by itself. It gets a State, shows it, and gives an Action back when something is pressed. All words that depend on something
 // come from the State. They can have names and commands from outside in them, so the page only ever puts them in as text.
 package window
 
-// State is all that the window shows, at one moment.
+// State is all that the windows show, at one moment. The small one has all but the Settings.
 type State struct {
 	// Name is that of this Outpost, as the site has it.
 	Name string `json:"name"`
@@ -13,7 +13,7 @@ type State struct {
 	Line string `json:"line"`
 	// Status is beside the name, such as "Connected" or "2 need you".
 	Status Status `json:"status"`
-	// Question comes before everything else: while there is one, the window has only that.
+	// Question comes before everything else: while there is one, the small window has only that.
 	Question *Question `json:"question,omitempty"`
 	// Trouble is why no agent can start, such as "Logged out".
 	Trouble *Trouble `json:"trouble,omitempty"`
@@ -151,12 +151,15 @@ type Folder struct {
 	Name string `json:"name"`
 	// About is its folder, or which projects its agents worked in.
 	About string `json:"about,omitempty"`
-	// Own says that no other product is in it.
-	Own bool `json:"own,omitempty"`
+	// Own says that no other product is in it, and None that it has no folder yet.
+	Own  bool `json:"own,omitempty"`
+	None bool `json:"none,omitempty"`
 }
 
-// Settings are behind "Settings".
+// Settings are what the window of the settings has.
 type Settings struct {
+	// Question comes from something that was pressed in the settings, such as which projects move. While there is one, nothing else there can be pressed.
+	Question *Question `json:"question,omitempty"`
 	// Limit is how many agents run at a time, and MostAgents the highest that it can be.
 	Limit      int `json:"limit"`
 	MostAgents int `json:"mostAgents"`

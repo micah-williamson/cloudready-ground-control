@@ -19,7 +19,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/window/page"
 )
 
-// Window is the window of Outpost, for the rest of the program. It is in the web view of macOS, and on the main thread, which systray.Run has.
+// Window is the two windows of Outpost, for the rest of the program. They are in the web view of macOS, and on the main thread, which systray.Run has.
 type Window = inside
 
 // New starts nothing yet.
@@ -37,44 +37,53 @@ func outpostDo(what C.uintptr_t) {
 	do()
 }
 
-// heard is what the window that is there now tells. Only the main thread uses it.
-var heard hears
+// heard is what each window that is there now tells. Only the main thread uses it.
+var heard [2]hears
 
 //export outpostSaid
-func outpostSaid(text *C.char) { heard.said(C.GoString(text)) }
+func outpostSaid(which C.int, text *C.char) { heard[which].said(C.GoString(text)) }
 
 //export outpostHappened
-func outpostHappened(what C.int) {
+func outpostHappened(which, what C.int) {
+	h := heard[which]
 	switch what {
 	case C.windowLeft:
-		heard.left()
+		h.left()
 	case C.windowClose:
-		heard.close()
+		h.close()
 	case C.windowMoved:
-		heard.moved()
+		h.moved()
+	case C.windowQuit:
+		h.quit()
 	case C.windowFailed:
-		heard.failed(errors.New("the web view ended"))
+		h.failed(errors.New("the web view ended"))
 	}
 }
 
-// panel is the view. There is one at a time, in webkit_darwin.m.
-type panel struct{}
+// panel is the view of one of the two windows, by its number in webkit_darwin.m.
+type panel C.int
 
-func open(_ Config, html string, h hears) (view, error) {
-	heard = h
-	text := C.CString(html)
+func open(c Config, in Which, html string, h hears) (view, error) {
+	p := panel(C.windowSmall)
+	if in == Apart {
+		p = C.windowApart
+	}
+	heard[p] = h
+	text, title, icon := C.CString(html), C.CString(Titles[in]), C.CString(c.Icon)
 	defer C.free(unsafe.Pointer(text))
-	C.windowMake(text)
-	return panel{}, nil
+	defer C.free(unsafe.Pointer(title))
+	defer C.free(unsafe.Pointer(icon))
+	C.windowMake(C.int(p), text, title, icon, C.int(Least.W), C.int(Least.H))
+	return p, nil
 }
 
-func (panel) run(script string) {
+func (p panel) run(script string) {
 	text := C.CString(script)
 	defer C.free(unsafe.Pointer(text))
-	C.windowRun(text)
+	C.windowRun(C.int(p), text)
 }
 
-func (panel) place(o Open, size Size, first bool) {
+func (p panel) place(o Open, size Size, first bool) {
 	at := Point{}
 	if o.At != nil {
 		at = *o.At
@@ -87,14 +96,21 @@ func (panel) place(o Open, size Size, first bool) {
 	C.windowFree(C.bool(o.At != nil), C.int(at.X), C.int(at.Y), &free[0])
 	r := Place(o.At, size, Rect{int(free[0]), int(free[1]), int(free[2]), int(free[3])}, Gap)
 	if first {
-		C.windowStyle(C.bool(o.At == nil))
+		C.windowStyle(C.int(p), C.bool(o.At == nil))
 	}
-	C.windowPlace(C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H))
+	C.windowPlace(C.int(p), C.int(r.X), C.int(r.Y), C.int(r.W), C.int(r.H))
 	if first {
-		C.windowShow(C.bool(o.At != nil), C.bool(o.Front))
+		C.windowShow(C.int(p), C.bool(o.At != nil), C.bool(o.Front))
 	}
 }
 
-func (panel) hide() { C.windowHide() }
+func (p panel) front() { C.windowShow(C.int(p), false, true) }
 
-func (panel) end() { C.windowEnd() }
+func (p panel) hide() { C.windowHide(C.int(p)) }
+
+func (p panel) end() { C.windowEnd(C.int(p)) }
+
+// seen and minimize are only for the tests, which can't use C themselves.
+func (p panel) seen() bool { return bool(C.windowSeen(C.int(p))) }
+
+func (p panel) minimize() { C.windowMinimize(C.int(p)) }

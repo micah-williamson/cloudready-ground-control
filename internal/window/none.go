@@ -23,5 +23,5 @@ func New(c Config) *Window {
 		}()
 	}
 	return newInside(c, system{later: later, on: func() bool { return false },
-		make: func(Config, string, hears) (view, error) { return nil, errors.New("this build has no window") }}, page.HTML)
+		make: func(Config, Which, string, hears) (view, error) { return nil, errors.New("this build has no window") }}, page.HTML)
 }

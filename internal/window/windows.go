@@ -19,7 +19,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/window/page"
 )
 
-// Window is the window of Outpost, for the rest of the program. It is in WebView2, which is a part of Windows 11.
+// Window is the two windows of Outpost, for the rest of the program. They are in WebView2, which is a part of Windows 11.
 type Window = inside
 
 // New starts nothing yet. It only takes away what is left of the last time, when Outpost was ended before it could do that.
@@ -39,9 +39,14 @@ var (
 	clientRect      = user.NewProc("GetClientRect")
 	dpiOf           = user.NewProc("GetDpiForWindow")
 	getMessage      = user.NewProc("GetMessageW")
+	isMinimized     = user.NewProc("IsIconic")
+	isMaximized     = user.NewProc("IsZoomed")
+	loadImage       = user.NewProc("LoadImageW")
+	sendMessage     = user.NewProc("SendMessageW")
 	monitorInfo     = user.NewProc("GetMonitorInfoW")
 	loadCursor      = user.NewProc("LoadCursorW")
 	monitorAt       = user.NewProc("MonitorFromPoint")
+	monitorOf       = user.NewProc("MonitorFromWindow")
 	postMessage     = user.NewProc("PostMessageW")
 	registerClass   = user.NewProc("RegisterClassExW")
 	foreground      = user.NewProc("SetForegroundWindow")
@@ -50,9 +55,10 @@ var (
 	setPlace        = user.NewProc("SetWindowPos")
 	showWindow      = user.NewProc("ShowWindow")
 	translate       = user.NewProc("TranslateMessage")
-	moduleOf        = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
+	kernel          = windows.NewLazySystemDLL("kernel32.dll")
+	moduleOf        = kernel.NewProc("GetModuleHandleW")
+	copyMemory      = kernel.NewProc("RtlMoveMemory")
 	className, _    = windows.UTF16PtrFromString("CloudReadyOutpostWindow")
-	title, _        = windows.UTF16PtrFromString("CloudReady Outpost")
 	perMonitor      = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, which is -4
 	onlyForMessages = ^uintptr(2) // HWND_MESSAGE, which is -3
 )
@@ -63,25 +69,33 @@ const (
 	wmActivate       = 0x0006
 	wmClose          = 0x0010
 	wmSettings       = 0x001a
+	wmLeast          = 0x0024 // WM_GETMINMAXINFO
+	wmIcon           = 0x0080
 	wmDisplay        = 0x007e
 	wmDPI            = 0x02e0
 	wmLater          = 0x8000
 	wsPopup          = 0x80000000
 	wsFramed         = 0x00c80000 // WS_CAPTION and WS_SYSMENU
+	wsApart          = 0x00cf0000 // WS_OVERLAPPEDWINDOW, so it can also be resized, minimized and maximized
 	wsClips          = 0x02000000 // WS_CLIPCHILDREN
 	wsNotInTaskbar   = 0x00000080 // WS_EX_TOOLWINDOW
 	wsInTaskbar      = 0x00040000 // WS_EX_APPWINDOW
 	gwStyle          = ^uintptr(15)
 	gwExtended       = ^uintptr(19)
+	placeTop         = uintptr(0)
 	placeAlwaysTop   = ^uintptr(0)
 	placeNotAlways   = ^uintptr(1)
 	placeSameSize    = 0x0001
+	placeSamePlace   = 0x0002
 	placeSameOrder   = 0x0004
 	placeSameFocus   = 0x0010
 	placeNewFrame    = 0x0020
 	placeShow        = 0x0040
 	nearestMonitor   = 2
 	primaryMonitor   = 1
+	showRestored     = 9
+	imageIcon        = 1
+	imageFromFile    = 0x0010
 	darkTitle        = 20   // DWMWA_USE_IMMERSIVE_DARK_MODE
 	browserEndsIn    = 2000 // milliseconds
 	folderIsGoneSoon = time.Second
@@ -179,6 +193,16 @@ func does(window windows.HWND, number uint32, w, l uintptr) uintptr {
 		if s.controller != nil {
 			s.controller.call(controllerMoved)
 		}
+	case number == wmLeast && s.in == Apart && s.controller != nil: // it has the smallest size in it, as the fourth of its pairs
+		scale := s.scale()
+		least := [2]int32{int32(float64(Least.W) * scale), int32(float64(Least.H) * scale)}
+		copyMemory.Call(l+3*8, uintptr(unsafe.Pointer(&least)), 8)
+		return 0
+	case number == wmDPI && s.in == Apart: // with where Windows would have it on a screen with another scale, so that it stays as large as it was
+		var r windows.Rect
+		copyMemory.Call(uintptr(unsafe.Pointer(&r)), l, 16)
+		s.set(0, Rect{int(r.Left), int(r.Top), int(r.Right - r.Left), int(r.Bottom - r.Top)}, placeSameOrder|placeSameFocus)
+		return 0
 	case number == wmDPI, number == wmDisplay:
 		s.h.moved()
 		return 0
@@ -194,6 +218,7 @@ func does(window windows.HWND, number uint32, w, l uintptr) uintptr {
 
 type shell struct {
 	h          hears
+	in         Which
 	folder     string
 	window     windows.HWND
 	controller *object // ICoreWebView2Controller4
@@ -202,7 +227,7 @@ type shell struct {
 	ended      bool
 }
 
-func open(c Config, html string, h hears) (view, error) {
+func open(c Config, in Which, html string, h hears) (view, error) {
 	if c.Folder == "" {
 		return nil, errors.New("the web view has no folder")
 	}
@@ -210,12 +235,24 @@ func open(c Config, html string, h hears) (view, error) {
 		return nil, err
 	}
 	module, _, _ := moduleOf.Call(0)
-	made, _, err := createWindow.Call(wsNotInTaskbar, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), wsPopup|wsClips, 0, 0, 400, 400, 0, 0, module, 0)
+	named, err := windows.UTF16PtrFromString(Titles[in])
+	if err != nil {
+		return nil, err
+	}
+	made, _, err := createWindow.Call(wsNotInTaskbar, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(named)), wsPopup|wsClips, 0, 0, 400, 400, 0, 0, module, 0)
 	if made == 0 {
 		return nil, fmt.Errorf("there is no window: %w", err)
 	}
-	s := &shell{h: h, folder: c.Folder, window: windows.HWND(made)}
+	s := &shell{h: h, in: in, folder: c.Folder, window: windows.HWND(made)}
 	thread.shells[s.window] = s
+	if file, err := windows.UTF16PtrFromString(c.Icon); err == nil && c.Icon != "" && in == Apart {
+		for which, size := range []uintptr{16, 32} { // for the title and for the taskbar
+			icon, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(file)), imageIcon, size, size, imageFromFile)
+			if icon != 0 {
+				sendMessage.Call(made, wmIcon, uintptr(which), icon)
+			}
+		}
+	}
 	err = create(c.Folder, func(result uintptr, environment *object) {
 		if s.ended {
 			return
@@ -403,7 +440,13 @@ func (s *shell) scale() float64 {
 
 func (s *shell) place(o Open, size Size, first bool) {
 	style, extended := uintptr(wsPopup|wsClips), uintptr(wsNotInTaskbar)
-	if o.At == nil {
+	switch {
+	case s.in == Apart:
+		style, extended = wsApart|wsClips, wsInTaskbar
+		if first && (s.is(isMinimized) || s.is(isMaximized)) { // it was closed like that
+			showWindow.Call(uintptr(s.window), showRestored)
+		}
+	case o.At == nil:
 		style, extended = wsFramed|wsClips, wsInTaskbar
 	}
 	at, which := Point{}, uintptr(primaryMonitor)
@@ -411,6 +454,9 @@ func (s *shell) place(o Open, size Size, first bool) {
 		at, which = *o.At, nearestMonitor
 	}
 	monitor, _, _ := monitorAt.Call(uintptr(uint32(at.X))|uintptr(uint32(at.Y))<<32, which)
+	if s.in == Apart { // it comes back on the screen where it was, so that its scale stays the same: nothing places it again when that is another one
+		monitor, _, _ = monitorOf.Call(uintptr(s.window), primaryMonitor)
+	}
 	info := struct {
 		size       uint32
 		all, there windows.Rect
@@ -456,12 +502,26 @@ func (s *shell) set(order uintptr, r Rect, how uintptr) {
 	setPlace.Call(uintptr(s.window), order, uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H), how)
 }
 
+func (s *shell) is(what *windows.LazyProc) bool {
+	yes, _, _ := what.Call(uintptr(s.window))
+	return yes != 0
+}
+
+func (s *shell) front() {
+	if s.is(isMinimized) {
+		showWindow.Call(uintptr(s.window), showRestored)
+	}
+	s.set(placeTop, Rect{}, placeSameSize|placeSamePlace)
+	foreground.Call(uintptr(s.window))
+	s.focus()
+}
+
 func (s *shell) hide() {
 	showWindow.Call(uintptr(s.window), 0)
 	s.controller.call(controllerPutVisible, 0)
 }
 
-// end also waits for the browser to end, because its folder can't be deleted before that.
+// end also waits for the browser to end, because its folder can't be deleted before that. Both windows have the same one, so only the last does that.
 func (s *shell) end() {
 	s.ended = true
 	var browser windows.Handle
@@ -478,6 +538,12 @@ func (s *shell) end() {
 	s.page, s.controller = nil, nil
 	delete(thread.shells, s.window)
 	destroyWindow.Call(uintptr(s.window))
+	if len(thread.shells) > 0 {
+		if browser != 0 {
+			windows.CloseHandle(browser)
+		}
+		return
+	}
 	if browser != 0 {
 		if ended, _ := windows.WaitForSingleObject(browser, browserEndsIn); ended != windows.WAIT_OBJECT_0 {
 			windows.TerminateProcess(browser, 1) // it is only that of this folder

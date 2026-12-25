@@ -336,11 +336,12 @@ func (c *Control) ChooseFolder(id string) {
 			defer c.mu.Unlock()
 			c.choosing = false
 		}()
-		folder, undo := c.asksFolder(c.life, id, name, alone)
+		ctx := ask.Pressed(c.life)
+		folder, undo := c.asksFolder(ctx, id, name, alone)
 		if folder == "" {
 			return
 		}
-		given, closed := c.comesAlong(c.life, id, folder)
+		given, closed := c.comesAlong(ctx, id, folder)
 		if closed {
 			undo()
 		}

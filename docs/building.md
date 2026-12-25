@@ -31,13 +31,13 @@ This creates the file `outpost`. It is statically linked, so the same file runs 
 CGO_ENABLED=0 go build -trimpath ./cmd/outpost-window
 ```
 
-This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon only has a [menu](../README.md#when-there-is-a-menu-instead). `outpost-window check` says whether it finds its libraries, and needs no screen.
+This creates `outpost-window`, which shows the window that the icon opens, and that of the settings. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon only has a [menu](../README.md#when-there-is-a-menu-instead). `outpost-window check` says whether it finds its libraries, and needs no screen.
 
-It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when it has something to show, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
+It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when it has something to show, and it ends 5 minutes after both were closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
 
 `outpost open` opens the window of the Outpost that runs. It is what the entry among the apps does, which `outpost start` adds and `outpost uninstall` removes. It uses the socket of `outpost status`, in the folder of the settings. Only you can open that, and the sandbox closes it for agents. All that such a message can do is to open the window: it answers no question.
 
-The page in it is [one file](../internal/window/page/page.html). It loads nothing, and opens no other page.
+The page in both is [one file](../internal/window/page/page.html). It loads nothing, and opens no other page.
 
 The libraries are loaded with [purego](https://github.com/ebitengine/purego) and not with cgo. So neither a C compiler nor the headers of GTK are needed, the window can be cross-compiled, and its builds are reproducible as well. purego is one module without further dependencies. It only loads libraries and calls them, and has no code for the network or for files.
 
@@ -53,7 +53,7 @@ It needs glibc, so Alpine Linux only has the menu.
 
 It was tried on Ubuntu 24.04 with GNOME 46 and KDE Plasma 5.27, each on Wayland and on X11, and with Cinnamon 6.0, Xfce 4.18 and MATE.
 
-To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`.
+To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`. Type `open settings` for the settings.
 
 ### Packages for the sandbox
 
@@ -77,7 +77,7 @@ go build -trimpath ./cmd/outpost
 
 The menu bar icon and its window use the frameworks of macOS and require the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has neither.
 
-The window is a part of `outpost` here, with the same page as on Linux. It is a WKWebView, the web view of macOS, so no library is added for it. So far, nobody has looked at it on a Mac.
+The window is a part of `outpost` here, with the same page as on Linux. It is a WKWebView, the web view of macOS, so no library is added for it. While the settings are open, Outpost is in the Dock. So far, nobody has looked at it on a Mac.
 
 Releases are built with `MACOSX_DEPLOYMENT_TARGET=13.0`, so that they run on macOS 13 and later.
 

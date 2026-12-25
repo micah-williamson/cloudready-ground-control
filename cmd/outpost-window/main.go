@@ -1,6 +1,6 @@
 //go:build linux
 
-// Outpost-window is the window of Outpost on Linux. Outpost starts it and talks to it through its input and output, see internal/window. It is a program
+// Outpost-window has the two windows of Outpost on Linux. Outpost starts it and talks to it through its input and output, see internal/window. It is a program
 // of its own because a web view needs shared libraries, and with those the sandbox of Outpost refuses to run. It decides nothing: what is pressed in it
 // is only passed on.
 //
@@ -56,7 +56,7 @@ func run() error {
 	if err := load(); err != nil {
 		return err
 	}
-	f, err := newFrame(func(e window.Event) {
+	b, err := newBoth(func(e window.Event) {
 		if err := window.Write(out, e); err != nil {
 			os.Exit(1) // Outpost is gone
 		}
@@ -65,9 +65,9 @@ func run() error {
 		return err
 	}
 	go func() {
-		err := window.Read(os.Stdin, func(o window.Order) { later(func() { f.do(o) }) })
-		later(func() { f.failed = err; gMainQuit() }) // Outpost ended, or said something wrong
+		err := window.Read(os.Stdin, func(o window.Order) { later(func() { b.do(o) }) })
+		later(func() { b.fail(err) }) // Outpost ended, or said something wrong
 	}()
 	gMain()
-	return f.failed
+	return b.failed
 }

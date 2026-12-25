@@ -47,6 +47,10 @@ var (
 	windowKind              func(window uintptr, hint int32)
 	windowMove              func(window uintptr, x, y int32)
 	windowPosition          func(window uintptr, position int32)
+	windowUnmaximize        func(window uintptr)
+	windowUnminimize        func(window uintptr)
+	placeMove               func(place uintptr, x, y, w, h int32)
+	placeLimits             func(place uintptr, limits unsafe.Pointer, which int32)
 	windowPresent           func(window uintptr, time uint32)
 	windowIsActive          func(window uintptr) bool
 	windowToken             func(window uintptr, token string)
@@ -104,7 +108,8 @@ var functions = []struct {
 	{gtk, "gtk_window_set_keep_above", &windowKeepAbove}, {gtk, "gtk_window_set_focus_on_map", &windowFocusOnMap},
 	{gtk, "gtk_window_resize", &windowResize}, {gtk, "gtk_window_set_geometry_hints", &windowLimits}, {gtk, "gtk_window_set_type_hint", &windowKind}, {gtk, "gtk_window_move", &windowMove},
 	{gtk, "gtk_window_set_position", &windowPosition}, {gtk, "gtk_window_present_with_time", &windowPresent}, {gtk, "gtk_window_is_active", &windowIsActive},
-	{gtk, "gtk_window_set_startup_id", &windowToken},
+	{gtk, "gtk_window_set_startup_id", &windowToken}, {gtk, "gtk_window_unmaximize", &windowUnmaximize}, {gtk, "gtk_window_deiconify", &windowUnminimize},
+	{gtk, "gdk_window_move_resize", &placeMove}, {gtk, "gdk_window_set_geometry_hints", &placeLimits},
 	{gtk, "gtk_container_add", &containerAdd}, {gtk, "gtk_widget_show", &widgetShow}, {gtk, "gtk_widget_hide", &widgetHide},
 	{gtk, "gtk_widget_get_visible", &widgetVisible}, {gtk, "gtk_widget_realize", &widgetRealize},
 	{gtk, "gtk_widget_set_size_request", &widgetAsk}, {gtk, "gtk_widget_get_preferred_width", &widgetWidth}, {gtk, "gtk_widget_get_preferred_height", &widgetHeight},
@@ -200,6 +205,9 @@ func quiet(settings uintptr) error {
 	return nil
 }
 
+// Which parts of a geometry count: GDK_HINT_MIN_SIZE and GDK_HINT_MAX_SIZE.
+const leastLimit, mostLimit = 1 << 1, 1 << 2
+
 // geometry is GdkGeometry.
 type geometry struct {
 	minW, minH, maxW, maxH, baseW, baseH, stepW, stepH int32
@@ -212,10 +220,22 @@ func fix(window uintptr, w, h int32) { fixWith(window, w, h, 0, 0) }
 
 // fixWith is for a window whose frame is a part of it, which counts for its limits and not for its size.
 func fixWith(window uintptr, w, h, frameW, frameH int32) {
-	const minimum, maximum = 1 << 1, 1 << 2
 	allW, allH := w+frameW, h+frameH
-	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: allW, minH: allH, maxW: allW, maxH: allH}), minimum|maximum)
+	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: allW, minH: allH, maxW: allW, maxH: allH}), leastLimit|mostLimit)
 	windowResize(window, w, h)
+}
+
+// moveFixed moves a window that is on the screen, together with a new size from fix. GTK would move it at once and only then change its size, so a window that
+// gets smaller would be moved as large as it was before. The window manager keeps that on the screen, which puts it too high, and there it stays.
+func moveFixed(window uintptr, x, y, w, h int32) {
+	place := widgetWindow(window)
+	placeLimits(place, unsafe.Pointer(&geometry{minW: w, minH: h, maxW: w, maxH: h}), leastLimit|mostLimit) // GTK says that later too
+	placeMove(place, x, y, w, h)
+}
+
+// atLeast lets the person give a window any size from this one on.
+func atLeast(window uintptr, w, h int32) {
+	windowLimits(window, 0, unsafe.Pointer(&geometry{minW: w, minH: h}), leastLimit)
 }
 
 // around gives how much larger a window is than the only thing in it, when that has this size.

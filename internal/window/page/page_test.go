@@ -30,7 +30,10 @@ func TestPageOnlyShowsText(t *testing.T) {
 			t.Errorf("the page has the address %s", address)
 		}
 	}
-	html := page.HTML()
+	html := page.HTML(false)
+	if all := page.HTML(true); strings.Contains(all, "{class}") || strings.Replace(all, `class="apart"`, `class=""`, 1) != html {
+		t.Error("the page of the settings is another one")
+	}
 	policy := regexp.MustCompile(`content="([^"]*)"`).FindStringSubmatch(html)[1]
 	if !regexp.MustCompile(`^default-src 'none'; script-src 'sha256-[\w+/]{43}='; style-src 'sha256-[\w+/]{43}='; font-src data:; base-uri 'none'; form-action 'none'$`).MatchString(policy) {
 		t.Error(policy)
@@ -47,7 +50,7 @@ func TestPageKnowsAll(t *testing.T) {
 		did = append(did, one[1])
 	}
 	did = append(did, string(window.TryAgain), string(window.LogIn), string(window.FinishMove)) // come with their button
-	all := []window.Do{window.OpenSite, window.OpenChat, window.OpenPage, window.Stop, window.StopAll, window.Migrate, window.TryAgain, window.LogIn, window.LogOut,
+	all := []window.Do{window.OpenSite, window.OpenSettings, window.OpenChat, window.OpenPage, window.Stop, window.StopAll, window.Migrate, window.TryAgain, window.LogIn, window.LogOut,
 		window.Quit, window.Answer, window.ChooseFolder, window.Set, window.Limit, window.Rename, window.AddSite, window.AskProducts, window.UndoMove, window.FinishMove, window.Restarts, window.Seen,
 		window.ReadPrompt, window.KeepPrompt, window.SavePrompt}
 	for _, do := range all {

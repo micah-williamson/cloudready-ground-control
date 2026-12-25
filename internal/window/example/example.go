@@ -36,7 +36,7 @@ func All() []Example {
 		{"ending", window.Open{}, with(Well(), func(s *window.State) { s.Status, s.Ending = window.Status{Text: "Stopping …"}, true })},
 		{"settings", window.Open{Settings: true}, Well()},
 		{"limit", window.Open{Limit: true}, Well()},
-		{"earlier", window.Open{}, with(Well(), func(s *window.State) {
+		{"earlier", window.Open{Settings: true}, with(Well(), func(s *window.State) {
 			s.Settings.Groups[0].Notes = nil
 			s.Settings.Restart = &window.Restart{Agents: 3, Title: "3 agents still have the earlier permissions",
 				Text: "Restart them to use the new ones. They pick up where they left off. A command that runs right now is stopped.", Label: "Restart 3 agents"}
@@ -51,17 +51,17 @@ func All() []Example {
 			s.Needs = []window.Agent{{ID: "start_4", Name: "Prices", Chat: true, Lost: true,
 				Doing: window.Status{Text: "Didn’t come back after the restart: Claude Code isn’t logged in", Tone: window.Bad}}}
 		})},
-		{"prompt", window.Open{}, with(Well(), prompt)},
-		{"prompt-long", window.Open{}, with(Well(), func(s *window.State) {
+		{"prompt", window.Open{Settings: true}, with(Well(), prompt)},
+		{"prompt-long", window.Open{Settings: true}, with(Well(), func(s *window.State) {
 			prompt(s)
 			s.Settings.Prompt.Text = strings.TrimSpace(strings.Repeat("This computer has an RTX 4090. Use it for training and for rendering videos.\n\tnvidia-smi says what is free\n\n", 36))
 		})},
-		{"prompt-refused", window.Open{}, with(Well(), func(s *window.State) {
+		{"prompt-refused", window.Open{Settings: true}, with(Well(), func(s *window.State) {
 			prompt(s)
 			draft := s.Settings.Prompt.Text + "\nIts screen is \u001b[1mnever\u001b[0m off."
 			s.Settings.Prompt.Draft, s.Settings.Prompt.Saves, s.Settings.Prompt.Wrong = &draft, 1, "line 3 has a control character in it (U+001B)"
 		})},
-		{"prompt-earlier", window.Open{}, with(Well(), func(s *window.State) {
+		{"prompt-earlier", window.Open{Settings: true}, with(Well(), func(s *window.State) {
 			prompt(s)
 			s.Settings.Restart = &window.Restart{Agents: 3, Title: "3 agents still have the earlier prompt",
 				Text: "Restart them to use the new one. They pick up where they left off. A command that runs right now is stopped.", Label: "Restart 3 agents"}
@@ -72,7 +72,13 @@ func All() []Example {
 		{"split", window.Open{}, asks(Split())},
 		{"move", window.Open{}, asks(Move())},
 		{"in-the-way", window.Open{}, asks(InTheWay())},
+		{"settings-folder", window.Open{Settings: true}, with(Well(), func(s *window.State) { q := FolderWrong(); s.Settings.Question = &q })},
+		{"settings-move", window.Open{Settings: true}, with(Well(), func(s *window.State) { q := Move(); s.Settings.Question = &q })},
+		{"settings-off", window.Open{Settings: true}, with(LoggedOut(), func(s *window.State) {
+			s.Settings.Folders, s.Settings.Shared, s.Settings.Moves, s.Settings.Refused = nil, "", nil, nil
+		})},
 		{"hostile", window.Open{}, Hostile()},
+		{"settings-hostile", window.Open{Settings: true}, Hostile()},
 	}
 }
 

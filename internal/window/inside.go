@@ -3,6 +3,8 @@ package window
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -10,12 +12,15 @@ import (
 // On macOS and Windows, the window is in this program, in the web view of the system. This is all of it that is the same on both, and it is tried
 // without either of them. What is different is a view.
 
-// view is the page in a web view, in a window of the system. All of it is called on the thread of the views.
+// view is the page in a web view, in a window of the system. There is one for each of the two windows. All of it is called on the thread of the views.
 type view interface {
 	// run runs a script in the page.
 	run(script string)
-	// place puts the window where it belongs, for a page of this size. The first time after it was hidden, it also shows it.
+	// place puts the window where it belongs, for a page of this size. The first time after it was hidden, it also shows it. That of the settings only
+	// gets this first time.
 	place(o Open, size Size, first bool)
+	// front brings that of the settings to the front as it is, also when it was minimized.
+	front()
 	hide()
 	// end takes it away, with everything that it kept.
 	end()
@@ -26,6 +31,7 @@ type hears struct {
 	said   func(string) // by the page
 	left   func()       // something else has the keyboard now, or was pressed
 	close  func()       // the system wants to close it, such as with the cross in its frame
+	quit   func()       // the person wants Outpost to end, such as in the Dock
 	moved  func()       // the screen or its scale is another one
 	failed func(error)  // it can't go on
 }
@@ -36,26 +42,26 @@ type system struct {
 	later func(do func())
 	// on says whether this is that thread.
 	on func() bool
-	// make starts a view with this page. What goes wrong later is told with failed.
-	make func(c Config, html string, h hears) (view, error)
+	// make starts the view of a window with this page. What goes wrong later is told with failed.
+	make func(c Config, in Which, html string, h hears) (view, error)
 }
 
 // again is how long a press on the icon still belongs to the window that it closed: the system takes the keyboard from the window first.
 const again = 400 * time.Millisecond
 
-// inside is the window of Outpost, for the rest of the program. Its web view is only there while it is open, and for a while after that.
+// inside is the two windows of Outpost, for the rest of the program. The web view of each is only there while it is open, and for a while after that.
 type inside struct {
 	config Config
 	system system
-	page   func() string
+	page   func(settings bool) string
 	acts   chan act
 	done   chan struct{} // closes with End
 
 	opening sync.Mutex // one press after the other
 	mu      sync.Mutex
 	state   *State
-	runs    *held
-	deaths  int
+	runs    map[Which]*held
+	deaths  map[Which]int
 	lost    bool
 	ended   bool
 }
@@ -65,37 +71,43 @@ type act struct {
 	Action
 }
 
-func newInside(c Config, s system, page func() string) *inside {
-	w := &inside{config: c, system: s, page: page, acts: make(chan act, 100), done: make(chan struct{})}
+func newInside(c Config, s system, page func(settings bool) string) *inside {
+	w := &inside{config: c, system: s, page: page, acts: make(chan act, 100), done: make(chan struct{}), runs: map[Which]*held{}, deaths: map[Which]int{}}
 	go w.work()
 	return w
 }
 
-// Show says what is in the window from now on.
+// Show says what is in the windows from now on.
 func (w *inside) Show(s State) {
 	w.mu.Lock()
 	w.state = &s
-	p := w.runs
 	w.mu.Unlock()
-	if p != nil {
+	for _, p := range w.all() {
 		w.system.later(p.push)
 	}
 }
 
-// Try says whether the window could open here. It starts it completely, without showing it.
+// all gives the web views that are there.
+func (w *inside) all() []*held {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(maps.Values(w.runs))
+}
+
+// Try says whether the windows could open here. It starts the small one completely, without showing it.
 func (w *inside) Try() error {
 	w.opening.Lock()
 	defer w.opening.Unlock()
-	_, err := w.start()
+	_, err := w.start(Small)
 	return err
 }
 
-// Open opens the window, and gives an error when it didn't. When it can't open any more, Lost was called.
+// Open opens one of the windows, and gives an error when it didn't. When it can't open any more, Lost was called.
 func (w *inside) Open(o Open) error {
 	w.opening.Lock()
 	defer w.opening.Unlock()
 	for {
-		p, err := w.start()
+		p, err := w.start(o.In())
 		if err != nil {
 			return err
 		}
@@ -115,26 +127,26 @@ func (w *inside) Open(o Open) error {
 	}
 }
 
-// Close closes the window, when it is open.
-func (w *inside) Close() {
+// Close closes this window, when it is open.
+func (w *inside) Close(in Which) {
 	w.mu.Lock()
-	p := w.runs
+	p := w.runs[in]
 	w.mu.Unlock()
 	if p != nil {
 		w.system.later(p.close)
 	}
 }
 
-// End takes the window away. It doesn't open any more. On macOS, call it on the main thread, or while that still runs.
+// End takes both windows away. They don't open any more. On macOS, call it on the main thread, or while that still runs.
 func (w *inside) End() {
 	w.mu.Lock()
-	first, p := !w.ended, w.runs
+	first := !w.ended
 	w.ended = true
 	w.mu.Unlock()
 	if first {
 		close(w.done)
 	}
-	if p != nil {
+	for _, p := range w.all() {
 		w.end(p)
 	}
 }
@@ -154,10 +166,10 @@ func (w *inside) end(p *held) {
 
 func (w *inside) lose(err error) error {
 	w.mu.Lock()
-	p, first := w.runs, !w.lost && !w.ended
+	first := !w.lost && !w.ended
 	w.lost = true
 	w.mu.Unlock()
-	if p != nil {
+	for _, p := range w.all() {
 		w.system.later(func() { p.end(nil) })
 	}
 	if first {
@@ -167,7 +179,7 @@ func (w *inside) lose(err error) error {
 	return err
 }
 
-func (w *inside) start() (*held, error) {
+func (w *inside) start(which Which) (*held, error) {
 	w.mu.Lock()
 	if w.ended || w.lost {
 		defer w.mu.Unlock()
@@ -176,10 +188,10 @@ func (w *inside) start() (*held, error) {
 		}
 		return nil, errors.New("the window can't open here")
 	}
-	p := w.runs
+	p := w.runs[which]
 	if p == nil {
-		p = &held{in: w, ready: make(chan struct{}), over: make(chan struct{})}
-		w.runs = p
+		p = &held{in: w, which: which, ready: make(chan struct{}), over: make(chan struct{})}
+		w.runs[which] = p
 		w.system.later(p.start)
 	}
 	w.mu.Unlock()
@@ -205,7 +217,7 @@ func (w *inside) work() {
 		case a := <-w.acts:
 			w.mu.Lock()
 			state := w.state
-			if w.runs != a.from || w.ended {
+			if w.runs[a.from.which] != a.from || w.ended {
 				state = nil
 			}
 			w.mu.Unlock()
@@ -216,14 +228,15 @@ func (w *inside) work() {
 				w.config.Log("%q was pressed in the window, and not done: %v", a.Do, err)
 				continue
 			}
-			w.config.Act(a.Action)
+			w.config.Act(a.from.which, a.Action)
 		}
 	}
 }
 
-// held is one web view, from its start to its end. Everything in it is only used on the thread of the views, besides ready, over, and err after over.
+// held is the web view of one window, from its start to its end. Everything in it is only used on the thread of the views, besides ready, over, and err after over.
 type held struct {
 	in    *inside
+	which Which
 	ready chan struct{} // closes when the page can show something
 	over  chan struct{} // closes when it has ended
 	err   error         // why it ended, when nobody wanted that
@@ -245,7 +258,7 @@ func (p *held) start() {
 	if p.ended {
 		return
 	}
-	v, err := p.in.system.make(p.in.config, p.in.page(), hears{
+	v, err := p.in.system.make(p.in.config, p.which, p.in.page(p.which == Apart), hears{
 		said: p.heard,
 		left: func() {
 			if p.shown && p.open.At != nil {
@@ -254,8 +267,9 @@ func (p *held) start() {
 			}
 		},
 		close: p.close,
+		quit:  func() { p.pressed(Action{Do: Quit}) },
 		moved: func() {
-			if p.shown {
+			if p.shown && p.which == Small {
 				p.view.place(*p.open, p.size, false)
 			}
 		},
@@ -283,13 +297,13 @@ func (p *held) end(err error) {
 	}
 	w := p.in
 	w.mu.Lock()
-	if w.runs == p {
-		w.runs = nil
+	if w.runs[p.which] == p {
+		delete(w.runs, p.which)
 	}
 	if err != nil && p.loaded {
-		w.deaths++
+		w.deaths[p.which]++
 	}
-	often := err != nil && w.deaths > 1
+	often := err != nil && w.deaths[p.which] > 1
 	w.mu.Unlock()
 	p.tell(false)
 	close(p.over)
@@ -318,16 +332,20 @@ func (p *held) heard(text string) {
 		}
 	case said.Size != nil:
 		p.size = *said.Size
-		if p.open != nil {
+		if p.open != nil && (p.which == Small || !p.shown) {
 			p.show()
 		}
 	case said.Close:
 		p.close()
 	default:
-		select {
-		case p.in.acts <- act{p, *said.Act}:
-		default: // nobody presses that often
-		}
+		p.pressed(*said.Act)
+	}
+}
+
+func (p *held) pressed(a Action) {
+	select {
+	case p.in.acts <- act{p, a}:
+	default: // nobody presses that often
 	}
 }
 
@@ -359,6 +377,17 @@ func (p *held) do(o Open, answer chan struct{}) {
 	}
 	p.answered()
 	p.answer = answer
+	if p.which == Apart {
+		o.At, o.Toggle = nil, false
+		if p.shown {
+			if o.Limit {
+				p.run("open", o)
+			}
+			p.view.front()
+			p.answered()
+			return
+		}
+	}
 	if o.Toggle && (p.shown || time.Since(p.left) < again) {
 		p.close()
 		return
@@ -399,7 +428,7 @@ func (p *held) close() {
 func (p *held) tell(open bool) {
 	if p.told != open {
 		p.told = open
-		p.in.config.Shown(open)
+		p.in.config.Shown(p.which, open)
 	}
 }
 

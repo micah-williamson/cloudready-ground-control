@@ -10,7 +10,7 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
-// prompt is the starting prompt in the window: what the person types there, and what Outpost tells agents. What is typed is only in here until it is saved: in
+// prompt is the starting prompt in the settings: what the person types there, and what Outpost tells agents. What is typed is only in here until it is saved: in
 // no file, and in no log. All of it is under the lock of the panel.
 type prompt struct {
 	told func(ctx context.Context, product string) (string, error)
@@ -37,7 +37,7 @@ func (q *prompt) in(w *window.Prompt) {
 	w.Draft, w.Wrong, w.Saves, w.Told = q.draft, q.wrong, q.saves, q.shows
 }
 
-// closed is for when the window closed. What was typed stays.
+// closed is for when the settings closed. What was typed stays.
 func (q *prompt) closed() { q.reads, q.shows = false, nil }
 
 // prompts does what was pressed there, and says whether it was something of that.

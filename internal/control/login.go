@@ -38,7 +38,7 @@ func (c *Control) LogOut(open func(string) error) {
 			return // still logged in
 		}
 		c.say("Press “Disconnect” in CloudReady too")
-		answer, _ := c.config.Desktop.Ask(c.life, ask.Question{
+		answer, _ := c.config.Desktop.Ask(ask.Pressed(c.life), ask.Question{
 			Title: "Logged out on this computer only",
 			Text:  "CloudReady couldn’t be reached. Press “Disconnect” at this computer in your account settings there too.",
 			Yes:   "Open CloudReady", No: "Close",

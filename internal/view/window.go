@@ -104,7 +104,7 @@ func (s Settings) window() window.Settings {
 		}
 		switch {
 		case f.Path == "":
-			one.About = "No folder yet"
+			one.About, one.None = "No folder yet", true
 		case f.With > 0:
 			w.Shared = Number(f.With+1, "product") + " share one"
 			one.About += ", with " + Number(f.With, "other product")

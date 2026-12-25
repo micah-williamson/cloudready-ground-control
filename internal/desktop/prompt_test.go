@@ -37,52 +37,63 @@ func TestWhatIsTypedStays(t *testing.T) {
 			}
 		}
 		p.show(view.State{Settings: view.Settings{Prompt: "Saved"}})
-		p.pressed(1200, 780)
+		p.comes(window.Open{Settings: true})
 		synctest.Wait()
-		p.act(window.Action{Do: window.KeepPrompt, Value: "Typed"})
+		p.act(window.Apart, window.Action{Do: window.KeepPrompt, Value: "Typed"})
 		has("Typed")
 		p.show(view.State{Settings: view.Settings{Prompt: "Saved", Limit: 7}})
-		f.is(false)
-		p.pressed(1200, 780)
+		f.turns(window.Apart, false)
+		p.comes(window.Open{Settings: true})
 		synctest.Wait()
 		has("Typed")
-		p.act(window.Action{Do: window.KeepPrompt, Value: "Saved"}) // it is as before again
+		p.act(window.Apart, window.Action{Do: window.KeepPrompt, Value: "Saved"}) // it is as before again
 		has("")
 	})
 }
 
-// What is saved goes through Control, and the window says what came of it.
-func TestSavingInTheWindow(t *testing.T) {
+// nobody is a Control that isn't logged in and runs nothing.
+func nobody(t *testing.T) *control.Control {
+	c, _ := nobodyWith(t, func(*settings.Settings) {})
+	return c
+}
+
+func nobodyWith(t *testing.T, has func(*settings.Settings)) (*control.Control, settings.Store) {
 	store := settings.Store{Folder: filepath.Join(t.TempDir(), "settings")}
-	if _, err := store.Change(func(s *settings.Settings) error { s.Server, s.Prompt = "https://example.com", "Earlier"; return nil }); err != nil {
+	if _, err := store.Change(func(s *settings.Settings) error { s.Server = "https://example.com"; has(s); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	c, err := control.New(control.Config{Version: "0.4.0", Computer: "desk", System: protocol.Linux, Store: store, Journal: journal.Open(store.Log()), Runner: &fake.Runner{}, Desktop: fake.NewPerson(), Times: fake.Quick})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return c, store
+}
+
+// What is saved goes through Control, and the window says what came of it.
+func TestSavingInTheWindow(t *testing.T) {
+	c, store := nobodyWith(t, func(s *settings.Settings) { s.Prompt = "Earlier" })
 	p, f := withFrame()
 	p.hands = view.Hands{Control: c, Where: "in the window"}
 	p.prompt.look = func() view.State { return view.Of(c.Look()) }
 	p.show(p.prompt.look())
 	long := strings.Repeat("x", protocol.MaxPrompt+1)
-	p.act(window.Action{Do: window.SavePrompt, Value: long})
+	p.act(window.Apart, window.Action{Do: window.SavePrompt, Value: long})
 	if got := f.prompt(); got.Text != "Earlier" || got.Draft == nil || *got.Draft != long || got.Wrong != "it has 4,001 characters, and 4,000 is the most" || got.Saves != 1 {
 		t.Errorf("%.300v", got)
 	}
-	p.act(window.Action{Do: window.KeepPrompt, Value: long}) // it is still that one
+	p.act(window.Apart, window.Action{Do: window.KeepPrompt, Value: long}) // it is still that one
 	if got := f.prompt(); got.Wrong == "" {
 		t.Error("it no longer says why")
 	}
-	p.act(window.Action{Do: window.KeepPrompt, Value: "Now"})
+	p.act(window.Apart, window.Action{Do: window.KeepPrompt, Value: "Now"})
 	if got := f.prompt(); got.Draft == nil || *got.Draft != "Now" || got.Wrong != "" {
 		t.Errorf("another text isn't wrong: %.300v", got)
 	}
-	p.act(window.Action{Do: window.SavePrompt, Value: "Now\n"})
+	p.act(window.Apart, window.Action{Do: window.SavePrompt, Value: "Now\n"})
 	if got := f.prompt(); got.Text != "Now" || got.Draft != nil || got.Wrong != "" || got.Saves != 2 {
 		t.Errorf("%+v", got)
 	}
-	p.act(window.Action{Do: window.SavePrompt})
+	p.act(window.Apart, window.Action{Do: window.SavePrompt})
 	if s, err := store.Load(); err != nil || s.Prompt != "" || f.prompt().Text != "" {
 		t.Error("it can't be taken away again:", s.Prompt, err)
 	}
@@ -111,7 +122,7 @@ func TestToldInTheWindow(t *testing.T) {
 			p.show(view.State{Settings: view.Settings{Rules: settings.Settings{AgentLimit: limit}}})
 		}
 		changes()
-		p.pressed(1200, 780)
+		p.comes(window.Open{Settings: true})
 		if synctest.Wait(); len(asked) != 0 || f.prompt().Told != nil {
 			t.Error("it is read although nobody looks at it")
 		}
@@ -122,9 +133,9 @@ func TestToldInTheWindow(t *testing.T) {
 				t.Errorf("%+v, and not %+v", got, want)
 			}
 		}
-		p.act(window.Action{Do: window.ReadPrompt, ID: "prod_shop"})
+		p.act(window.Apart, window.Action{Do: window.ReadPrompt, ID: "prod_shop"})
 		is(window.Told{ID: "prod_shop", Text: "Rules of prod_shop"})
-		p.act(window.Action{Do: window.ReadPrompt, ID: "all"}) // that of the folder of all has no product
+		p.act(window.Apart, window.Action{Do: window.ReadPrompt, ID: "all"}) // that of the folder of all has no product
 		is(window.Told{ID: "all", Text: "Rules of "})
 
 		p.show(view.State{Name: "desk", Settings: p.state.Settings}) // no setting is different, such as when an agent has something to do
@@ -152,7 +163,7 @@ func TestToldInTheWindow(t *testing.T) {
 		if synctest.Wait(); f.prompt().Told.Text != "" || !strings.Contains(f.prompt().Told.Why, "outpost prompt") {
 			t.Errorf("%.100v", f.prompt().Told)
 		}
-		f.is(false)
+		f.turns(window.Apart, false)
 		read := len(asked)
 		changes()
 		if synctest.Wait(); f.prompt().Told != nil || len(asked) != read {

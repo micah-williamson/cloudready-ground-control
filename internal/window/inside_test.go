@@ -20,6 +20,7 @@ type pretend struct {
 	loses  bool // something else has the keyboard as soon as it comes up
 	made   int
 	did    []string // on the thread
+	apart  *pretend // that of the settings
 }
 
 func (v *pretend) run(script string) {
@@ -35,6 +36,7 @@ func (v *pretend) place(o Open, size Size, first bool) {
 		v.left()
 	}
 }
+func (v *pretend) front() { v.did = append(v.did, "front") }
 func (v *pretend) hide() {
 	v.did = append(v.did, "hide")
 	v.left() // as Windows does: the window that is hidden loses the keyboard
@@ -43,10 +45,17 @@ func (v *pretend) end() { v.did = append(v.did, "end") }
 
 func pretending(t *testing.T, change func(*pretend, *Config)) (*inside, *pretend, chan string) {
 	v := &pretend{do: make(chan func(), 1000)}
+	v.apart = &pretend{do: v.do}
+	of := func(in Which) *pretend {
+		if in == Apart {
+			return v.apart
+		}
+		return v
+	}
 	told := make(chan string, 100)
 	c := Config{Times: Times{Start: 200 * time.Millisecond, Open: 200 * time.Millisecond, Idle: time.Minute},
-		Act:   func(a Action) { told <- fmt.Sprint("act ", a.Do, " ", a.ID) },
-		Shown: func(open bool) { v.did = append(v.did, fmt.Sprint("shown ", open)) },
+		Act:   func(in Which, a Action) { told <- strings.TrimSpace(fmt.Sprint("act ", a.Do, " ", a.ID, " ", in)) },
+		Shown: func(in Which, open bool) { of(in).did = append(of(in).did, fmt.Sprint("shown ", open)) },
 		Lost:  func(err error) { told <- "lost " + err.Error() },
 		Log:   func(f string, a ...any) { told <- "log " + fmt.Sprintf(f, a...) },
 	}
@@ -68,7 +77,11 @@ func pretending(t *testing.T, change func(*pretend, *Config)) (*inside, *pretend
 	w := newInside(c, system{
 		later: func(do func()) { v.do <- do },
 		on:    func() bool { return false },
-		make: func(_ Config, html string, h hears) (view, error) {
+		make: func(_ Config, in Which, html string, h hears) (view, error) {
+			v := of(in)
+			if (html == "the settings") != (in == Apart) {
+				t.Error(in, html)
+			}
 			v.hears = h
 			v.made++
 			if v.broken != nil {
@@ -79,7 +92,12 @@ func pretending(t *testing.T, change func(*pretend, *Config)) (*inside, *pretend
 			}
 			return v, nil
 		},
-	}, func() string { return "the page" })
+	}, func(settings bool) string {
+		if settings {
+			return "the settings"
+		}
+		return "the page"
+	})
 	t.Cleanup(func() { w.End(); close(over); all.Wait() })
 	w.Show(State{Name: "sam-desktop", Products: []Product{{Name: "Orchard", Agents: []Agent{{ID: "start_1", Chat: true}}}}})
 	return w, v, told
@@ -153,9 +171,9 @@ func TestInside(t *testing.T) {
 	v.saw(t, "hide", "outpost.open", "place 400 300 true")
 	v.on(func() { v.close() })
 	v.saw(t, "hide", "shown false")
-	w.Close()
+	w.Close(Small)
 	w.Open(icon)
-	w.Close()
+	w.Close(Small)
 	v.saw(t, "outpost.open", "place 400 300 true", "shown true", "hide", "shown false")
 	w.End()
 	v.saw(t, "end")
@@ -164,6 +182,52 @@ func TestInside(t *testing.T) {
 	}
 	if len(told) > 0 {
 		t.Error(<-told)
+	}
+}
+
+// The settings are a window of their own: neither closes, moves or changes the other, and there is only one of each.
+func TestSettingsBesideTheSmallOne(t *testing.T) {
+	w, v, told := pretending(t, nil)
+	icon, settings := Open{At: &Point{X: 1, Y: 2}, Toggle: true}, Open{Settings: true, At: &Point{X: 1, Y: 2}, Toggle: true}
+	w.Open(icon)
+	if err := w.Open(settings); err != nil {
+		t.Fatal(err)
+	}
+	v.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "shown true")
+	v.apart.saw(t, "outpost.state", "outpost.open", "place 400 300 true", "shown true")
+	v.on(func() {
+		if v.apart.left(); v.apart.did != nil {
+			t.Error("it closed for a press elsewhere:", v.apart.did)
+		}
+		v.apart.said(`{"size":{"w":400,"h":900}}`)
+		v.apart.moved()
+	})
+	w.Open(settings) // comes to the front as it is, and only the limit is a place in it
+	w.Open(Open{Limit: true})
+	v.apart.saw(t, "front", "outpost.open", "front")
+	w.Open(icon)
+	v.saw(t, "hide", "shown false")
+	w.Open(icon)
+	v.saw(t, "outpost.open", "place 400 300 true", "shown true")
+	w.Show(State{Name: "new", Settings: Settings{Folders: []Folder{{ID: "product_1"}}}})
+	v.saw(t, "outpost.state")
+	v.apart.saw(t, "outpost.state")
+	v.on(func() { v.apart.said(`{"act":{"do":"choose-folder","id":"product_1"}}`) })
+	next(t, told, "act choose-folder product_1 settings")
+	v.on(func() { v.apart.quit() })
+	next(t, told, "act quit  settings")
+	w.Close(Small)
+	v.saw(t, "hide", "shown false")
+	v.on(func() { v.apart.close() })
+	v.apart.saw(t, "hide", "shown false")
+	w.Open(settings)
+	w.Close(Apart)
+	v.apart.saw(t, "outpost.open", "place 400 300 true", "shown true", "hide", "shown false")
+	w.End()
+	v.saw(t, "end")
+	v.apart.saw(t, "end")
+	if v.made != 1 || v.apart.made != 1 || len(told) > 0 {
+		t.Error(v.made, v.apart.made, len(told))
 	}
 }
 

@@ -17,45 +17,39 @@ import (
 )
 
 const (
-	name = "CloudReady Outpost"
 	// again is how long a press on the icon still belongs to the window that it closed: some desktops take the keyboard from the window first.
 	again = 400 * time.Millisecond
 	// title is room for what the desktop puts around a window that isn't at the icon.
 	title = 60
 )
 
-// frame is what holds the page.
+var errNoScreen = errors.New("there is no screen")
+
+// frame is one of the two windows, with the page in it.
 type frame struct {
-	tell   func(window.Event)
+	of     *both
+	in     window.Which
 	window uintptr
 	view   uintptr
 	x11    bool
-	failed error
 
-	version string
-	loading bool // the page itself, which is the only thing that is ever loaded
-	ready   bool
+	ready   bool // the page is loaded, which is the only thing that ever is
 	size    window.Size
-	state   []byte
-	open    *window.Open // what it is open with, or opens with as soon as the page has its size
+	open    *window.Open // what it is open with, or opens with as soon as the page is there and has its size
 	shown   bool
 	focused bool      // it had the keyboard since it opened, so it can lose it
 	closed  time.Time // when it lost the keyboard and closed for that
 }
 
-func newFrame(tell func(window.Event)) (*frame, error) {
-	gSetProgram("cloudready-outpost") // the desktop puts the window to the icon of Outpost by this
-	if !gInitCheck(0, 0) {
-		return nil, errors.New("there is no screen")
-	}
-	f := &frame{tell: tell, x11: gTypeName(displayDefault()) == "GdkX11Display" && serverTime != nil, loading: true}
+func newFrame(of *both, in window.Which) (*frame, error) {
+	f := &frame{of: of, in: in, x11: of.x11}
 	settings, context := settingsNew(), contextNew()
 	if err := quiet(settings); err != nil {
 		return nil, err
 	}
 	f.view = object(viewType(), []property{{"web-context", contextType(), context}, {"settings", settingsType(), settings}})
 	f.window = windowNew(0)
-	windowTitle(f.window, name)
+	windowTitle(f.window, window.Titles[in])
 	if icon := os.Getenv(window.Icon); icon != "" {
 		windowIcon(f.window, icon, 0) // for the list of windows. It is fine without one
 	}
@@ -63,37 +57,37 @@ func newFrame(tell func(window.Event)) (*frame, error) {
 
 	// The page talks with alert(), and no dialog comes up for that. The other way that WebKit has would run JavaScript in this program, and that takes a
 	// signal from Go
-	f.on(f.view, "script-dialog", func(_, dialog uintptr) uintptr { f.heard(dialogText(dialog)); return 1 })
-	f.on(f.view, "decide-policy", func(_, decision uintptr) uintptr { f.decide(decision); return 1 })
-	f.on(f.view, "context-menu", func(_, _ uintptr) uintptr { return 1 })
-	f.on(f.view, "web-process-terminated", func(_, _ uintptr) uintptr { f.fail(errors.New("the web view ended")); return 0 })
-	f.on(f.window, "delete-event", func(_, _ uintptr) uintptr { f.close(); return 1 })
-	f.on(f.window, "focus-in-event", func(_, _ uintptr) uintptr { f.focused = true; return 0 })
-	f.on(f.window, "focus-out-event", func(_, _ uintptr) uintptr {
+	on(f.view, "script-dialog", func(_, dialog uintptr) uintptr { f.heard(dialogText(dialog)); return 1 })
+	on(f.view, "decide-policy", func(_, decision uintptr) uintptr { f.decide(decision); return 1 })
+	on(f.view, "context-menu", func(_, _ uintptr) uintptr { return 1 })
+	on(f.view, "web-process-terminated", func(_, _ uintptr) uintptr { of.fail(errors.New("the web view ended")); return 0 })
+	on(f.window, "delete-event", func(_, _ uintptr) uintptr { f.close(); return 1 })
+	on(f.window, "focus-in-event", func(_, _ uintptr) uintptr { f.focused = true; return 0 })
+	on(f.window, "focus-out-event", func(_, _ uintptr) uintptr {
 		if f.shown && f.focused && f.open.At != nil {
 			f.closed = time.Now()
 			f.close()
 		}
 		return 0
 	})
-	f.follow()
-	fix(f.window, 400, 400)
+	f.paint()
+	if in == window.Small {
+		fix(f.window, 400, 400)
+	}
 	widgetShow(f.view)
 	widgetRealize(f.window)
-	viewLoad(f.view, page.HTML(), 0)
+	viewLoad(f.view, page.HTML(in == window.Apart), 0)
 	return f, nil
 }
 
 // on calls do for a signal with the object that sent it and the next argument. There are few, and they stay until the program ends.
-func (f *frame) on(object uintptr, signal string, do func(from, what uintptr) uintptr) {
+func on(object uintptr, signal string, do func(from, what uintptr) uintptr) {
 	gConnect(object, signal, purego.NewCallback(func(from, what, _, _, _ uintptr) uintptr { return do(from, what) }), 0, 0, 0)
 }
 
-func (f *frame) fail(err error) { f.failed = err; gMainQuit() }
-
 // decide lets the page load once. After that nothing is ever loaded: no link, no form and nothing that was dropped on it.
 func (f *frame) decide(decision uintptr) {
-	if f.loading && !f.ready {
+	if !f.ready {
 		policyUse(decision)
 	} else {
 		policyIgnore(decision)
@@ -104,61 +98,87 @@ func (f *frame) heard(text string) {
 	said, err := window.Hear(text)
 	switch {
 	case err != nil:
-		f.fail(err)
+		f.of.fail(err)
 	case said.Ready:
 		f.ready = true
-		f.tell(window.Event{Hello: &window.Hello{Version: version}})
+		if f.in == window.Small {
+			f.of.tell(window.Event{Hello: &window.Hello{Version: version}})
+			return
+		}
+		f.push()
+		if f.open != nil {
+			f.run("open", f.open)
+		}
 	case said.Size != nil:
 		f.size = *said.Size
-		if f.open != nil {
+		switch {
+		case f.open == nil:
+		case f.in == window.Small:
 			f.place()
+		case !f.shown:
+			f.appear()
 		}
 	case said.Close:
 		f.close()
 	default:
-		f.tell(window.Event{Act: said.Act})
+		f.of.tell(window.Event{Act: said.Act, In: f.in})
 	}
 }
 
-func (f *frame) do(o window.Order) {
-	if o.Open != nil && !f.x11 {
-		o.Open.At, o.Open.Toggle = nil, false // Wayland tells no program where its windows are, so it is a window like all others
+// push gives the page the newest state.
+func (f *frame) push() {
+	if f.ready && f.of.state != nil {
+		f.run("state", f.of.state)
+	}
+}
+
+func (f *frame) opens(o *window.Open) {
+	if !f.x11 || f.in == window.Apart {
+		o.At, o.Toggle = nil, false // Wayland tells no program where its windows are, so there both are windows like all others
 	}
 	switch {
-	case o.State != nil:
-		f.run("state", o.State)
-	case o.Close:
-		f.close()
-	case o.Open.Toggle && (f.shown || time.Since(f.closed) < again):
+	case f.in == window.Apart:
+		was := f.open
+		f.open = o
+		if f.shown {
+			f.front()
+		}
+		if f.ready && (was == nil || o.Limit) { // otherwise it stays as it is
+			f.run("open", o)
+		}
+	case o.Toggle && (f.shown || time.Since(f.closed) < again):
 		if !f.shown {
-			f.tell(window.Event{Open: new(bool)}) // Outpost waits for an answer to each press
+			f.says(false) // Outpost waits for an answer to each press
 		}
 		f.close()
 	default:
-		if f.shown && (f.open.At == nil) != (o.Open.At == nil) {
+		if f.shown && (f.open.At == nil) != (o.At == nil) {
 			f.hide() // it goes to the icon and loses its frame, or the other way round
-		} else if o.Open.Front && o.Open.Token == "" && !f.x11 {
+		} else if o.Front && o.Token == "" && !f.x11 {
 			f.hide() // without a token, it only gets to the front as a new one
 		}
 		f.shown = false
-		f.open = o.Open
+		f.open = o
 		f.size = window.Size{}
-		f.run("open", o.Open)
+		f.run("open", o)
 	}
 }
+
+// says tells Outpost whether it is open.
+func (f *frame) says(open bool) { f.of.tell(window.Event{Open: &open, In: f.in}) }
 
 // run calls a function of the page. JSON is also JavaScript, and Go writes it so that it can't end the script that it is in.
 func (f *frame) run(function string, value any) {
 	text, err := json.Marshal(value)
 	if err != nil {
-		f.fail(err)
+		f.of.fail(err)
 		return
 	}
 	viewRun(f.view, "outpost."+function+"("+string(text)+")", -1, 0, 0, 0, 0, 0)
 }
 
 func (f *frame) close() {
-	f.tell(window.Event{Open: new(bool)}) // also when it was closed already: Outpost waits for this after each press on the icon
+	f.says(false) // also when it was closed already: Outpost waits for this after each press on the icon
 	f.open = nil
 	f.hide()
 }
@@ -168,7 +188,7 @@ func (f *frame) hide() {
 	widgetHide(f.window)
 }
 
-// place puts the window where it belongs, with the size that the page has now.
+// place puts the small window where it belongs, with the size that the page has now.
 func (f *frame) place() {
 	first := !f.shown
 	at := f.open.At
@@ -189,26 +209,58 @@ func (f *frame) place() {
 		frameW, frameH := around(f.window, f.view, w, h)
 		fixWith(f.window, w, h, frameW, frameH)
 	}
-	if f.x11 && (at != nil || !widgetVisible(f.window)) { // one that isn't at the icon can have been moved by the person since
+	if visible := widgetVisible(f.window); f.x11 && !visible {
+		windowMove(f.window, int32(where.X), int32(where.Y))
+	} else if f.x11 && at != nil { // one that isn't at the icon can have been moved by the person since
+		moveFixed(f.window, int32(where.X), int32(where.Y), int32(where.W), int32(where.H))
+	}
+	if first {
+		f.show()
+	}
+}
+
+// appear shows the settings, in the middle and with the size that the page wants at first. After that, both are up to the person.
+func (f *frame) appear() {
+	where := f.where()
+	atLeast(f.window, int32(min(window.Least.W, where.W)), int32(min(window.Least.H, where.H)))
+	windowUnmaximize(f.window) // it can have been closed like that
+	windowUnminimize(f.window)
+	windowPosition(f.window, 1)
+	windowResize(f.window, int32(where.W), int32(where.H))
+	if f.x11 {
 		windowMove(f.window, int32(where.X), int32(where.Y))
 	}
-	if !first {
-		return
-	}
+	f.show()
+}
+
+func (f *frame) show() {
 	f.shown = true
 	if f.open.Token != "" {
 		windowToken(f.window, f.open.Token)
 	}
 	widgetShow(f.window)
 	if f.open.Front {
-		now := uint32(0)
-		if f.x11 {
-			now = serverTime(widgetWindow(f.window))
-		}
-		windowPresent(f.window, now)
+		f.present()
 	}
 	widgetFocus(f.view)
-	f.tell(window.Event{Open: &f.shown})
+	f.says(true)
+}
+
+// front brings the settings to the front as they are, also when they are minimized.
+func (f *frame) front() {
+	if f.open.Token != "" {
+		windowToken(f.window, f.open.Token)
+	}
+	f.present()
+	f.says(true)
+}
+
+func (f *frame) present() {
+	now := uint32(0)
+	if f.x11 {
+		now = serverTime(widgetWindow(f.window))
+	}
+	windowPresent(f.window, now)
 }
 
 func (f *frame) where() window.Rect {

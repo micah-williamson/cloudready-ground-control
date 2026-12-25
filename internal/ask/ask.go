@@ -51,6 +51,15 @@ type Folder struct {
 	Wrong string
 }
 
+type pressed struct{}
+
+// Pressed marks what follows from something that the person pressed just now, such as which projects move after they chose another folder. A question of that
+// comes where they pressed it, and any other one doesn't.
+func Pressed(ctx context.Context) context.Context { return context.WithValue(ctx, pressed{}, true) }
+
+// WasPressed says whether it is marked like that.
+func WasPressed(ctx context.Context) bool { return ctx.Value(pressed{}) != nil }
+
 type Answer int
 
 const (

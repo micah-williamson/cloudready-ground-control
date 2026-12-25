@@ -9,20 +9,33 @@ import (
 	"io"
 )
 
-// Order is what the program tells the window. It has exactly one of these.
+// Which is one of the two windows. Both have the same page, and each shows its own part of the State.
+type Which string
+
+const (
+	// Small is the one at the icon, with what needs the person and the agents. It is as large as what is in it.
+	Small Which = ""
+	// Apart is that of the settings: a window like those of all other programs, with a size and a place that only the person changes.
+	Apart Which = "settings"
+)
+
+// Order is what the program tells the windows. It has exactly one of State, Open and Close.
 type Order struct {
-	State *State `json:"state,omitempty"`
+	State *State `json:"state,omitempty"` // for both
 	Open  *Open  `json:"open,omitempty"`
 	Close bool   `json:"close,omitempty"`
+	// In is the window that closes.
+	In Which `json:"in,omitempty"`
 }
 
-// Open says where the window opens, and with what.
+// Open says which window opens where, and with what.
 type Open struct {
 	// At is where the icon was pressed. Without it, the window opens in the middle of the screen, has a frame, and stays when something else is pressed.
 	At *Point `json:"at,omitempty"`
 	// Toggle says that the window closes when it is open already.
 	Toggle bool `json:"toggle,omitempty"`
-	// Settings opens the settings, and Limit does that at the agent limit.
+	// Settings opens the window of the settings, and Limit does that at the agent limit. When it is open already, it only comes to the front, as it is.
+	// At and Toggle don't count for it.
 	Settings bool `json:"settings,omitempty"`
 	Limit    bool `json:"limit,omitempty"`
 	// Ask is the ID of one of the Asks, which the window opens at.
@@ -33,13 +46,21 @@ type Open struct {
 	Token string `json:"token,omitempty"`
 }
 
+// In is the window that it is about.
+func (o Open) In() Which {
+	if o.Settings || o.Limit {
+		return Apart
+	}
+	return Small
+}
+
 // Point is a place on the screen, as the desktop gave it.
 type Point struct {
 	X int `json:"x"`
 	Y int `json:"y"`
 }
 
-// Event is what the window tells the program. It has exactly one of these.
+// Event is what the windows tell the program. It has exactly one of Hello, Act and Open.
 type Event struct {
 	// Hello is the first one: it can open now.
 	Hello *Hello `json:"hello,omitempty"`
@@ -47,6 +68,8 @@ type Event struct {
 	Act *Action `json:"act,omitempty"`
 	// Open says that it is open now, or closed.
 	Open *bool `json:"open,omitempty"`
+	// In is the window that Act and Open are about.
+	In Which `json:"in,omitempty"`
 }
 
 // Hello has the version of the window, which has to be that of the program.
@@ -58,7 +81,7 @@ type Hello struct {
 type Said struct {
 	// Ready says that the page can show something.
 	Ready bool `json:"ready,omitempty"`
-	// Size is what its content needs.
+	// Size is what its content needs. The window of the settings says it once each time that it opens, and it is only what it has at first.
 	Size *Size `json:"size,omitempty"`
 	// Close is Escape.
 	Close bool    `json:"close,omitempty"`
@@ -87,12 +110,25 @@ func (o Order) check() error {
 	if count(o.State != nil, o.Open != nil, o.Close) != 1 {
 		return errors.New("an order has to be one thing")
 	}
+	if !o.Close && o.In != Small {
+		return errors.New("only what closes is in one of the windows")
+	}
+	return o.In.check()
+}
+
+func (w Which) check() error {
+	if w != Small && w != Apart {
+		return fmt.Errorf("there is no window %q", w)
+	}
 	return nil
 }
 
 func (e Event) check() error {
 	if count(e.Hello != nil, e.Act != nil, e.Open != nil) != 1 {
 		return errors.New("an event has to be one thing")
+	}
+	if err := e.In.check(); err != nil {
+		return err
 	}
 	if e.Act != nil {
 		return e.Act.check()

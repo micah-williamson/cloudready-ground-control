@@ -22,34 +22,45 @@ const (
 	typeString = 16 << 2
 )
 
-// follow makes the page light or dark as the desktop is, also while it is open. WebKitGTK only looks at one setting of GTK, which most desktops don't
+// follow makes the pages light or dark as the desktop is, also while they are open. WebKitGTK only looks at one setting of GTK, which most desktops don't
 // change, so this sets it.
-func (f *frame) follow() {
+func (b *both) follow() {
 	settings := gtkSettings()
-	var was, on, off gValue
+	var was, yes, no gValue
 	gValueInit(unsafe.Pointer(&was), typeBool)
 	gGet(settings, "gtk-application-prefer-dark-theme", unsafe.Pointer(&was))
 	own := gValueBool(unsafe.Pointer(&was)) // from the settings of the person for all programs
-	gValueInit(unsafe.Pointer(&on), typeBool)
-	gValueSetBool(unsafe.Pointer(&on), true)
-	gValueInit(unsafe.Pointer(&off), typeBool)
+	gValueInit(unsafe.Pointer(&yes), typeBool)
+	gValueSetBool(unsafe.Pointer(&yes), true)
+	gValueInit(unsafe.Pointer(&no), typeBool)
 
 	says := noPreference
 	apply := func() {
 		var theme gValue
 		gValueInit(unsafe.Pointer(&theme), typeString)
 		gGet(settings, "gtk-theme-name", unsafe.Pointer(&theme))
-		if isDark(says, gValueText(unsafe.Pointer(&theme)), own) {
-			gSet(settings, "gtk-application-prefer-dark-theme", unsafe.Pointer(&on))
-			viewBackground(f.view, unsafe.Pointer(&[4]float64{0x15 / 255.0, 0x1a / 255.0, 0x24 / 255.0, 1})) // as --card of the page
+		b.dark = isDark(says, gValueText(unsafe.Pointer(&theme)), own)
+		if b.dark {
+			gSet(settings, "gtk-application-prefer-dark-theme", unsafe.Pointer(&yes))
 		} else {
-			gSet(settings, "gtk-application-prefer-dark-theme", unsafe.Pointer(&off))
-			viewBackground(f.view, unsafe.Pointer(&[4]float64{1, 1, 1, 1}))
+			gSet(settings, "gtk-application-prefer-dark-theme", unsafe.Pointer(&no))
+		}
+		for _, f := range b.frames {
+			f.paint()
 		}
 	}
-	f.on(settings, "notify::gtk-theme-name", func(_, _ uintptr) uintptr { apply(); return 0 })
+	on(settings, "notify::gtk-theme-name", func(_, _ uintptr) uintptr { apply(); return 0 })
 	apply()
 	go portal(func(now uint32) { later(func() { says = now; apply() }) })
+}
+
+// paint gives the window the colour that the page has, for while there is no page to be seen.
+func (f *frame) paint() {
+	color := [4]float64{1, 1, 1, 1}
+	if f.of.dark {
+		color = [4]float64{0x15 / 255.0, 0x1a / 255.0, 0x24 / 255.0, 1} // as --card of the page
+	}
+	viewBackground(f.view, unsafe.Pointer(&color))
 }
 
 // isDark takes what the desktop says, and where it says nothing, the name of its theme.

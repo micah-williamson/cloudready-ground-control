@@ -82,7 +82,7 @@ You choose under Outposts in the settings of a product whether others in it can 
 - **They need the sandbox**, and a folder that no other product is in. When one of these ends, their agents stop.
 - **You see whose agents are there**, and can stop them. You don't see what their chats are about. But whoever runs a computer could read what agents did on it.
 - **They get no window on your desktop**, and can't take over agents in your terminals.
-- **The [agent limit](#the-window)** counts yours and theirs together.
+- **The [agent limit](#the-settings)** counts yours and theirs together.
 
 ## The window
 
@@ -92,16 +92,29 @@ The icon of Outpost is in the taskbar, or in the menu bar of a Mac. A click on i
 - **Your agents** come next, by product. A click on one opens its chat, and "Stop" stops it.
 - **Agents of others** show whose they are and for which product, and nothing of their chats. You can stop them.
 - **Migrate** is there when some of your agents run in a terminal and can move to Outpost. See [Agents in a terminal](#agents-in-a-terminal).
-- **Settings** has the agent limit, permissions, the [starting prompt](#the-starting-prompt), folders and refused websites. After a change, it offers to [restart your agents](#after-a-change). There you can also stop all agents, log out and quit.
-- **The agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
+- **Settings** opens the [settings](#the-settings) in a window of their own.
 
 It closes with Escape or a click beside it, and all of it works with the keyboard. It is light or dark as your system is. Questions that can't wait, such as whether to connect a product, open it by themselves.
+
+### The settings
+
+<img src="docs/settings.png" width="780" alt="The settings of Outpost, with a menu at the side and the permissions beside it">
+
+They are a normal window, which you can move, resize and minimize. It stays open when you click elsewhere, and a click on the icon still opens the small one.
+
+- **General** has the agent limit. There you can also rename this Outpost, stop all agents, log out and quit.
+- **Permissions** has what agents may do, those of others too, and the sandbox. After a change, it offers to [restart your agents](#after-a-change).
+- **Starting prompt** is what every agent is told first. See [The starting prompt](#the-starting-prompt). What you typed and didn't save is still there when you open the settings again, until Outpost ends.
+- **Folders** has the folder of each product, and the projects that moved.
+- **Refused websites** is there when agents couldn't open some. You can add them to the list.
+
+**The agent limit** is how many agents run at a time on this computer. It counts at once, and also for agents of others. When you choose fewer than are running, none of them is stopped, and no new one starts until there is room. `outpost limit <number>` does the same.
 
 ### When there is a menu instead
 
 Where a click on the icon can't open the window, there is a menu. These are always on top:
 
-- **Outpost settings** opens the window at its settings, or says what is missing when the window can't open.
+- **Outpost settings** opens the settings, or says what is missing when they can't open.
 - **Open cloudready.dev** opens the page of your Outposts, for the product that is connected here. With several products, you choose one.
 - **Stop all agents** and **Quit Outpost**.
 
@@ -120,8 +133,8 @@ Without the window, settings are changed with commands: `outpost permissions`, `
 
 ### On GNOME, and with Wayland
 
-- **GNOME** always opens a menu when you click the icon. "Outpost settings" at its top opens the window, and so does a double click on the icon.
-- **With Wayland**, the window is a normal one with a title bar, because the desktop decides where it is. It stays open until you close it.
+- **GNOME** always opens a menu when you click the icon. "Outpost settings" at its top opens the settings, and a double click on the icon opens the window.
+- **With Wayland**, the small window is a normal one with a title bar too, because the desktop decides where it is. It stays open until you close it.
 - **Questions come as a notification with Wayland**, so that no window takes the keyboard while you type. A press on it opens the window at that question. The notification has no "Allow" for a command, because a desktop can cut a long one there. The window shows all of it.
 
 ## When an agent can't continue
@@ -182,7 +195,7 @@ Each permission is set to **Allow**, **Ask** or **Never**. New chats can be set 
 
 ### After a change
 
-An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in the settings of its window, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying, the folder and the [starting prompt](#the-starting-prompt). The agent limit and the list of websites count at once.
+An agent keeps the permissions that it started with. When you change something that agents keep, Outpost offers to restart those that still have what was before: in its settings, and with `outpost permissions --restart` in a terminal. This is for the permissions, the sandbox, the logins for deploying, the folder and the [starting prompt](#the-starting-prompt). The agent limit and the list of websites count at once.
 
 - **They pick up where they left off**, in the same chat, and still know what was said. Each hears that it was restarted, what it may do now and what the starting prompt is. One that waited for you goes on waiting.
 - **What an agent started is stopped**, such as a command that runs right now, a server in the background, and its own agents. Nothing of that goes on with the earlier permissions. The agent looks at how far it got.
@@ -195,7 +208,7 @@ An agent keeps the permissions that it started with. When you change something t
 
 This is what every agent is told first, before the messages of its chat. It has two parts, and you see both under "Starting prompt" in the settings of Outpost, or with `outpost prompt`.
 
-**Your part** is one text for this computer, of up to 4,000 characters. Tell agents what it has and what they can try, such as "This computer has an RTX 4090. Use it for training and for rendering videos." Change it in the window, or in your editor with `outpost prompt --edit`.
+**Your part** is one text for this computer, of up to 4,000 characters. Tell agents what it has and what they can try, such as "This computer has an RTX 4090. Use it for training and for rendering videos." Change it in the settings, or in your editor with `outpost prompt --edit`.
 
 - **It is for all agents here**, in every product, yours and those of others.
 - **Everyone who can use this Outpost can read it**, in every product, also in CloudReady. Don't put passwords or keys in it. People who can only see your Outpost aren't told that there is one.

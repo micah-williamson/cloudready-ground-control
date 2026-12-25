@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Window is the window of Outpost, for the rest of the program. Its own program only runs while it is open, and for a while after that.
+// Window is the two windows of Outpost, for the rest of the program. Their own program only runs while one of them is open, and for a while after that.
 type Window struct {
 	config Config
 
@@ -28,7 +28,7 @@ type Window struct {
 // New starts nothing yet.
 func New(c Config) *Window { return &Window{config: c} }
 
-// Show says what is in the window from now on.
+// Show says what is in the windows from now on.
 func (w *Window) Show(s State) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -38,7 +38,7 @@ func (w *Window) Show(s State) {
 	}
 }
 
-// Try says whether the window could open here. It starts it completely, without showing it.
+// Try says whether the windows could open here. It starts the small one completely, without showing it.
 func (w *Window) Try() error {
 	w.opening.Lock()
 	defer w.opening.Unlock()
@@ -46,42 +46,46 @@ func (w *Window) Try() error {
 	return err
 }
 
-// Open opens the window, and gives an error when it didn't. When it can't open any more, Lost was called.
+// Open opens one of the windows, and gives an error when it didn't. When it can't open any more, Lost was called.
 func (w *Window) Open(o Open) error {
 	w.opening.Lock()
 	defer w.opening.Unlock()
+	in, longest := o.In(), w.config.Times.Open
+	if in == Apart { // its page only starts now
+		longest = max(longest, w.config.Times.Start)
+	}
 	for {
 		p, err := w.start()
 		if err != nil {
 			return err
 		}
 		p.rest(0)
-		drain(p.open)
+		drain(p.open[in])
 		p.push(Order{Open: &o})
 		select {
-		case <-p.open:
+		case <-p.open[in]:
 			return nil
 		case <-p.over:
 			if p.wanted() { // it had been closed for so long that it ended just now
 				continue
 			}
 			return errors.New("the window ended")
-		case <-time.After(w.config.Times.Open):
+		case <-time.After(longest):
 			return w.lose(errors.New("the window didn't open in time"))
 		}
 	}
 }
 
-// Close closes the window, when it is open.
-func (w *Window) Close() {
+// Close closes this window, when it is open.
+func (w *Window) Close(in Which) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.runs != nil {
-		w.runs.push(Order{Close: true})
+		w.runs.push(Order{Close: true, In: in})
 	}
 }
 
-// End ends the program of the window. It doesn't open any more.
+// End ends the program of the windows. They don't open any more.
 func (w *Window) End() {
 	w.mu.Lock()
 	w.ended = true
@@ -129,20 +133,20 @@ func (w *Window) start() (*process, error) {
 	return p, nil
 }
 
-// process is the program of the window while it runs.
+// process is the program of the windows while it runs.
 type process struct {
 	command *exec.Cmd
 	in      io.WriteCloser
 	said    tail
 	hello   chan string
-	open    chan bool
+	open    map[Which]chan bool
 	over    chan struct{} // closes when it has ended
 	more    chan struct{}
 
 	mu     sync.Mutex
 	orders []Order
-	ending bool // Outpost wants it to end
-	shown  bool // the window is open
+	ending bool           // Outpost wants it to end
+	shown  map[Which]bool // the windows that are open
 	idle   *time.Timer
 }
 
@@ -151,7 +155,8 @@ func (w *Window) run() (*process, error) {
 	if environment == nil {
 		return nil, errors.New("there is no screen")
 	}
-	p := &process{command: exec.Command(w.config.Program), hello: make(chan string, 1), open: make(chan bool, 1), over: make(chan struct{}), more: make(chan struct{}, 1)}
+	p := &process{command: exec.Command(w.config.Program), hello: make(chan string, 1), over: make(chan struct{}), more: make(chan struct{}, 1),
+		open: map[Which]chan bool{Small: make(chan bool, 1), Apart: make(chan bool, 1)}, shown: map[Which]bool{}}
 	p.command.Env, p.command.Dir, p.command.Stderr = environment, "/", &p.said
 	in, err := p.command.StdinPipe()
 	if err != nil {
@@ -210,13 +215,13 @@ func (w *Window) heard(p *process, e Event) {
 	case e.Hello != nil:
 		offer(p.hello, e.Hello.Version)
 	case e.Open != nil:
-		if *e.Open {
+		w.shows(p, e.In, *e.Open)
+		if p.shows() {
 			p.rest(0)
 		} else {
 			p.rest(w.config.Times.Idle)
 		}
-		w.shows(p, *e.Open)
-		offer(p.open, *e.Open)
+		offer(p.open[e.In], *e.Open)
 	default:
 		w.mu.Lock()
 		state := w.state
@@ -231,19 +236,26 @@ func (w *Window) heard(p *process, e Event) {
 			w.config.Log("%q was pressed in the window, and not done: %v", e.Act.Do, err)
 			return
 		}
-		w.config.Act(*e.Act)
+		w.config.Act(e.In, *e.Act)
 	}
 }
 
 // shows tells Outpost when that is new.
-func (w *Window) shows(p *process, open bool) {
+func (w *Window) shows(p *process, in Which, open bool) {
 	p.mu.Lock()
-	same := p.shown == open
-	p.shown = open
+	same := p.shown[in] == open
+	p.shown[in] = open
 	p.mu.Unlock()
 	if !same {
-		w.config.Shown(open)
+		w.config.Shown(in, open)
 	}
+}
+
+// shows says whether one of the windows is open.
+func (p *process) shows() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.shown[Small] || p.shown[Apart]
 }
 
 // over is after the program has ended. Once can happen, such as when the memory was full: then the next press starts it again.
@@ -259,7 +271,8 @@ func (w *Window) over(p *process, err error) {
 	}
 	often := w.deaths > 1
 	w.mu.Unlock()
-	defer w.shows(p, false)
+	defer w.shows(p, Apart, false)
+	defer w.shows(p, Small, false)
 	close(p.over)
 	if !was || wanted {
 		return

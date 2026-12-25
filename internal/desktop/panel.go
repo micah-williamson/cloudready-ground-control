@@ -22,10 +22,10 @@ const linger = 700 * time.Millisecond
 type holder interface {
 	Show(window.State)
 	Open(window.Open) error
-	Close()
+	Close(window.Which)
 }
 
-// panel is the window of Outpost as the rest of the program uses it: what is in it, what its presses do, and the questions that come up in it.
+// panel is the two windows of Outpost as the rest of the program uses them: what is in them, what their presses do, and the questions that come up in them.
 type panel struct {
 	window holder
 	hands  view.Hands
@@ -34,16 +34,43 @@ type panel struct {
 	// tells is there where the window must not open by itself for a question. It tells the person of it, and says whether they pressed that.
 	tells func(ctx context.Context, q ask.Question) (token string, pressed bool, err error)
 
-	mu    sync.Mutex
-	state view.State
-	asked []*asked // the first one is in the window
-	last  *window.Question
-	count int
-	open  bool
-	alone bool // it only came up for a question, so it goes with that
-	home  bool // the person opened it to look around, so there is time for what isn't urgent
+	// fails tells the person why the settings didn't open. The small window has gone with that.
+	fails func(error)
+
+	mu       sync.Mutex
+	state    view.State
+	small    side
+	settings side
+	count    int
+	alone    bool // the small one only came up for a question, so it goes with that
+	home     bool // the person opened that to look around, so there is time for what isn't urgent
+	// from is where something was pressed last that can ask more, such as another folder.
+	from window.Which
 
 	prompt prompt
+}
+
+// side is what one of the windows asks.
+type side struct {
+	open  bool
+	asked []*asked // the first one is in the window
+	last  *window.Question
+}
+
+// in gives that of a window. The caller holds the lock.
+func (p *panel) in(which window.Which) *side {
+	if which == window.Apart {
+		return &p.settings
+	}
+	return &p.small
+}
+
+// question is what is asked there now, or was just now.
+func (s *side) question() *window.Question {
+	if len(s.asked) > 0 {
+		return &s.asked[0].question
+	}
+	return s.last
 }
 
 type asked struct {
@@ -64,31 +91,30 @@ func (p *panel) show(s view.State) {
 	p.draw()
 }
 
-// draw says what is in the window. The caller holds the lock.
+// draw says what is in the windows. The caller holds the lock.
 func (p *panel) draw() {
 	s := p.state.Window()
-	switch {
-	case len(p.asked) > 0:
-		s.Question = &p.asked[0].question
-	case p.last != nil:
-		s.Question = p.last
-	case p.home:
+	if s.Question = p.small.question(); s.Question == nil && p.home {
 		s.Question = p.state.Settings.Split()
 	}
+	s.Settings.Question = p.settings.question()
 	p.prompt.in(&s.Settings.Prompt)
 	p.window.Show(s)
 }
 
-// comes opens the window because of a press: the person wants to see it, and not only a question.
+// comes opens one of the windows because of a press: the person wants to see it, and not only a question.
 func (p *panel) comes(o window.Open) error { return p.opens(o, false) }
 
 // opens does it. With alone, it is only for the question that is there.
 func (p *panel) opens(o window.Open, alone bool) error {
+	o.Front = true
 	p.mu.Lock()
-	if p.alone {
-		o.Toggle = false // it goes to the icon, with its question
+	if o.In() == window.Small {
+		if p.alone {
+			o.Toggle = false // it goes to the icon, with its question
+		}
+		p.alone, p.home = alone, !alone && o.Ask == ""
 	}
-	p.alone, p.home, o.Front = alone, !alone && !o.Settings && !o.Limit && o.Ask == "", true
 	p.draw()
 	p.mu.Unlock()
 	err := p.window.Open(o)
@@ -99,6 +125,14 @@ func (p *panel) opens(o window.Open, alone bool) error {
 			err = p.window.Open(o)
 		}
 	}
+	if err == nil && o.In() == window.Apart {
+		p.mu.Lock()
+		waits := len(p.small.asked) > 0 // closing it would be an answer
+		p.mu.Unlock()
+		if !waits {
+			p.window.Close(window.Small)
+		}
+	}
 	return err
 }
 
@@ -107,13 +141,18 @@ func (p *panel) pressed(x, y int) {
 	go p.comes(window.Open{At: &window.Point{X: x, Y: y}, Toggle: true, Token: token()})
 }
 
-// ask puts a question into the window, and opens that. It says whether that worked. Closing the window is no answer.
+// ask puts a question into the small window, and opens that. What follows from a press in the settings is asked there. It says whether that worked. Closing the
+// window is no answer.
 func (p *panel) ask(ctx context.Context, q ask.Question) (answer ask.Answer, shown bool) {
 	p.mu.Lock()
 	p.count++
 	one := &asked{asks(fmt.Sprint("question ", p.count), q), q.Items, make(chan ask.Answer, 1)}
-	p.asked = append(p.asked, one)
-	closed := !p.open
+	to := &p.small
+	if p.from == window.Apart && p.settings.open && ask.WasPressed(ctx) {
+		to = &p.settings
+	}
+	to.asked = append(to.asked, one)
+	closed := !to.open
 	if closed && p.tells == nil {
 		p.alone = true
 	}
@@ -133,20 +172,20 @@ func (p *panel) ask(ctx context.Context, q ask.Question) (answer ask.Answer, sho
 			}
 		}()
 	} else if closed && p.window.Open(window.Open{}) != nil {
-		p.take(one)
+		p.take(to, one)
 		return ask.None, false
 	}
 	select {
 	case answer = <-one.answer:
 		return answer, true
 	case err := <-told: // it was closed, or the desktop has no notifications with buttons
-		p.take(one)
+		p.take(to, one)
 		return ask.None, err == nil
 	case <-ctx.Done():
-		p.take(one)
+		p.take(to, one)
 		return ask.None, true
 	case <-p.lost:
-		p.take(one)
+		p.take(to, one)
 		return ask.None, false
 	}
 }
@@ -179,13 +218,13 @@ func asks(id string, q ask.Question) window.Question {
 const theOther = "other"
 
 // take takes a question away, however it ended. What it was about can go on with another one, so the window waits a moment for that.
-func (p *panel) take(one *asked) {
+func (p *panel) take(from *side, one *asked) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	first := len(p.asked) > 0 && p.asked[0] == one
-	for i := range p.asked {
-		if p.asked[i] == one {
-			p.asked = append(p.asked[:i:i], p.asked[i+1:]...)
+	first := len(from.asked) > 0 && from.asked[0] == one
+	for i := range from.asked {
+		if from.asked[i] == one {
+			from.asked = append(from.asked[:i:i], from.asked[i+1:]...)
 			break
 		}
 	}
@@ -193,36 +232,40 @@ func (p *panel) take(one *asked) {
 		return
 	}
 	last := one.question
-	p.last = &last
-	if len(p.asked) > 0 {
+	from.last = &last
+	if len(from.asked) > 0 {
 		p.draw()
 	}
 	time.AfterFunc(linger, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if p.last != &last {
+		if from.last != &last {
 			return
 		}
-		p.last = nil
-		if len(p.asked) > 0 {
+		from.last = nil
+		if len(from.asked) > 0 {
 			return
 		}
-		if p.alone && p.open {
-			p.window.Close()
+		if from == &p.small && p.alone && from.open {
+			p.window.Close(window.Small)
 			return
 		}
 		p.draw()
 	})
 }
 
-// act does what was pressed in the window.
-func (p *panel) act(a window.Action) {
+// act does what was pressed in one of the windows.
+func (p *panel) act(in window.Which, a window.Action) {
 	p.mu.Lock()
+	here := p.in(in)
 	var one *asked
-	if len(p.asked) > 0 && p.asked[0].question.ID == a.ID && (a.Do == window.Answer || a.Do == window.ChooseFolder) {
-		one = p.asked[0]
+	if len(here.asked) > 0 && here.asked[0].question.ID == a.ID && (a.Do == window.Answer || a.Do == window.ChooseFolder) {
+		one = here.asked[0]
 	}
-	state, over := p.state, p.last != nil && p.last.ID == a.ID
+	state, over := p.state, here.last != nil && here.last.ID == a.ID
+	if one == nil && !over && slices.Contains([]window.Do{window.ChooseFolder, window.UndoMove, window.FinishMove, window.LogOut}, a.Do) {
+		p.from = in
+	}
 	p.mu.Unlock()
 	switch {
 	case one != nil:
@@ -232,9 +275,21 @@ func (p *panel) act(a window.Action) {
 			}
 		}
 		one.answer <- map[string]ask.Answer{view.Yes: ask.Yes, view.No: ask.No, theOther: ask.Other, "": ask.Other}[a.Value]
-		p.take(one)
+		p.take(here, one)
 		return
 	case over: // pressed twice
+		return
+	case a.Do == window.OpenSettings:
+		go func() { // it is only open after the window heard of this press
+			err := p.comes(window.Open{Settings: true})
+			select {
+			case <-p.lost:
+				if err != nil && p.fails != nil {
+					p.fails(err)
+				}
+			default:
+			}
+		}()
 		return
 	case p.prompts(state, a):
 		return
@@ -245,18 +300,23 @@ func (p *panel) act(a window.Action) {
 	p.draw() // the window goes on with what counts, also when nothing came of it
 }
 
-// shown hears that the window opened or closed.
-func (p *panel) shown(open bool) {
+// shown hears that one of the windows opened or closed.
+func (p *panel) shown(in window.Which, open bool) {
 	p.mu.Lock()
-	p.open = open
+	one := p.in(in)
+	one.open = open
 	if open {
 		p.mu.Unlock()
 		return
 	}
-	p.alone, p.home, p.last = false, false, nil
-	p.prompt.closed()
-	closed := p.asked
-	p.asked = nil
+	closed := one.asked
+	one.asked, one.last = nil, nil
+	if in == window.Small {
+		p.alone, p.home = false, false
+	} else {
+		p.from = window.Small
+		p.prompt.closed()
+	}
 	p.draw()
 	p.mu.Unlock()
 	for _, one := range closed {

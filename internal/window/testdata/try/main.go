@@ -4,7 +4,8 @@
 //	try <example>
 //
 // The first one is for Linux, where the window is a program of its own.
-// What is pressed in the window is printed. On its input it takes: the name of another example, "open" for the window without the icon, and "try".
+// What is pressed in the windows is printed. On its input it takes: the name of another example, "open" for the window without the icon, and "open settings".
+// Settings in the small window opens them too.
 package main
 
 import (
@@ -44,15 +45,23 @@ func main() {
 	if v := os.Getenv("TRY_VERSION"); v != "" {
 		version = v
 	}
-	w := window.New(window.Config{
+	var w *window.Window
+	settings := func() {
+		fmt.Println("open settings", w.Open(window.Open{Settings: true, Front: true}))
+		w.Close(window.Small)
+	}
+	w = window.New(window.Config{
 		Program: program, Version: version, Times: window.Usual, Environment: os.Environ, Folder: filepath.Join(os.TempDir(), "outpost-window-try"),
-		Act: func(a window.Action) {
-			fmt.Printf("act %+v\n", a)
-			if a.Do == window.Quit {
+		Act: func(in window.Which, a window.Action) {
+			fmt.Printf("act %q %+v\n", in, a)
+			switch a.Do {
+			case window.Quit:
 				systray.Quit()
+			case window.OpenSettings:
+				go settings()
 			}
 		},
-		Shown: func(open bool) { fmt.Println("shown", open) },
+		Shown: func(in window.Which, open bool) { fmt.Printf("shown %q %v\n", in, open) },
 		Lost:  func(error) { systray.SetOnPressed(nil); fmt.Println("lost") },
 		Log:   func(format string, values ...any) { fmt.Printf("log "+format+"\n", values...) },
 	})
@@ -63,7 +72,7 @@ func main() {
 		systray.AddMenuItem("The menu", "")
 		if w.Try() == nil {
 			systray.SetOnPressed(func(x, y int) {
-				o := now.Open
+				o := window.Open{Front: true, Ask: now.Open.Ask}
 				o.At, o.Toggle = &window.Point{X: x, Y: y}, true
 				go func() { fmt.Println("open", x, y, w.Open(o)) }()
 			})
@@ -78,6 +87,8 @@ func main() {
 					w.Show(e.State)
 				case lines.Text() == "open":
 					fmt.Println("open", w.Open(now.Open))
+				case lines.Text() == "open settings":
+					settings()
 				default:
 					fmt.Println("there is no", lines.Text())
 				}
