@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/window"
 )
 
 // The window has a State and an Action of its own, because on Linux it is another program, which has nothing else of Outpost in it. This is what is what.
 
 const (
-	everything = "all"     // the folder of all products, which has no id
+	everything = "all"     // the folder of all products, and an agent in it, which have no id
 	split      = "folders" // the id of Split
 	// What can also be pressed below the question of an agent, besides Yes and No
 	stopIt   = "stop"
@@ -72,7 +73,7 @@ func (a Agent) window() window.Agent {
 }
 
 func (s Settings) window() window.Settings {
-	w := window.Settings{Limit: s.Limit, MostAgents: s.MostAgents, Refused: s.Refused, Account: s.Account, Locked: s.Locked}
+	w := window.Settings{Limit: s.Limit, MostAgents: s.MostAgents, Refused: s.Refused, Account: s.Account, Locked: s.Locked, Prompt: window.Prompt{Text: s.Prompt, Most: protocol.MaxPrompt}}
 	for _, g := range []struct {
 		name string
 		Group
@@ -137,7 +138,7 @@ func (s Settings) Split() *window.Question {
 func (s State) Pressed(a window.Action) Action {
 	is := Action{Do: Do(a.Do), ID: a.ID, Value: a.Value}
 	switch {
-	case a.Do == window.ChooseFolder && a.ID == everything:
+	case (a.Do == window.ChooseFolder || a.Do == window.ReadPrompt) && a.ID == everything:
 		is.ID = ""
 	case a.Do == window.Answer && a.ID == split:
 		is = Action{Do: KeepFolders}

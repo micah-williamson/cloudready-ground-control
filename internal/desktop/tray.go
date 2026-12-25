@@ -77,6 +77,7 @@ func (d *Desktop) around() []string {
 func (t *tray) has(over <-chan struct{}, tried chan<- error) (lost bool) {
 	p := &panel{hands: t.hands, lost: make(chan struct{}), tells: quietly()}
 	p.hands.Where = "in the window"
+	p.prompt.told, p.prompt.look = t.c.Told, func() view.State { return view.Of(t.c.Look()) }
 	w := window.New(window.Config{
 		Program: window.Beside(t.desktop.Program), Version: t.desktop.Version, Folder: t.desktop.Folder, Times: window.Usual, Environment: t.desktop.around, Act: p.act, Shown: p.shown, Log: t.c.Log,
 		Lost: func(error) {

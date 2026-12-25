@@ -17,6 +17,8 @@ type Settings struct {
 	Permissions, Sandbox, Others Group
 	// Restart is there while agents have earlier settings than these.
 	Restart *Restart
+	// Prompt is what the person wrote for all agents here.
+	Prompt string
 	// Folders are where agents work, one for each product.
 	Folders []Folder
 	// Keep says that the person wants to leave them as they are for now.
@@ -76,7 +78,7 @@ const theSandbox = "sandbox"
 
 func settingsOf(s control.State) Settings {
 	v := Settings{
-		Limit: s.Settings.AgentLimit, MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account,
+		Limit: s.Settings.AgentLimit, MostAgents: protocol.MaxAgentLimit, Account: s.Settings.Account, Prompt: s.Settings.Prompt,
 		Keep: s.Settings.KeepFolders, Locked: s.Broken != "" || s.Ending,
 	}
 	if !s.Moving {
@@ -122,13 +124,7 @@ func settingsOf(s control.State) Settings {
 			v.Permissions.Settings = append(v.Permissions.Settings, one)
 		}
 	}
-	earlier := 0
-	for _, a := range s.Agents {
-		if a.Earlier {
-			earlier++
-		}
-	}
-	if v.Restart = restart(earlier); v.Restart == nil { // it says the same
+	if v.Restart = restart(s.Agents); v.Restart == nil { // it says the same
 		v.Permissions.Notes = append(v.Permissions.Notes, forAll)
 	}
 	if v.Others.Settings != nil {
@@ -137,17 +133,31 @@ func settingsOf(s control.State) Settings {
 	return v
 }
 
-func restart(earlier int) *Restart {
+func restart(agents []control.Agent) *Restart {
+	earlier, rights, prompt := 0, false, false
+	for _, a := range agents {
+		if a.Earlier {
+			earlier++
+			rights, prompt = rights || !a.OtherPrompt || a.OtherRights, prompt || a.OtherPrompt
+		}
+	}
+	what, one := "permissions", "ones"
+	switch {
+	case prompt && rights:
+		what = "settings"
+	case prompt:
+		what, one = "prompt", "one"
+	}
 	r := &Restart{Agents: earlier, Label: "Restart " + Number(earlier, "agent")}
 	switch earlier {
 	case 0:
 		return nil
 	case 1:
-		r.Title = "1 agent still has the earlier permissions"
-		r.Text = "Restart it to use the new ones. It picks up where it left off. A command that runs right now is stopped."
+		r.Title = "1 agent still has the earlier " + what
+		r.Text = "Restart it to use the new " + one + ". It picks up where it left off. A command that runs right now is stopped."
 	default:
-		r.Title = Number(earlier, "agent") + " still have the earlier permissions"
-		r.Text = "Restart them to use the new ones. They pick up where they left off. A command that runs right now is stopped."
+		r.Title = Number(earlier, "agent") + " still have the earlier " + what
+		r.Text = "Restart them to use the new " + one + ". They pick up where they left off. A command that runs right now is stopped."
 	}
 	return r
 }
