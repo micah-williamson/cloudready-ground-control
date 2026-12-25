@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 )
@@ -56,5 +57,40 @@ func onlyByDial(t *testing.T, a *agent, other int) {
 		if _, err := dialed(t, a, port); !errors.Is(err, ErrNotItsPort) {
 			t.Errorf("%d: %v", port, err)
 		}
+	}
+}
+
+func TestAPortThatSomeoneTook(t *testing.T) {
+	_, c := computer(t)
+	made, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken := made.Ports()
+	if data, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range"); err == nil {
+		var from, to int
+		if fmt.Sscan(string(data), &from, &to); from >= 32768 && taken[len(taken)-1] >= from {
+			t.Errorf("%v are for outgoing connections, which begin at %d", taken, from)
+		}
+	}
+	address := fmt.Sprintf("127.0.0.1:%d", taken[1])
+	if l, err := net.Listen("tcp4", address); err == nil {
+		l.Close()
+		t.Error("another program can have the port before the agent starts")
+	}
+	made.(*box).letGo()
+	l, err := net.Listen("tcp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := made.Start(made.Agent("true")); !errors.Is(err, ErrPortTaken) {
+		t.Error(err)
+	}
+	if err := made.Close(); err != nil {
+		t.Error(err)
+	}
+	l.Close()
+	if next := start(t, c).box.Ports(); next[0] == taken[0] {
+		t.Error("the same ports again:", next)
 	}
 }

@@ -29,6 +29,9 @@ import (
 // ErrNone says that this system has no sandbox. The caller has to say so to the person.
 var ErrNone = errors.New("this system has no sandbox")
 
+// ErrPortTaken says that another program took a port of the agent in the moment when it started. A new box gets others.
+var ErrPortTaken = errors.New("another program took a port of the agent, so the agent wasn't started")
+
 // Internet says what the commands of an agent can reach. The agent itself has the internet, because it needs its model, unless Config.Own is set.
 type Internet int
 

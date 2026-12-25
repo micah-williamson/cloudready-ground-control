@@ -196,9 +196,17 @@ func (s *session) run(ctx context.Context, work string) error {
 	s.outW = outW
 	// When it doesn't read any more, a line for it could wait forever, and with it the end
 	defer context.AfterFunc(ctx, func() { s.in.Close() })()
-	said := &tail{}
+	var said *tail
 	var cmd *exec.Cmd
-	end, err := s.start(work, &cmd, said)
+	var end func()
+	for tries := 1; ; tries++ {
+		said = &tail{}
+		end, err = s.start(work, &cmd, said)
+		if tries == 5 || !errors.Is(err, sandbox.ErrPortTaken) {
+			break
+		}
+		s.host.Log("Trying again with other ports: %v", err)
+	}
 	s.inR.Close()
 	s.outW.Close()
 	if err != nil {

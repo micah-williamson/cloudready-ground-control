@@ -193,8 +193,7 @@ func (b *box) build() error {
 	}
 	// The ports are open on this computer, which only Allow lets them be
 	if c.Ports > 0 && c.Internet == Allow {
-		var err error
-		if b.ports, err = takePorts(c.Ports); err != nil {
+		if err := b.takePorts(c.Ports); err != nil {
 			return err
 		}
 		p.Ports = b.ports
@@ -382,6 +381,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 	} else {
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, last)
 	}
+	b.letGo()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

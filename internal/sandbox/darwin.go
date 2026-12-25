@@ -220,6 +220,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 		return fmt.Errorf("the sandbox doesn't work, so the agent wasn't started: %s (%w)", bytes.TrimSpace(out), err)
 	}
 	os.Remove(filepath.Join(b.Dir, "used"))
+	b.letGo()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

@@ -558,6 +558,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 	} else if _, direct := cmd.Stderr.(*os.File); !direct {
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, last)
 	}
+	b.letGo()
 	result := make(chan error)
 	starter <- func() { result <- cmd.Start() }
 	if err := <-result; err != nil {
@@ -587,6 +588,10 @@ func (b *box) Start(cmd *exec.Cmd) error {
 			kill(cmd)
 			cmd.Wait()
 			if why := strings.TrimSpace(strings.TrimPrefix(last.String(), "Couldn't get any nameserver address\n")); why != "" {
+				if len(b.ports) > 0 && strings.Contains(why, "Address already in use") { // pasta says it
+					b.ports = nil // never given back, so that the next box gets others
+					return fmt.Errorf("%w: %s", ErrPortTaken, why)
+				}
 				return fmt.Errorf("the sandbox doesn't work, so the agent wasn't started: %s", why)
 			}
 			return errors.New("the sandbox doesn't work, so the agent wasn't started")

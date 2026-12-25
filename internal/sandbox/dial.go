@@ -48,7 +48,7 @@ func (b *box) givePorts() (err error) {
 	if b.config.Ports == 0 {
 		return nil
 	}
-	if b.ports, err = takePorts(b.config.Ports); err == nil {
+	if err = b.takePorts(b.config.Ports); err == nil {
 		b.env = append(b.env, fmt.Sprintf("OUTPOST_PORTS=%d-%d", b.ports[0], b.ports[len(b.ports)-1]))
 	}
 	return err

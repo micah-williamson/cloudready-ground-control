@@ -1260,6 +1260,21 @@ func TestNoAgentWithoutTheSandbox(t *testing.T) {
 	}
 }
 
+func TestAnotherTryWhenAPortIsTaken(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only pasta listens on them before the agent starts")
+	}
+	r := computer(t, true)
+	// It is only there once, and the real one is found after it
+	tools := t.TempDir()
+	os.WriteFile(tools+"/pasta", []byte("#!/bin/sh\nrm \"$0\"\necho 'Listen failed for HOST TCP port 127.0.0.1/22300: Address already in use' >&2\nexit 1\n"), 0o755)
+	t.Setenv("PATH", tools+":"+os.Getenv("PATH"))
+	r.start()
+	if _, err := os.Stat(tools + "/pasta"); err == nil || !strings.Contains(r.logged(), "Trying again with other ports") {
+		t.Error(err, r.logged())
+	}
+}
+
 func TestNothingStaysBehind(t *testing.T) {
 	if _, err := exec.LookPath("ps"); err != nil {
 		t.Skip("ps isn't installed, and this test looks for processes with it")

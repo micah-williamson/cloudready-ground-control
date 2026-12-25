@@ -120,7 +120,7 @@ func TestToldIsWhatAnAgentGets(t *testing.T) {
 		if boxed && runtime.GOOS != "darwin" && strings.Contains(told, "OUTPOST_PORTS") != strings.Contains(gets, "OUTPOST_PORTS") {
 			t.Error("only one of them has ports")
 		}
-		gets = regexp.MustCompile(`\b41\d{3}\b|\b4[2-8]\d{3}\b`).ReplaceAllString(gets, "…")
+		gets = regexp.MustCompile(`\b2[23]\d{3}\b`).ReplaceAllString(gets, "…")
 		theirs, ok := strings.CutPrefix(gets, told)
 		if !ok {
 			t.Fatalf("the person reads\n%s\n\nand an agent\n%s", told, gets)

@@ -48,6 +48,7 @@ type box struct {
 	config  Config
 	env     []string
 	ports   []int
+	kept    []net.Listener         // on these ports until Start, so that no other program gets one
 	risky   []string               // Files for Appeared that aren't there yet
 	unknown error                  // Why it isn't known what has to be protected
 	fixed   map[string]os.FileInfo // Linux: what somebody outside could replace, and what it was. For Appeared
@@ -367,6 +368,7 @@ func (b *box) Close() error {
 	if b.door != nil {
 		b.door.Close()
 	}
+	b.letGo()
 	freePorts(b.ports)
 	b.ports = nil
 	if b.socket != "" {
@@ -525,31 +527,46 @@ var (
 	portsUsed = map[int]bool{}
 )
 
-// takePorts finds n ports in a row that nobody uses. Another program could still take one before the agent starts: Start fails then.
-func takePorts(n int) ([]int, error) {
+// Where the ports of agents are. Linux gives those from 32768 on to outgoing connections, and Windows and macOS those from 49152 on, so one of them could be
+// taken at any moment. Few programs have a fixed one in here.
+const firstPort, lastPort = 22300, 23999
+
+// takePorts finds n ports in a row that nobody uses, and keeps them until letGo. Another program can only take one between that and the moment when they are
+// used: Start fails with ErrPortTaken then.
+func (b *box) takePorts(n int) error {
 	portsMu.Lock()
 	defer portsMu.Unlock()
 	step := max(n, 10)
-	slots := 8000 / step
+	slots := (lastPort - firstPort + 1) / step
 	for i := range slots { // each program begins somewhere else, so that two of them rarely want the same ones at the same time
-		first := 41000 + (os.Getpid()+i)%slots*step
+		first := firstPort + (os.Getpid()+i)%slots*step
 		ports := []int{}
 		for p := first; p < first+n && !portsUsed[p]; p++ {
 			l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p))
 			if err != nil {
 				break
 			}
-			l.Close()
+			b.kept = append(b.kept, l)
 			ports = append(ports, p)
 		}
 		if len(ports) == n {
 			for _, p := range ports {
 				portsUsed[p] = true
 			}
-			return ports, nil
+			b.ports = ports
+			return nil
 		}
+		b.letGo()
 	}
-	return nil, errors.New("no free ports for the agent")
+	return errors.New("no free ports for the agent")
+}
+
+// letGo is right before the agent gets its ports.
+func (b *box) letGo() {
+	for _, l := range b.kept {
+		l.Close()
+	}
+	b.kept = nil
 }
 
 func freePorts(ports []int) {
