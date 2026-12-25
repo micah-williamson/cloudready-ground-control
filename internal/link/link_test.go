@@ -116,12 +116,14 @@ func TestOnlyWholeAndKnownMessagesCount(t *testing.T) {
 		": a comment\n\nevent: name\nid: 4\nretry: 1\n\n",
 		"data: " + name("one") + "\n\n",
 		"data: " + name("two") + "\r\n\r\n",
-		"data: " + name("half"),
 	} {
 		r.server.Raw(text)
 	}
+	r.server.Mute(true) // a sign of life would end the line
+	r.server.Raw("data: " + name("half"))
 	fake.Eventually(t, "two messages", func() bool { return len(r.got()) == 2 })
 	r.server.Drop() // in the middle of "half"
+	r.server.Mute(false)
 	r.server.Connected(2)
 	r.server.Send(protocol.Name{Start: "start_1", Name: "three"})
 	fake.Eventually(t, "the third", func() bool { return len(r.got()) == 3 })
