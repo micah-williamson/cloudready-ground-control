@@ -325,6 +325,18 @@ void windowHide(int which) {
     note(@"out", windows[which]->panel);
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     note(@"accessory", windows[which]->panel);
+    OutpostWindow *window = windows[which];
+    for (int ms = 50; ms <= 2000; ms *= 2) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (window->hidden && window->panel.visible) {
+          note([NSString stringWithFormat:@"BACK%d", ms], window->panel);
+          if (getenv("TRY") && !strcmp(getenv("TRY"), "again")) {
+            [window->panel orderOut:nil];
+            note(@"out again", window->panel);
+          }
+        }
+      });
+    }
   }
 }
 

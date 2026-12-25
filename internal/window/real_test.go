@@ -141,7 +141,7 @@ func TestRealWindow(t *testing.T) {
 		on(large.maximize)
 	}
 	if w.Close(Apart); !seen(settings, false) {
-		t.Error("the settings are still there after they were closed")
+		on(func() { t.Error("STAYED", settings.view.(interface{ noted() string }).noted()) })
 	}
 	if !seen(p, true) {
 		t.Error("closing the settings closed the other one")
