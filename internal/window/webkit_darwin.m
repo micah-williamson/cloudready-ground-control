@@ -140,17 +140,21 @@ static OutpostWindow *windows[2];
   return NO; // it is hidden instead
 }
 
-// One that is hidden on its way out of the Dock or into it can be there again when it arrives.
+// macOS shows one that was hidden on its way out of the Dock again when it arrives. While it tells that here it is too early to hide it once more.
+- (void)arrived {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self->hidden) {
+      [self->panel orderOut:nil];
+    }
+  });
+}
+
 - (void)windowDidDeminiaturize:(NSNotification *)notification {
-  if (hidden) {
-    [panel orderOut:nil];
-  }
+  [self arrived];
 }
 
 - (void)windowDidMiniaturize:(NSNotification *)notification {
-  if (hidden) {
-    [panel orderOut:nil];
-  }
+  [self arrived];
 }
 
 - (void)screensChanged:(NSNotification *)notification {
