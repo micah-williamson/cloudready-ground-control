@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
@@ -26,6 +27,11 @@ type Found struct {
 	Read bool
 	// Other is everything else that runs.
 	Other bool
+	// Deploys and Commits are the parts of the command that make it a Deploy or a Commit, as they are written there, for the person to see. What isn't
+	// written so, such as with "\" in a word, is left out.
+	Deploys, Commits []string
+	// The words of those that aren't looked up in the text yet.
+	deploys, commits [][]string
 }
 
 func (f *Found) and(o Found) {
@@ -37,13 +43,71 @@ func (f *Found) and(o Found) {
 	f.Work = f.Work || o.Work
 	f.Read = f.Read || o.Read
 	f.Other = f.Other || o.Other
+	f.Deploys, f.Commits = append(f.Deploys, o.Deploys...), append(f.Commits, o.Commits...)
+	f.deploys, f.commits = append(f.deploys, o.deploys...), append(f.commits, o.commits...)
+}
+
+// longestPart is how long one of Deploys and Commits can be.
+const longestPart = 100
+
+// written finds the words that made it a Deploy or a Commit in the text that they are from.
+func (f *Found) written(text string) {
+	find := func(parts []string, all [][]string) []string {
+		for _, words := range all {
+			if part := piece(text, words); part != "" && !slices.Contains(parts, part) {
+				parts = append(parts, part)
+			}
+		}
+		return parts
+	}
+	f.Deploys, f.Commits = find(f.Deploys, f.deploys), find(f.Commits, f.commits)
+	f.deploys, f.commits = nil, nil
+}
+
+// piece is the shortest part of the text from the first of the words to the last one, within one command and one line. Empty when there is none.
+func piece(text string, words []string) string {
+	first, last := words[0], words[len(words)-1]
+	for from := 0; first != "" && from < len(text); {
+		i := strings.Index(text[from:], first)
+		if i < 0 {
+			break
+		}
+		i += from
+		from = i + 1
+		end := i + len(first)
+		if len(words) > 1 {
+			j := strings.Index(text[end:], last)
+			if j < 0 {
+				break
+			}
+			end += j + len(last)
+		}
+		part := text[i:end]
+		if !strings.ContainsAny(part, "\r\n;|&") && strings.Count(part, `"`)%2 == 0 && strings.Count(part, "'")%2 == 0 && utf8.RuneCountInString(part) <= longestPart {
+			return part
+		}
+	}
+	return ""
 }
 
 // deepest is how many commands in commands are followed, as in sh -c "sh -c …".
 const deepest = 8
 
 // Look says what is in a command.
-func Look(command string) Found { return look(command, 0) }
+func Look(command string) Found { return shown(look(command, 0), command) }
+
+// Called is Look for a program with its arguments.
+func Called(argv []string) Found { return call(argv, 0) }
+
+// shown keeps of Deploys and Commits what is in the command itself: a part of a command in a command can be written in another way.
+func shown(f Found, command string) Found {
+	elsewhere := func(part string) bool { return !strings.Contains(command, part) }
+	f.Deploys, f.Commits = slices.DeleteFunc(f.Deploys, elsewhere), slices.DeleteFunc(f.Commits, elsewhere)
+	slices.Sort(f.Deploys)
+	slices.Sort(f.Commits)
+	f.Deploys, f.Commits = slices.Compact(f.Deploys), slices.Compact(f.Commits)
+	return f
+}
 
 func look(text string, depth int) (f Found) {
 	if depth > deepest {
@@ -60,7 +124,9 @@ func look(text string, depth int) (f Found) {
 			if len(n.Assigns) > 0 { // variables can make a program start another one, also those that come after it
 				f.Other = true
 			}
-			f.and(call(args, depth))
+			called := call(args, depth)
+			called.written(text[n.Pos().Offset():min(int(n.End().Offset()), len(text))])
+			f.and(called)
 		case *syntax.Redirect:
 			f.Other = f.Other || writes(n)
 		case *syntax.FuncDecl, *syntax.CoprocClause, *syntax.DeclClause:
@@ -168,12 +234,13 @@ func call(args []string, depth int) (f Found) {
 				return f
 			}
 		}
-		f.Deploy = goesLive(first(rest))
+		f.goes(first(rest))
 	case name == "eval":
 		f.Other = true
 		f.and(look(strings.Join(rest, " "), depth+1))
 	case slices.Contains(runners, name):
-		f.Other, f.Deploy = true, goesLive(first(rest))
+		f.Other = true
+		f.goes(first(rest))
 	case name == "git":
 		return git(rest)
 	case name == "gh":
@@ -184,12 +251,29 @@ func call(args []string, depth int) (f Found) {
 		return Found{Read: true}
 	default:
 		f.Other = true
-		f.Deploy = goesLive(file) || deploys(name, rest, depth)
+		if goesLive(file) {
+			f.deploying(args[0])
+		} else if word, ok := deploys(name, rest); ok {
+			f.deploying(args[0], word)
+		}
 		if slices.Contains([]string{"npm", "pnpm", "yarn"}, name) && len(rest) > 1 && slices.Contains([]string{"exec", "dlx", "x"}, first(rest)) {
 			started(rest[slices.Index(rest, first(rest))+1:], depth, &f)
 		}
 	}
 	return f
+}
+
+// deploying says that it is a Deploy, because of these words.
+func (f *Found) deploying(words ...string) {
+	f.Deploy = true
+	f.deploys = append(f.deploys, words)
+}
+
+// goes is deploying when the name of a script says that it goes live.
+func (f *Found) goes(script string) {
+	if goesLive(script) {
+		f.deploying(script)
+	}
 }
 
 // program is the name of a program without what Windows adds to it. There, upper and lower case don't matter.
@@ -307,6 +391,9 @@ func git(args []string) (f Found) {
 	default:
 		f.Other = true
 	}
+	if f.Commit {
+		f.commits = append(f.commits, []string{"git", sub})
+	}
 	return f
 }
 
@@ -318,7 +405,9 @@ func hub(args []string) Found {
 	case what == "pr merge":
 		return Found{Merge: true}
 	case what == "release create" || what == "workflow run":
-		return Found{Other: true, Deploy: true}
+		f := Found{Other: true}
+		f.deploying("gh", args[1])
+		return f
 	case first(args) == "api" && slices.ContainsFunc(args, func(a string) bool { return strings.HasSuffix(a, "/merge") || strings.HasSuffix(a, "/merges") }):
 		return Found{Merge: true}
 	}
@@ -328,19 +417,20 @@ func hub(args []string) Found {
 // For each program, the words that go live. The first ones that aren't options are compared: "kubectl -n shop apply" has one in between.
 var tools = map[string][]string{
 	"terraform": {"apply", "destroy"}, "tofu": {"apply", "destroy"}, "terragrunt": {"apply", "destroy", "run-all"}, "pulumi": {"up", "update", "destroy"},
-	"cdk": {"deploy", "destroy"}, "sst": {"deploy", "remove"}, "serverless": {"deploy", "remove"}, "sls": {"deploy", "remove"}, "sam": {"deploy", "delete", "sync"},
+	"cdk": {"deploy", "destroy", "publish-assets"}, "sst": {"deploy", "remove"}, "serverless": {"deploy", "remove"}, "sls": {"deploy", "remove"}, "sam": {"deploy", "delete", "sync"},
 	"kubectl": {"apply", "create", "delete", "replace", "patch", "edit", "scale", "set", "rollout", "run", "expose", "drain"},
 	"helm":    {"install", "upgrade", "uninstall", "rollback"}, "netlify": {"deploy"}, "wrangler": {"deploy", "publish", "rollback"}, "firebase": {"deploy"},
 	"fly": {"deploy", "launch", "scale"}, "flyctl": {"deploy", "launch", "scale"}, "railway": {"up", "deploy", "redeploy"}, "eb": {"deploy", "create", "terminate"},
 	"heroku": {"container:release", "releases:rollback", "pipelines:promote"}, "gcloud": {"deploy", "delete"}, "az": {"deploy", "up", "delete"}, "cap": {"deploy"},
-	"docker": {"push"}, "podman": {"push"}, "skaffold": {"run", "deploy"}, "argocd": {"sync"},
+	"cdk-assets": {"publish"}, "skaffold": {"run", "deploy"}, "argocd": {"sync"},
 	"cargo": {"publish"}, "poetry": {"publish"}, "uv": {"publish"}, "hatch": {"publish"}, "twine": {"upload"}, "gem": {"push"}, "goreleaser": {"release"},
 	"npm": {"publish", "unpublish"}, "pnpm": {"publish", "deploy"}, "yarn": {"publish"}, "bun": {"publish"}, "lerna": {"publish"}, "changeset": {"publish"},
 }
 
 var changes = regexp.MustCompile(`^(create|update|delete|put|deploy|start|stop|terminate|run|publish|invoke|execute|send|modify|attach|detach|remove|register|deregister)(-|$)`)
 
-func deploys(name string, args []string, depth int) bool {
+// deploys says whether this program goes live with these arguments, and which of them says so, besides the name of the program.
+func deploys(name string, args []string) (word string, ok bool) {
 	plain := []string{}
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") {
@@ -348,27 +438,75 @@ func deploys(name string, args []string, depth int) bool {
 		}
 	}
 	at := plain[:min(len(plain), 4)]
+	// the first of the words that fits
+	one := func(words []string, fits func(string) bool) (string, bool) {
+		if i := slices.IndexFunc(words, fits); i >= 0 {
+			return words[i], true
+		}
+		return "", false
+	}
+	listed := func(a string) bool { return slices.Contains(tools[name], a) }
+	if word, ok := Uploads(name, args); ok {
+		return word, true
+	}
 	switch name {
 	case "make", "just", "task", "rake", "gulp", "grunt", "mage", "ant", "mvn", "gradle", "gradlew", "mvnw":
-		return slices.ContainsFunc(plain, goesLive)
+		return one(plain, goesLive)
 	case "vercel":
-		return !has(at[:min(len(at), 1)], "dev", "build", "env", "ls", "list", "logs", "inspect", "whoami", "link", "pull", "help") && !has(args, "--help", "--version")
+		return "", !has(at[:min(len(at), 1)], "dev", "build", "env", "ls", "list", "logs", "inspect", "whoami", "link", "pull", "help") && !has(args, "--help", "--version")
 	case "ansible-playbook":
-		return !has(args, "--check", "--syntax-check")
+		return "", !has(args, "--check", "--syntax-check")
 	case "aws":
 		if len(at) > 1 && at[0] == "s3" {
-			return has(at[1:2], "sync", "cp", "rm", "mv", "rb", "mb")
+			return at[1], has(at[1:2], "sync", "cp", "rm", "mv", "rb", "mb")
 		}
-		return len(at) > 1 && slices.ContainsFunc(at[1:], changes.MatchString)
+		if len(at) > 1 {
+			return one(at[1:], changes.MatchString)
+		}
+		return "", false
 	case "npm", "pnpm", "yarn", "bun":
 		if len(plain) > 1 && has(plain[:1], "run", "run-script", "rum") {
-			return goesLive(plain[1])
+			return plain[1], goesLive(plain[1])
 		}
 		if name == "yarn" || name == "pnpm" || name == "bun" { // They run a script without "run" too
-			return goesLive(first(plain))
+			script := first(plain)
+			return script, goesLive(script)
 		}
 	}
-	return has(at, tools[name]...)
+	return one(at, listed)
+}
+
+// Programs that upload images, besides Docker and those that take the same words.
+var registries = map[string][]string{
+	"skopeo": {"copy", "sync", "delete"}, "crane": {"push", "copy", "cp", "append", "mutate", "rebase", "tag", "delete"}, "oras": {"push", "copy", "cp", "attach", "tag", "delete"},
+	"regctl": {"copy", "cp", "import", "mod", "put", "delete"}, "ko": {"build", "publish", "apply", "create", "resolve"}, "buildctl": nil,
+	"docker": nil, "podman": nil, "nerdctl": nil, "buildah": nil, "docker-compose": nil, "podman-compose": nil, "docker-buildx": nil, "buildx": nil,
+}
+
+// Uploads says whether an image or a part of it goes to a registry, and which word says so. All words count and not only the first ones, because there can
+// be any number of options with values before that one, and a build can push as well.
+func Uploads(name string, args []string) (word string, ok bool) {
+	words, known := registries[name]
+	if !known {
+		return "", false
+	}
+	for i, a := range args {
+		if a == "push" || slices.Contains(words, a) || a == "create" && slices.Contains(args[:i], "imagetools") ||
+			a == "--push" || strings.HasPrefix(a, "--push=") && a != "--push=false" {
+			return a, true
+		}
+		option, value, has := strings.Cut(a, "=")
+		if !has && i+1 < len(args) {
+			value = args[i+1]
+		}
+		if strings.HasPrefix(a, "-o") && a != "-o" { // such as -otype=registry
+			option, value = "-o", a[2:]
+		}
+		if slices.Contains([]string{"-o", "--output", "--cache-to", "--export-cache"}, option) && (strings.Contains(value, "registry") || strings.Contains(value, "push")) {
+			return a, true
+		}
+	}
+	return "", false
 }
 
 var (
@@ -381,7 +519,9 @@ func roughly(text string) Found {
 	f := Found{Other: true, Push: pushes.MatchString(text)}
 	for _, part := range begins.Split(text, -1) {
 		args := strings.Fields(strings.NewReplacer(`"`, "", `'`, "", "`", "").Replace(part))
-		f.and(call(args, deepest))
+		called := call(args, deepest)
+		called.written(part)
+		f.and(called)
 	}
 	return f
 }

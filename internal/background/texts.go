@@ -33,23 +33,43 @@ TimeoutStopSec=30
 	return text + "\n[Install]\nWantedBy=default.target\n"
 }
 
-// entry is for the autostart folder of a desktop, where there is no systemd. Its Exec line is quoted twice: as an argument, and as a text of the file.
+// entry is for the autostart folder of a desktop, where there is no systemd.
 func entry(program string, variables []variable) string {
+	return `[Desktop Entry]
+Type=Application
+Name=CloudReady Outpost
+Exec=` + execOf(program, "run", variables) + `
+Terminal=false
+NoDisplay=true
+`
+}
+
+// Exec is the line of a desktop entry that runs a command of Outpost, with the variables that it has now.
+func Exec(program, command string) string { return execOf(program, command, variables()) }
+
+// execOf quotes everything twice: as an argument, and as a text of the file.
+func execOf(program, command string, variables []variable) string {
 	quoted := func(s string) string {
-		s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(s)
-		return `"` + strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s) + `"`
+		return `"` + Text(strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(s)) + `"`
 	}
 	line := "env"
 	for _, v := range variables {
 		line += " " + quoted(v.name+"="+v.value)
 	}
-	return `[Desktop Entry]
-Type=Application
-Name=CloudReady Outpost
-Exec=` + line + " " + quoted(program) + ` run
-Terminal=false
-NoDisplay=true
-`
+	return line + " " + quoted(program) + " " + command
+}
+
+// Text is a text of a desktop entry.
+func Text(s string) string { return strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s) }
+
+// Shell is the line of a script that runs a command of Outpost, with the variables that it has now.
+func Shell(program, command string) string {
+	quoted := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	line := "exec env"
+	for _, v := range variables() {
+		line += " " + quoted(v.name+"="+v.value)
+	}
+	return line + " " + quoted(program) + " " + command
 }
 
 func escaped(s string) string {

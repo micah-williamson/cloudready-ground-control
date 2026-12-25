@@ -11,18 +11,39 @@ import (
 	"strings"
 )
 
-// ReadFromServer reads what CloudReady sent. An error means that it is refused: nothing of it counts.
-func ReadFromServer(data []byte) (FromServer, error) {
-	return read[FromServer](data, MaxFromServer, Connected{}, Start{}, Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{})
+// ReadFromServer reads what CloudReady sent on a connection of this version. An error means that it is refused: nothing of it counts.
+func ReadFromServer(data []byte, version int) (FromServer, error) {
+	known := []FromServer{Key{}, Name{}, Stop{}, Interrupt{}, Notify{}, End{}, Answer{}, Choose{}}
+	if version < Sharing {
+		return read(data, MaxFromServer, append(known, connected4{}, start4{})...)
+	}
+	return read(data, MaxFromServer, append(known, Connected{}, Products{}, Called{}, Show{}, Start{})...)
 }
 
-// ReadFromComputer is the other side, for tests with a server of their own.
-func ReadFromComputer(data []byte) (FromComputer, error) {
-	return read[FromComputer](data, MaxFromComputer, Hello{}, Agent{}, AskPerson{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{})
+// ReadFromComputer is the other side, for tests with a server of their own. A Hello says its version by itself.
+func ReadFromComputer(data []byte, version int) (FromComputer, error) {
+	var hello struct {
+		Type     string `json:"type"`
+		Protocol int    `json:"protocol"`
+	}
+	if json.Unmarshal(data, &hello) == nil && hello.Type == (Hello{}).kind() {
+		version = hello.Protocol
+	}
+	known := []FromComputer{Agent{}, Needs{}, Withdraw{}, NewKey{}, Wake{}, Terminals{}, Blocked{}, Ended{}, Alive{}}
+	if version < Sharing {
+		return read(data, MaxFromComputer, append(known, hello4{}, ask4{})...)
+	}
+	return read(data, MaxFromComputer, append(known, Hello{}, AskPerson{}, Answered{}, ProductsHere{}, Prompt{}, Leave{}, Migrate{})...)
 }
 
-// Write gives a message as JSON on one line. An error means that the other side would refuse it.
-func Write(m Message) ([]byte, error) {
+// Write gives a message as JSON on one line, for a connection of this version. An error means that the other side would refuse it.
+func Write(m Message, version int) ([]byte, error) {
+	if version < Sharing {
+		var err error
+		if m, err = before(m); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", m.kind(), err)
 	}
@@ -126,6 +147,9 @@ func read[M Message](data []byte, most int, known ...M) (M, error) {
 		if err := found.check(); err != nil {
 			return none, fmt.Errorf("%s: %w", kind, err)
 		}
+		if old, ok := any(found).(older); ok {
+			return old.now().(M), nil
+		}
 		return found, nil
 	}
 	return none, fmt.Errorf("unknown message %q", Line(kind, 40))
@@ -145,6 +169,8 @@ func complete(data jsontext.Value, t reflect.Type) error {
 		return errors.New("null isn't a value")
 	}
 	switch t.Kind() {
+	case reflect.Pointer:
+		return complete(data, t.Elem())
 	case reflect.Slice:
 		var all []jsontext.Value
 		if err := json.Unmarshal(data, &all); err != nil {
@@ -162,6 +188,9 @@ func complete(data jsontext.Value, t reflect.Type) error {
 		}
 		for f := range t.Fields() {
 			name, option, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "-" {
+				continue
+			}
 			value, there := fields[name]
 			if !there {
 				if option == "omitzero" {

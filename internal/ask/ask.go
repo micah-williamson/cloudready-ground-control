@@ -1,4 +1,4 @@
-// Package ask puts a question with two buttons to the person who is at this computer.
+// Package ask puts a question with two or three buttons to the person who is at this computer.
 package ask
 
 import (
@@ -12,6 +12,43 @@ type Question struct {
 	Text  string
 	Yes   string // what the button says that goes on, such as "Connect"
 	No    string
+	// Other is a third button, such as "Only for me". Without it there are two.
+	Other string
+	// Listed says that it is about an agent, so the window of Outpost has it among what needs the person, with the same answers. It doesn't come up for it.
+	Listed bool
+	// ID is that of the question in the list, so that the window can open at it.
+	ID string
+	// Exact says that a command is in Text. Nobody can say Yes to it where a part of that could be missing.
+	Exact bool
+	// Folder is there for a question about one: the same that is in Text, by its parts, for the window. Other is the way to another folder then.
+	Folder *Folder
+	// Items is a list to choose from, such as the projects that move. Yes counts for what is chosen in it then.
+	Items *Items
+}
+
+// Items are things that the person can choose or leave out in the window. Where nobody can choose, Yes is for those that are chosen at first, so the Text of the
+// question has their names.
+type Items struct {
+	Text string // above the list, in place of that Text
+	// Yes is the start of what the button says when it can also say how many: "Move" for "Move 2 projects".
+	Yes  string
+	Note string // below the list
+	List []Item
+}
+
+// Item is one of them. After a Yes, Chosen says what the person chose.
+type Item struct {
+	Name, About string
+	Chosen      bool
+}
+
+// Folder is one that is suggested.
+type Folder struct {
+	Text string // what it is for
+	Path string // as people see it
+	Says string // what is in it
+	// Wrong is why the one that was chosen before can't be used.
+	Wrong string
 }
 
 type Answer int
@@ -21,6 +58,7 @@ const (
 	None Answer = iota
 	Yes
 	No
+	Other
 )
 
 // Person can be asked.

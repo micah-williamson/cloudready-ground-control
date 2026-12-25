@@ -35,19 +35,27 @@ type page struct {
 	seen map[string]bool // messages of the person
 }
 
-// newPage gives nil when the person doesn't want such a window, or when there can't be one.
+// newPage gives nil when the person doesn't want such a window, or when there can't be one. An agent of someone else has none: it would be on the screen
+// of the wrong person.
 func (r *Runner) newPage(job agents.Job, host agents.Host, work string, at *project) *page {
-	s := job.Settings
-	if r.Screen == nil || !browser.Supported || job.Sandbox != protocol.SandboxOn || s.BrowserLocalhost != settings.OwnPorts && s.BrowserLocalhost != settings.AllPorts {
+	if !r.shows(job) {
 		return nil
 	}
+	s := job.Settings
 	return &page{host: host, seen: map[string]bool{}, window: browser.New(browser.Config{
 		Dir: filepath.Join(work, "window"), Localhost: s.BrowserLocalhost, Internet: s.BrowserInternet, Log: host.Log, Screen: r.Screen, Helper: r.Self,
 		Closed: []string{r.Store.Folder, job.Folder},
 		Ask: func(ctx context.Context, website string) (bool, error) {
-			return host.Ask(ctx, protocol.AskedBrowserInternet, website, at.now())
+			said, err := host.Ask(ctx, protocol.AskedBrowserInternet, website, at.now())
+			return said.Allow, err
 		},
 	})}
+}
+
+// shows says whether there is one.
+func (r *Runner) shows(job agents.Job) bool {
+	is := job.Settings.BrowserLocalhost
+	return job.By == "" && r.Screen != nil && browser.Supported && job.Sandbox == protocol.SandboxOn && (is == settings.OwnPorts || is == settings.AllPorts)
 }
 
 func (p *page) attach(s browser.Server) { p.window.Attach(s) }

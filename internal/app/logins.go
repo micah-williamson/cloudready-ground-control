@@ -56,8 +56,7 @@ func (a App) logins(ctx context.Context, arguments []string) error {
 		return err
 	}
 	a.showLogins(now)
-	fmt.Fprintln(a.Out, "\nThis counts for agents that start from now on. Those that run keep what they had.")
-	return a.poke()
+	return a.changed()
 }
 
 // opening is what the person agrees to.
@@ -78,13 +77,13 @@ func means(s settings.Settings) string {
 	case s.Sandbox == protocol.SandboxOff:
 		return "The sandbox is off, so agents can open all logins that you can."
 	case s.Permissions.Deploy == protocol.Ask:
-		return "Deploy is on Ask, so only a deploy command that you allowed in the chat can read it."
+		return "“Deploy or publish” is on Ask, so only a deploy command that you allowed in the chat can read it."
 	case s.Permissions.Deploy == protocol.Allow && s.Permissions.Internet == protocol.Never:
-		return "Deploy is on Allow, so every command of the agent can read it."
+		return "“Deploy or publish” is on Allow, so every command of the agent can read it."
 	case s.Permissions.Deploy == protocol.Allow:
-		return "Deploy is on Allow, so every command of the agent can read it, and could send it away."
+		return "“Deploy or publish” is on Allow, so every command of the agent can read it, and could send it away."
 	}
-	return "Deploy is on Never, so it stays closed until you change that."
+	return "“Deploy or publish” is on Never, so it stays closed until you change that."
 }
 
 func (a App) changeLogins(add, remove []string) (settings.Settings, error) {
@@ -130,7 +129,11 @@ func (a App) showLogins(s settings.Settings) {
 	}
 	fmt.Fprintf(a.Out, "\n%s\n", means(s))
 	if found := a.Store.Found(s); len(found) > 0 {
-		fmt.Fprintln(a.Out, "\nOther logins on this computer, which are closed:")
+		if s.ChatLogins == protocol.Never {
+			fmt.Fprintln(a.Out, "\nOther logins on this computer, which are closed:")
+		} else {
+			fmt.Fprintln(a.Out, "\nOther logins on this computer. An agent can ask for one of these in its chat, for one command each time:")
+		}
 		for _, one := range found {
 			fmt.Fprintf(a.Out, "  %-50s %s\n", settings.Show(one.Path), one.Of)
 		}
@@ -145,7 +148,11 @@ func (a App) offer(ctx context.Context, now settings.Settings) error {
 	}
 	ctx, done := context.WithTimeout(ctx, 10*time.Minute)
 	defer done()
-	fmt.Fprintln(a.Out, "\nLogins are closed for agents, so a deploy that needs one fails until you open it.")
+	if now.ChatLogins == protocol.Never {
+		fmt.Fprintln(a.Out, "\nLogins are closed for agents, so a deploy that needs one fails until you open it.")
+	} else {
+		fmt.Fprintln(a.Out, "\nLogins are closed for agents. When a command needs one, you are asked in its chat each time. You can also open one here, for all deploys.")
+	}
 	opened, err := a.pick(ctx, now)
 	if err != nil {
 		return err

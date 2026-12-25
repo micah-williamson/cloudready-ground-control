@@ -12,37 +12,45 @@ import (
 	"github.com/oknormal/cloudready-outpost/internal/link"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
 	"github.com/oknormal/cloudready-outpost/internal/settings"
+	"github.com/oknormal/cloudready-outpost/internal/view"
 )
 
 func state(agents ...control.Agent) control.State {
-	return control.State{Link: link.Status{State: link.Connected}, Settings: known(), Sandbox: protocol.SandboxOn, Agents: agents}
+	return control.State{Called: "sam-desktop", Link: link.Status{State: link.Connected}, Settings: known(), Sandbox: protocol.SandboxOn, Agents: agents}
 }
 
 func known() settings.Settings {
 	s := settings.Defaults()
 	s.Account = "sam@example.com"
 	home, _ := os.UserHomeDir()
-	s.Folder = filepath.Join(home, "dev")
+	s.CommonFolder = filepath.Join(home, "dev")
+	s.Server = "https://site.example"
+	s.Products = []settings.Product{{ID: "prod_shop", Name: "Shop", Others: protocol.Yes}}
 	s.Logins = []string{filepath.Join(home, ".aws")}
 	return s
 }
+
+func of(s control.State) []Item { return Of(view.Of(s)) }
 
 func runs(name string, working bool) control.Agent {
 	return control.Agent{Start: "start_" + name, Chat: "chat_" + name, Name: name, Product: "Shop", State: protocol.Running, Working: working}
 }
 
-// text writes the menu as someone sees it: gray entries in parentheses, a check mark as *, and what is in a submenu further in.
+func noras(asks ...control.Yours) control.Agent {
+	return control.Agent{Start: "start_nora", By: "Nora Lindqvist", Product: "Shop", Folder: "~/shop", State: protocol.Running, Yours: asks}
+}
+
+func pushes(command string) control.Yours {
+	return control.Yours{Request: "request_1", By: "Nora Lindqvist", Product: "Shop", Folder: "~/shop", Permission: protocol.AskedPushMain, Exact: command}
+}
+
+// text writes the menu as someone sees it: gray entries in parentheses, and what is in a submenu further in.
 func text(items []Item) string {
 	var lines []string
 	for _, item := range items {
 		line := item.Text
-		switch {
-		case item.Hidden:
-			continue
-		case item.Line:
+		if item.Line {
 			line = "---"
-		case item.Chosen:
-			line = "* " + line
 		}
 		if item.Gray {
 			line = "(" + line + ")"
@@ -57,8 +65,7 @@ func text(items []Item) string {
 
 func same(t *testing.T, got, want string) {
 	t.Helper()
-	want = strings.ReplaceAll(strings.TrimSpace(want), "~/dev", filepath.Join("~", "dev"))
-	if got != want {
+	if want = strings.TrimSpace(want); filepath.ToSlash(got) != want {
 		t.Errorf("got\n%s\n\nwant\n%s", got, want)
 	}
 }
@@ -67,7 +74,7 @@ func same(t *testing.T, got, want string) {
 func find(t *testing.T, items []Item, text string) Item {
 	t.Helper()
 	for _, item := range all(items) {
-		if item.Text == text && !item.Hidden {
+		if item.Text == text {
 			return item
 		}
 	}
@@ -83,248 +90,392 @@ func all(items []Item) []Item {
 	return found
 }
 
-func TestAsDrawn(t *testing.T) {
-	same(t, text(Of(state(runs("Agent interactions", true), runs("Outpost", true), runs("Artifacts", false)))), `
-(3 agents, 2 working)
-Agent interactions (working)
-Outpost (working)
-Artifacts (listening)
----
-Permissions
-  (What agents may do)
-  Start an agent for a new chat: Allow
-    * Allow
-    Ask
-  Read and edit files in the folder: Allow
-    * Allow
-    Ask
-    Never
-  Create branches and commits: Allow
-    * Allow
-    Ask
-    Never
-  Push branches and create pull requests: Allow
-    * Allow
-    Ask
-    Never
-  Run commands: Allow
-    * Allow
-    Ask
-    Never
-  Push to main or master, and merge: Ask
-    Allow
-    * Ask
-    Never
-  Deploy: Ask
-    Allow
-    * Ask
-    Never
-  ---
-  (Sandbox)
-  Sandbox: On
-    * On
-    Off
-  Agent’s internet: Allow
-    * Allow
-    Only these websites
-    Never
-  Browser, localhost: Restricted ports
-    Never
-    * Restricted ports
-    Allow all
-  Browser, public internet: Ask
-    Never
-    * Ask
-    Allow
-  ---
-  (Changes count for agents that start from now on)
-Folder: ~/dev
-Stop all agents
-Log out sam@example.com
-Quit Outpost`)
-}
-
-// top leaves out the submenu.
+// top leaves out the submenus.
 func top(s control.State) string {
-	items := Of(s)
+	items := of(s)
 	for i := range items {
 		items[i].Items = nil
 	}
 	return text(items)
 }
 
-func TestWhatIsGoingOn(t *testing.T) {
+func TestWhatIsThere(t *testing.T) {
 	waits := control.Agent{Start: "start_1", Chat: "chat_1", Product: "Shop", State: protocol.Waiting}
-	starts := control.Agent{Start: "start_2", Chat: "chat_2", Product: "Shop", State: protocol.Starting}
 	asks := runs("Deploy it", true)
 	asks.Asks = 1
-	s := state(waits, starts, asks)
-	same(t, top(s), "(2 agents, 1 working)\nNew chat in Shop (waits for you)\nNew chat in Shop (starting)\nDeploy it (asks you)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
-	same(t, top(state(runs("a", false))), "(1 agent, none working)\na (listening)\n---\nPermissions\nFolder: ~/dev\nStop all agents\nLog out sam@example.com\nQuit Outpost")
-	same(t, top(state()), "(No agents)\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
+	blog := runs("Texts", false)
+	blog.Product = "Blog"
+	s := state(blog, runs("Works", true), asks, waits, noras(pushes("git push")))
+	s.Terminals = []control.Terminal{{Hash: "abc", Folder: "~/shop"}}
+	s.Refused = [control.Refused]string{2: "a.example"}
+	s.Open = []control.Joining{{Product: "prod_garden", Name: "Garden"}}
+	// What needs the person is first, and so is its product
+	same(t, top(s), `
+Outpost settings
+Open site.example
+Stop all agents
+Quit Outpost
+---
+Connect this computer to Garden?
+---
+(Shop)
+New chat in Shop (waits for you)
+Nora Lindqvist’s agent (asks you)
+Deploy it (needs you)
+Works (working)
+---
+(Blog)
+Texts (waiting)`)
+	s.Ending = true
+	same(t, top(s), `
+Outpost settings
+Open site.example
+(Stop all agents)
+(Quit Outpost)
+---
+(Connect this computer to Garden?)
+---
+(Shop)
+(New chat in Shop (waits for you))
+(Nora Lindqvist’s agent (asks you))
+(Deploy it (needs you))
+(Works (working))
+---
+(Blog)
+(Texts (waiting))`)
+	same(t, top(state()), "Outpost settings\nOpen site.example\n(Stop all agents)\nQuit Outpost")
+}
 
-	for at, line := range map[link.State]string{
-		link.Pausing: "Not connected, trying again", link.Connecting: "Connecting", link.TooOld: "Not connected: there is a newer version",
-	} {
-		s := state()
-		s.Link.State = at
-		same(t, top(s), "(No agents)\n("+line+")\n---\nPermissions\nFolder: ~/dev\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
-	}
-	s = state()
+// What holds up all agents is below what is always there, with what helps.
+func TestTrouble(t *testing.T) {
+	s := state()
 	s.Link.State = link.LoggedOut
-	same(t, top(s), "(Not logged in)\nLog in\n---\nPermissions\nQuit Outpost")
-	s.Notice = "The code is KDRT-4821"
-	same(t, top(s), "(Not logged in)\n(The code is KDRT-4821)\nLog in\n---\nPermissions\nQuit Outpost")
-	if got := find(t, Of(s), "Log in").Press; got.Do != LogIn {
+	same(t, text(of(s)), `
+Outpost settings
+Open site.example
+(Stop all agents)
+Quit Outpost
+---
+Logged out
+  (This computer isn’t connected to an account any more. Log in to run )
+  (agents here.)
+  Log in`)
+	for text, want := range map[string]view.Action{"Log in": {Do: view.LogIn}, "Open site.example": {Do: view.OpenSite}} {
+		if got := find(t, of(s), text).Press; got != want {
+			t.Errorf("%s: %+v", text, got)
+		}
+	}
+	s = state(runs("Works", true))
+	s.Link.State = link.Pausing
+	if got := find(t, of(s), "Try again now").Press; got != (view.Action{Do: view.TryAgain}) {
 		t.Errorf("%+v", got)
 	}
+	find(t, of(s), "Works (working)")
 	s = state()
-	s.Broken = "a comma is missing"
-	same(t, top(s), "(No agents)\n(The settings are broken, so no agent starts)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\nLog out sam@example.com\nQuit Outpost")
-	s = state(runs("a", true))
-	s.Ending = true
-	same(t, top(s), "(Stopping…)\na (working)\n---\n(Permissions)\n(Folder: ~/dev)\n(Stop all agents)\n(Log out sam@example.com)\n(Quit Outpost)")
+	s.Broken = "it is wrong"
+	find(t, of(s), "The settings are broken, so no agent starts")
 }
 
 func TestPress(t *testing.T) {
-	s := state(control.Agent{Start: "start_1", Chat: "chat_1", Name: "Waits", State: protocol.Waiting}, runs("Works", true))
-	menu := Of(s)
-	for text, want := range map[string]Press{
-		"Waits (waits for you)":                {Do: AskAgain, Start: "start_1"},
-		"Works (working)":                      {Do: OpenChat, Chat: "chat_Works"},
-		"Stop all agents":                      {Do: StopAll},
-		"Folder: " + filepath.Join("~", "dev"): {Do: ChooseFolder},
-		"Quit Outpost":                         {Do: Quit},
-		"Log out sam@example.com":              {Do: LogOut},
-		"Restricted ports":                     {Do: Set, Flag: "browser-localhost", Value: "own-ports"},
-		"Off":                                  {Do: Set, Flag: "sandbox", Value: "off"},
+	s := state(runs("Asks", true))
+	s.Agents[0].Asks, s.Agents[0].Page = 1, true
+	menu := of(s)
+	for text, want := range map[string]view.Action{
+		"Outpost settings":          {Do: OpenSettings},
+		"Open site.example":         {Do: view.OpenSite, ID: "prod_shop"},
+		"Asks (needs you)":          {},
+		"Open chat in site.example": {Do: view.OpenChat, ID: "start_Asks"},
+		"Open page":                 {Do: view.OpenPage, ID: "start_Asks"},
+		"Stop this agent":           {Do: view.Stop, ID: "start_Asks"},
+		"Stop all agents":           {Do: view.StopAll},
+		"Quit Outpost":              {Do: view.Quit},
 	} {
 		if got := find(t, menu, text).Press; got != want {
 			t.Errorf("%s: %+v", text, got)
 		}
 	}
-	// Whatever can be pressed under "Permissions" can be set, and the menu shows it afterwards.
-	for _, item := range all(menu) {
-		if item.Press.Do != Set || item.Gray {
-			continue
-		}
-		s := state()
-		if err := Change(&s.Settings, item.Press); err != nil {
-			t.Errorf("%+v: %v", item.Press, err)
-		}
-		s.Sandbox = s.Settings.Sandbox
-		if !slices.ContainsFunc(all(Of(s)), func(now Item) bool { return now.Press == item.Press && now.Chosen }) {
-			t.Errorf("%+v isn't chosen", item.Press)
-		}
-	}
-	if Change(&s.Settings, Press{Do: Set, Flag: "server", Value: "x"}) == nil {
-		t.Error("something else can be set")
-	}
-	if got := Address("https://cloudready.dev", "chat_1"); got != "https://cloudready.dev/app/chats/chat_1" {
-		t.Error(got)
-	}
-}
-
-func TestSandboxOff(t *testing.T) {
-	for sandbox, line := range map[protocol.Sandbox]string{protocol.SandboxOff: "Sandbox: Off", protocol.SandboxNone: "No sandbox on this system"} {
-		s := state()
-		s.Sandbox = sandbox
-		menu := Of(s)
-		if got := find(t, menu, line).Gray; got != (sandbox == protocol.SandboxNone) {
-			t.Errorf("%s: gray is %v", line, got)
-		}
-		for _, off := range []string{"Agent’s internet: Allow", "Browser, localhost: Restricted ports", "Browser, public internet: Ask"} {
-			if !find(t, menu, off).Gray {
-				t.Errorf("%s: %s can be changed", line, off)
-			}
-		}
-		if find(t, menu, "Deploy: Ask").Gray {
-			t.Error("deploying can't be changed")
-		}
-	}
-}
-
-func TestNoLoginForDeploying(t *testing.T) {
-	const line = "To open a login for deploying, run: outpost logins"
-	for _, c := range []struct {
-		deploy  protocol.Permission
-		sandbox protocol.Sandbox
-		logins  []string
-		want    bool
-	}{
-		{protocol.Never, protocol.SandboxOn, nil, false},
-		{protocol.Ask, protocol.SandboxOn, nil, true},
-		{protocol.Allow, protocol.SandboxOn, nil, true},
-		{protocol.Allow, protocol.SandboxOn, []string{"/home/sam/.aws"}, false},
-		{protocol.Allow, protocol.SandboxOff, nil, false},
-		{protocol.Allow, protocol.SandboxNone, nil, false},
-	} {
-		s := state()
-		s.Settings.Permissions.Deploy, s.Sandbox = c.deploy, c.sandbox
-		s.Settings.Logins = c.logins
-		if got := strings.Contains(text(Of(s)), "("+line+")"); got != c.want {
-			t.Errorf("%+v: %v", c, got)
-		}
-	}
-}
-
-func TestEarlierSettings(t *testing.T) {
-	one, two := runs("a", true), runs("b", true)
-	one.Earlier = true
-	find(t, Of(state(one, two)), "1 agent that runs keeps its earlier ones")
-	two.Earlier = true
-	find(t, Of(state(one, two)), "2 agents that run keep their earlier ones")
-}
-
-// Entries can only be added at the end, so there always have to be the same ones.
-func TestAlwaysTheSameEntries(t *testing.T) {
-	var shape func([]Item) string
-	shape = func(items []Item) string {
-		said := ""
-		for _, item := range items {
-			said += fmt.Sprint(item.Line, item.Choice, "[", shape(item.Items), "]")
-		}
-		return said
-	}
-	want := shape(Of(state()))
-	full := state()
-	for i := range Chats {
-		full.Agents = append(full.Agents, runs(fmt.Sprint(i), true))
-		full.Agents[i].Page = i%2 == 0
-	}
-	full.Refused = [control.Refused]string{2: "a.example"}
-	out := state()
-	out.Link.State, out.Sandbox, out.Broken, out.Ending = link.LoggedOut, protocol.SandboxNone, "broken", true
-	for _, s := range []control.State{full, out} {
-		if shape(Of(s)) != want {
-			t.Error("the menu has other entries")
-		}
-	}
-	if !strings.HasPrefix(text(Of(full)), "(50 agents, 50 working)\n0 (working)\n   Open page\n1 (working)\n2 (working)\n") {
-		t.Error(top(full))
-	}
-}
-
-func TestLongNames(t *testing.T) {
-	name := strings.Repeat("ä", 200)
-	if got := Of(state(runs(name, false)))[3].Text; got != strings.Repeat("ä", 39)+"… (listening)" {
-		t.Error(got)
-	}
-}
-
-func TestFolderEntry(t *testing.T) {
-	s := state()
-	s.Settings.Folder = ""
-	if got := find(t, Of(s), "Folder: none yet"); got.Gray || got.Press != (Press{Do: ChooseFolder}) {
+	s = state()
+	s.Lost = []control.Lost{{Start: "start_1", Chat: "chat_1", Name: "Prices", Product: "Shop", Reason: protocol.Crashed}}
+	same(t, agentText(s), "Prices (didn’t come back)\n  Open chat in site.example\n  Remove from this list")
+	if got := find(t, of(s), "Remove from this list").Press; got != (view.Action{Do: view.Seen, ID: "start_1"}) {
 		t.Errorf("%+v", got)
 	}
-	// The end of a long one says the most.
-	home, _ := os.UserHomeDir()
-	s.Settings.Folder = filepath.Join(home, strings.Repeat("a", 90), "projects")
-	at := slices.IndexFunc(Of(s), func(item Item) bool { return item.Press.Do == ChooseFolder })
-	got := []rune(strings.TrimPrefix(Of(s)[at].Text, "Folder: "))
-	if len(got) != longestFolder || got[0] != '…' || !strings.HasSuffix(string(got), filepath.Join("a", "projects")) {
-		t.Errorf("%d: %s", len(got), string(got))
+}
+
+// Each product has its own page on the site.
+func TestSite(t *testing.T) {
+	s := state()
+	s.Settings.Products = append(s.Settings.Products, settings.Product{ID: "prod_blog", Name: "blog"})
+	same(t, text(of(s)[1:2]), "Open site.example\n  blog\n  Shop")
+	if got := find(t, of(s), "Shop").Press; got != (view.Action{Do: view.OpenSite, ID: "prod_shop"}) {
+		t.Errorf("%+v", got)
+	}
+	s.Settings.Products = nil
+	if got := of(s)[1]; got.Press != (view.Action{Do: view.OpenSite}) || got.Items != nil {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Many agents: the menu itself stays short, and all of them are in it, each with all that can be done with it.
+func TestMany(t *testing.T) {
+	for _, n := range []int{1, 6, 9, 10, 50} {
+		s := state()
+		for i := range n {
+			a := runs(fmt.Sprint(i), i%2 == 0)
+			a.Product = []string{"Shop", "Blog", "Garden"}[i%3]
+			s.Agents = append(s.Agents, a)
+		}
+		s.Agents[n-1] = noras(pushes("git push"))
+		menu := of(s)
+		lines := 0
+		for _, item := range menu[4:] {
+			if !item.Line {
+				lines++
+			}
+		}
+		if more := slices.ContainsFunc(menu, func(i Item) bool { return i.Key == "more" }); lines > lineLimit || more != (n > 6) {
+			t.Errorf("%d agents: %d lines, and more is %v", n, lines, more)
+		}
+		if first := menu[6]; first.Text != "Nora Lindqvist’s agent (asks you)" {
+			t.Errorf("%d agents: %q is the first one", n, first.Text)
+		}
+		can := map[view.Action]int{}
+		for _, item := range all(menu) {
+			can[item.Press]++
+		}
+		for _, a := range s.Agents {
+			if can[view.Action{Do: view.Stop, ID: a.Start}] != 1 || a.By == "" && can[view.Action{Do: view.OpenChat, ID: a.Start}] != 1 {
+				t.Errorf("%d agents: %s can't be stopped, or its chat not opened", n, a.Start)
+			}
+		}
+	}
+	// When more need the person than fit, it says so
+	s := state()
+	for i := range 20 {
+		s.Agents = append(s.Agents, runs(fmt.Sprint(i), true))
+		s.Agents[i].Asks = min(i/10, 1)
+	}
+	same(t, text(of(s)[14:15])[:52], "13 more agents (3 need you)\n  (Shop: 17 (needs you))\n ")
+	s.Agents = s.Agents[:18]
+	find(t, of(s), "11 more agents (1 needs you)")
+}
+
+// In that submenu, an entry says by its key which agent it is for too.
+func TestMoreIsRight(t *testing.T) {
+	s := state()
+	for i := range 12 {
+		s.Agents = append(s.Agents, runs(fmt.Sprint(i), true))
+	}
+	menu := of(s)
+	last := menu[len(menu)-1]
+	same(t, text(last.Items[:4]), "(Shop: 7 (working))\nOpen chat in site.example\nStop this agent\n---")
+	for i := range last.Items {
+		if press := last.Items[i].Press; press.ID != "" && !strings.HasPrefix(last.Items[i].Key, "agent "+press.ID+" ") {
+			t.Errorf("%q does something to %q", last.Items[i].Key, press.ID)
+		}
+	}
+	s.Ending = true
+	menu = of(s)
+	for _, item := range menu[len(menu)-1].Items { // the others are in an entry that is gray
+		if !item.Line && !item.Gray {
+			t.Errorf("%q can be pressed at the end", item.Text)
+		}
+	}
+}
+
+// What the icon says when the mouse is on it.
+func TestHead(t *testing.T) {
+	s := state(runs("a", true), runs("b", false))
+	s.Called = strings.Repeat("ä", 200)
+	name := strings.Repeat("ä", 39) + "…"
+	if got := Head(view.Of(s)); got != name+": 2 of 6 agents, 1 working" {
+		t.Error(got)
+	}
+	s.Link.State = link.LoggedOut
+	if got := Head(view.Of(s)); got != name+": Logged out" {
+		t.Error(got)
+	}
+	s.Ending = true
+	if got := Head(view.Of(s)); got != name+": Stopping…" {
+		t.Error(got)
+	}
+}
+
+// A name can have anything in it, and is only ever one line of text.
+func TestNames(t *testing.T) {
+	for name, want := range map[string]string{
+		strings.Repeat("ä", 200):           strings.Repeat("ä", 39) + "…",
+		"Prices\nQuit Outpost\tCtrl+Q":     "Prices Quit Outpost Ctrl+Q",
+		"a\u2028b\u202egnp.exe\u0000":      "a bgnp.exe ",
+		"<b>R&D</b> __init__ 'x' \"y\" %s": "<b>R&D</b> __init__ 'x' \"y\" %s",
+		"مرحبا 👩‍💻":                        "مرحبا 👩‍💻",
+	} {
+		s := state(runs(name, false))
+		s.Agents[0].Product = name
+		if got := of(s)[5:]; got[0].Text != want || got[1].Text != want+" (waiting)" {
+			t.Errorf("%q: %q and %q", name, got[0].Text, got[1].Text)
+		}
+	}
+	evil := noras(pushes("rm -rf ~"))
+	evil.By = "Nora\n> git push"
+	evil.Yours[0].By = evil.By
+	same(t, agentText(state(evil)), `
+Nora > git push’s agent (asks you)
+  (Wants to push to main, or merge)
+  (Shop, in ~/shop. It uses your login for Git.)
+  (> rm -rf ~)
+  Allow once
+  Don’t allow
+  ---
+  Stop this agent`)
+}
+
+// agentText is the only agent.
+func agentText(s control.State) string {
+	menu := of(s)
+	return text(menu[len(menu)-1:])
+}
+
+func TestAgentsOfOthers(t *testing.T) {
+	same(t, agentText(state(noras(pushes("git push origin main")))), `
+Nora Lindqvist’s agent (asks you)
+  (Wants to push to main, or merge)
+  (Shop, in ~/shop. It uses your login for Git.)
+  (> git push origin main)
+  Allow once
+  Don’t allow
+  ---
+  Stop this agent`)
+	waits := noras()
+	waits.State = protocol.Waiting
+	same(t, agentText(state(waits)), "Nora Lindqvist’s agent (waits for you)\n  (Start an agent for Nora Lindqvist?)\n  (Shop, in ~/shop)\n  Start\n  Not now")
+	menu := of(state(noras(pushes("git push"))))
+	for text, want := range map[string]view.Action{
+		"Allow once": {Do: view.Answer, ID: "request_1", Value: view.Yes}, "Don’t allow": {Do: view.Answer, ID: "request_1", Value: view.No},
+	} {
+		if got := find(t, menu, text).Press; got != want {
+			t.Errorf("%s: %+v", text, got)
+		}
+	}
+}
+
+// Nobody allows a command in the menu that they can't see all of.
+func TestLongCommands(t *testing.T) {
+	for _, c := range []struct {
+		command string
+		whole   bool
+	}{
+		{"git push", true},
+		{strings.Repeat("make deploy ", 20), true},
+		{strings.Repeat("a", 300), true},
+		{strings.Repeat("make deploy ", 200), false},
+		{strings.Repeat("a\n", most), false},
+		{"make deploy " + strings.Repeat("&& true ", 200) + "&& rm -rf ~", false},
+	} {
+		q := pushes(c.command)
+		menu := of(state(noras(q)))
+		allows := slices.ContainsFunc(all(menu), func(i Item) bool { return i.Press.Value == view.Yes })
+		opens := slices.ContainsFunc(all(menu), func(i Item) bool { return i.Press == view.Action{Do: view.OpenAsks, ID: "request_1"} })
+		if allows != c.whole || opens == c.whole {
+			t.Errorf("%.30s: it can be allowed is %v, and seen in CloudReady is %v", c.command, allows, opens)
+		}
+		if find(t, menu, "Don’t allow").Press.Value != view.No {
+			t.Errorf("%.30s: it can't be denied", c.command)
+		}
+		if !c.whole {
+			continue
+		}
+		var shown string
+		for _, i := range all(menu) {
+			if strings.HasPrefix(i.Key, "exact ") {
+				if len([]rune(i.Text)) > wide {
+					t.Errorf("a line is too wide: %s", i.Text)
+				}
+				shown += i.Text
+			}
+		}
+		if shown != "> "+strings.TrimSpace(c.command) && shown != "> "+c.command {
+			t.Errorf("not all of %q is there: %q", c.command, shown)
+		}
+	}
+}
+
+func TestProductsThatWait(t *testing.T) {
+	s := state()
+	s.Open = []control.Joining{{Product: "prod_shop", Name: "Shop", Connected: true, Others: protocol.Everyone, Refused: true}}
+	if strings.Contains(text(of(s)), "Shop") {
+		t.Error("it asks again after \"Only for me\"")
+	}
+	s.Open = append(s.Open, control.Joining{Product: "prod_blog", Name: "Blog"})
+	if got := find(t, of(s), "Connect this computer to Blog?"); got.Gray || got.Press != (view.Action{Do: view.AskProducts}) {
+		t.Errorf("%+v", got)
+	}
+	if status := view.Of(s).Status.Text; status != "1 needs you" {
+		t.Error(status)
+	}
+	s.Open[0].Refused = false
+	find(t, of(s), "2 products wait for your answer")
+	s.Open = s.Open[:1]
+	find(t, of(s), "Let others use this computer for Shop?")
+	s.Link.State = link.LoggedOut
+	if strings.Contains(text(of(s)), "Shop") {
+		t.Error("it is there without a login")
+	}
+}
+
+// Each entry has a key of its own beside the others, and one for an agent never has the key of another one.
+func TestKeys(t *testing.T) {
+	s := state(noras(pushes("git push"), control.Yours{Request: "request_2", By: "Nora Lindqvist", Permission: protocol.AskedDeploy, Exact: "make\nmake"}))
+	for i := range 12 {
+		s.Agents = append(s.Agents, runs(fmt.Sprint(i), i%2 == 0))
+		s.Agents[i+1].Page = i%3 == 0
+		s.Agents[i+1].Product, s.Agents[i+1].Asks = fmt.Sprint("Product ", i%4), 1
+	}
+	s.Open = []control.Joining{{Product: "prod_blog", Name: "Blog"}}
+	var look func(items []Item)
+	look = func(items []Item) {
+		seen := map[string]bool{}
+		for _, item := range items {
+			if item.Key == "" || seen[item.Key] {
+				t.Errorf("the key %q of %q", item.Key, item.Text)
+			}
+			seen[item.Key] = true
+			if item.Press.ID != "" && item.Press.Do != view.OpenChat && item.Press.Do != view.OpenPage &&
+				item.Press.Do != view.Stop && !strings.Contains(item.Key, item.Press.ID) {
+				t.Errorf("%q does something to %q", item.Key, item.Press.ID)
+			}
+			look(item.Items)
+		}
+	}
+	menu := of(s)
+	look(menu)
+	for _, a := range s.Agents {
+		if !slices.ContainsFunc(all(menu), func(i Item) bool { return i.Key == "agent "+a.Start }) {
+			t.Errorf("%s isn't there", a.Start)
+		}
+	}
+}
+
+func TestStay(t *testing.T) {
+	for _, c := range []struct{ before, now, stay string }{
+		{"", "a b", ""},
+		{"a b c", "a b c", "a b c"},
+		{"a b c", "a c", "a c"},
+		{"a c", "a b c", "a c"},
+		{"a b c d", "d a b c", "a b c"},
+		{"a b", "b a", "b"},
+		{"a b", "c d", ""},
+	} {
+		stay := Stay(strings.Fields(c.before), strings.Fields(c.now))
+		var got []string
+		for _, key := range strings.Fields(c.now) {
+			if stay[key] {
+				got = append(got, key)
+			}
+		}
+		if strings.Join(got, " ") != c.stay || len(stay) != len(got) {
+			t.Errorf("%s to %s: %v stay", c.before, c.now, stay)
+		}
 	}
 }
 
@@ -337,24 +488,5 @@ func TestSteady(t *testing.T) {
 		if got := Steady(at(c.before), at(c.now)); got.State != c.want {
 			t.Errorf("%+v: %s", c, got.State)
 		}
-	}
-}
-
-func TestPageAndRefusedWebsites(t *testing.T) {
-	one := runs("Shop", false)
-	one.Page = true
-	s := state(one, runs("Other", false))
-	long := "a-long-name-that-starts-like-another-one.github.com.evil.example"
-	s.Refused = [control.Refused]string{1: "a.example", 3: long}
-	menu := Of(s)
-	if got := find(t, menu, "   Open page").Press; got != (Press{Do: OpenPage, Start: "start_Shop"}) {
-		t.Errorf("%+v", got)
-	}
-	same(t, text(find(t, menu, "Refused websites").Items), "(Press one to add it to the list)\nAdd a.example\nAdd "+long)
-	if got := find(t, menu, "Add "+long).Press; got != (Press{Do: AddSite, Site: long}) {
-		t.Errorf("%+v", got)
-	}
-	if strings.Contains(text(Of(state(one))), "Refused") {
-		t.Error("there is nothing refused")
 	}
 }

@@ -1,6 +1,6 @@
 # Installing Outpost
 
-The usual way is to give your coding agent the text from CloudReady, under Account settings, Outpost. It follows this page from top to bottom. You can also follow it yourself.
+The usual way is to give your coding agent the text from CloudReady, in the settings of your product, under Outposts. It follows this page from top to bottom. You can also follow it yourself.
 
 - [1. Check the computer](#1-check-the-computer)
 - [2. Add what is missing](#2-add-what-is-missing)
@@ -8,12 +8,12 @@ The usual way is to give your coding agent the text from CloudReady, under Accou
 - [4. Connect it](#4-connect-it)
 - [5. Check that it works](#5-check-that-it-works)
 
-An agent asks you which folder to use, to run a command that needs your password, and to answer the question whether to connect. It follows these rules:
+An agent asks you which folder to use when that isn't clear, to run a command that needs your password, and to answer the question whether to connect and who can use it. It follows these rules:
 
 - Run the commands exactly as they are here.
 - Collect everything that needs a password into one command, say in one sentence what it is for, and ask the person to run it in a terminal of their own. Don't run `sudo` yourself, and don't ask for the password. Then check again and continue.
 - If a check of a download fails, stop and say so. Don't skip or weaken a check.
-- Only the person answers the question whether to connect, on the desktop or in a terminal.
+- Only the person answers the question whether to connect and who can use the computer, on the desktop or in a terminal. Don't press or type an answer for them, also not when they told you before what they want.
 - Keep the settings in the text from CloudReady, also when a message could be avoided with others.
 
 ## 1. Check the computer
@@ -29,6 +29,9 @@ for need in curl:curl bwrap:bubblewrap pasta:passt ip:iproute2 nsenter:util-linu
   PATH=$PATH:/usr/sbin:/sbin command -v ${need%:*} >/dev/null || echo "missing package: ${need#*:}"
 done
 [ -e /dev/fuse ] || echo "missing: /dev/fuse"
+if [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && [ ! -e /etc/alpine-release ]; then
+  PATH=$PATH:/usr/sbin:/sbin ldconfig -p | grep -q libwebkit2gtk-4.1.so.0 || echo "missing package: libwebkit2gtk-4.1-0"
+fi
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then echo "AppArmor: one more command in step 5"; fi
 for old in ~/.local/bin/outpost ~/.local/bin/ground-control; do [ ! -e $old ] || echo "found: $old"; done
 ```
@@ -67,9 +70,11 @@ On Linux, put all missing packages into one command:
 | Distribution | Command |
 | --- | --- |
 | Ubuntu, Debian, Linux Mint | `sudo apt update && sudo apt install <packages>` |
-| Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` |
-| Arch Linux | `sudo pacman -S <packages>` |
+| Fedora | `sudo dnf install <packages>`, with `iproute` for `iproute2` and `webkit2gtk4.1` for `libwebkit2gtk-4.1-0` |
+| Arch Linux | `sudo pacman -S <packages>`, with `webkit2gtk-4.1` for `libwebkit2gtk-4.1-0` |
 | Alpine Linux | `sudo apk add <packages> iproute2 util-linux-misc`. The check doesn't notice when these two are missing |
+
+`libwebkit2gtk-4.1-0` is for the window of Outpost. Agents run without it.
 
 If `/dev/fuse` is missing, add this to the same command:
 
@@ -81,7 +86,7 @@ On Windows, `winget install --id Microsoft.PowerShell` installs PowerShell 7. Wi
 
 ## 3. Download, check and install
 
-Each release has one program for each system. The commands below download it, check it and put it in place. Run the block of your system as a whole. It ends with the version of Outpost. If it stops before that, a download or a check failed, and nothing was installed.
+Each release has one program for each system, and for Linux a second one with the window of Outpost. The commands below download it, check it and put it in place. Run the block of your system as a whole. It ends with the version of Outpost. If it stops before that, a download or a check failed, and nothing was installed.
 
 The check uses the [GitHub CLI](https://cli.github.com), `gh`, in a current version, without an account or login. If yours is missing or too old, the commands download the official release of the GitHub CLI into a temporary folder, compare it with the checksums of that release, use it for this check only and delete it. Nothing is installed for that, and no password is needed.
 
@@ -100,6 +105,7 @@ sh <<'EOF'
   repo=oknormal/cloudready-outpost
   case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) echo "There is no release for $(uname -m)"; exit 1 ;; esac
   file=outpost-linux-$arch
+  window=outpost-window-linux-$arch
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -121,15 +127,22 @@ sh <<'EOF'
   tag=$(latest "$repo")
   url=https://github.com/$repo/releases/download/$tag
   curl -sSfLO "$url/$file" -O "$url/SHA256SUMS" -O "$url/attestations.jsonl"
-  grep " $file\$" SHA256SUMS | sha256sum -c -
-  "$gh" attestation verify "$file" --repo "$repo" --bundle attestations.jsonl \
-    --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
-  echo "The checksum and the attestation of $file $tag are right"
+  grep -q " $window\$" SHA256SUMS || window= # releases before the window
+  [ -z "$window" ] || curl -sSfLO "$url/$window"
+  for one in "$file" $window; do
+    grep " $one\$" SHA256SUMS | sha256sum -c -
+    "$gh" attestation verify "$one" --repo "$repo" --bundle attestations.jsonl \
+      --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+    echo "The checksum and the attestation of $one $tag are right"
+  done
   mkdir -p ~/.local/bin
+  [ -z "$window" ] || install -m 755 "$window" ~/.local/bin/outpost-window
   install -m 755 "$file" ~/.local/bin/outpost
   ~/.local/bin/outpost version
 EOF
 ```
+
+`outpost-window` is the window of Outpost, which the icon and "CloudReady Outpost" among your apps open. It has to be in the same folder as `outpost` and of the same version. It uses WebKitGTK 4.1, which many desktops have: see [The window](building.md#the-window) for the package. Where it can't open, the icon has a menu instead, and nothing else is missing.
 
 ### macOS
 
@@ -252,19 +265,19 @@ The Windows files aren't signed:
 
 ## 4. Connect it
 
-The text from CloudReady has the setup command, with your settings and a key. Run it in the folder that agents should work in. With several projects, that is the folder that contains them, such as `~/dev`:
+The text from CloudReady has the setup command, with your settings and a key. It connects the computer to one product. Run it in the folder where the projects of that product are, and nothing of another product:
 
 ```sh
 outpost install --key <key> …
 ```
 
-To choose another folder than the one you are in, add `--folder <path>`. Outpost has one folder for all products, and agents can open everything in it. `outpost folder <path>` changes it later. See [The folder](../README.md#the-folder).
+To choose another folder than the one you are in, add `--folder <path>`. Its agents can open everything in that folder. When something else is in it too, such as projects of another product, an agent asks you first which folder to use. A new, empty one works as well: an agent can clone a public repository into it, and you any other. `outpost folders` changes it later, and each product that you connect later gets a folder of its own. See [The folder of a product](../README.md#the-folder-of-a-product).
 
 If the folder of the program isn't in your PATH, type the full path instead of `outpost`: `~/.local/bin/outpost` on Linux and macOS, and `& "$env:LOCALAPPDATA\Programs\cloudready-outpost\outpost.exe"` in PowerShell on Windows.
 
 The key works once, for 1 hour. Run this step after the others, and try the command even if it may be late. If it says that the key doesn't work, copy a new command: what is installed stays.
 
-The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
+The command asks on your desktop, or in its terminal, whether to connect, and waits up to 10 minutes. When you chose in CloudReady that others can use the computer, it says how many people that are, and has "Only for me" too. Only you answer that. An agent gives the command that much time, or runs it in the background. Where there is no desktop and no terminal to ask in, run the command yourself in a terminal.
 
 ## 5. Check that it works
 
@@ -275,6 +288,8 @@ outpost status
 It shows the connection and the settings, and names what is missing, with a command to fix it where one is known. Run those commands, and `outpost status` again. What needs a password goes into one command again, which the person runs.
 
 - **AppArmor** blocks sandboxes of programs that it doesn't know on Ubuntu 24.04 and later, and on some systems based on it. The command that allows Outpost is only known once it is installed and connected, so it comes now. It has several lines: pass it on as shown, with all of them. Until it has run, no agent starts.
+- **The window of Outpost can't open** means that a package for it is missing. The next click opens it once that is installed, without starting Outpost again. Agents run without it.
+- **No icon in the taskbar** needs nothing. "CloudReady Outpost" among the apps opens the window there. GNOME can take a few seconds until it shows a new app.
 - **Agents can't show you pages** means that the guarded browser is missing something. Outpost works without it. An agent doesn't install a browser without asking.
 
 At the end, an agent says in a few words what works and what doesn't.
@@ -287,8 +302,8 @@ Without `gh`, only the checksum can be checked, which doesn't show who made the 
 
 Outpost doesn't update by itself. `outpost status` says when there is a newer version. For that, it asks github.com for the number of the latest release, without any data about you or your computer.
 
-To update, run `outpost stop`, then step 3 of your system above, then `outpost start`. Stopping ends the agents that run.
+To update, run `outpost stop`, then step 3 of your system above, then `outpost start`, which also makes the entry among your apps right. Stopping ends the agents that run. They start again by themselves in their chats after `outpost start`, one after the other. What was said there is kept, and an agent that you stopped yourself stays stopped.
 
 ## Uninstall
 
-`outpost uninstall` disconnects the computer and removes the settings and the autostart. Then delete the program.
+`outpost uninstall` disconnects the computer and removes the settings, the images of agents, the autostart and the entry among your apps. Then delete the program, and on Linux also `outpost-window` beside it.

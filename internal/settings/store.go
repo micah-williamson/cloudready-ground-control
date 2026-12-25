@@ -48,7 +48,22 @@ func Place() (Store, error) {
 
 func (s Store) path(name string) string { return filepath.Join(s.Folder, name) }
 
-func (s Store) File() string    { return s.path("settings.json") }
+func (s Store) File() string { return s.path("settings.json") }
+
+// Docker is the folder for the programs and the images of the Docker that agents have. It can get large, so it isn't beside the settings, which people
+// make copies of, but where programs keep what they can fetch again.
+func (s Store) Docker() string {
+	if usual, err := os.UserConfigDir(); err == nil && os.Getenv("OUTPOST_HOME") == "" && s.Folder == filepath.Join(usual, "cloudready-outpost") {
+		if cache, err := os.UserCacheDir(); err == nil {
+			return filepath.Join(cache, "cloudready-outpost")
+		}
+	}
+	return s.Folder + "-docker"
+}
+
+// before is the file as the version of Outpost before folders for products left it.
+func (s Store) before() string { return s.path("settings-2.json") }
+
 func (s Store) Log() string     { return s.path("log") }
 func (s Store) Socket() string  { return s.path("socket") }
 func (s Store) Starts() string  { return s.path("starts.json") }
@@ -56,6 +71,13 @@ func (s Store) Running() string { return s.path("running.lock") }
 
 // Projects is where it is kept in which project the agents of each product worked last. Agents have a say in that, so it isn't in the settings.
 func (s Store) Projects() string { return s.path("projects.json") }
+
+// Moves has the projects that were moved into the folder of their product, and what is needed to bring them back.
+func (s Store) Moves() string { return s.path("moves.json") }
+
+// Drafts is how the names of folders begin in which a starting prompt is while it is edited. One stays when that text couldn't be saved, or when the
+// computer went off meanwhile.
+const Drafts = "prompt-"
 
 // Agents has a folder for each agent that runs now.
 func (s Store) Agents() string { return s.path("agents") }
@@ -65,23 +87,55 @@ func (s Store) lock() string       { return s.path("settings.lock") }
 
 // Load reads the settings. ErrNone says that there are none. A file that is broken is an error, and never becomes the defaults: those can allow more
 // than the person did. Only what is missing in it gets its default, because an older version of Outpost didn't know it.
+//
+// A file of version 2 becomes one of version 3 here. When that can't be written, the settings count all the same.
 func (s Store) Load() (Settings, error) {
+	found, old, err := s.load()
+	if err == nil && old != nil {
+		if now, err := s.Change(func(*Settings) error { return nil }); err == nil {
+			return now, nil
+		}
+	}
+	return found, err
+}
+
+// load gives the file too when it is of version 2.
+func (s Store) load() (found Settings, old []byte, err error) {
 	data, err := private.Read(s.File(), largest)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Settings{}, ErrNone
+		return Settings{}, nil, ErrNone
 	}
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, nil, err
 	}
-	found := Defaults()
-	err = json.Unmarshal(data, &found, json.RejectUnknownMembers(true))
+	// Two names are different since version 3. Someone who changes the file by hand can still write the earlier ones, and the later ones count
+	in := struct {
+		*Settings
+		MostAgents *int    `json:"mostAgents"`
+		Folder     *string `json:"folder"`
+	}{Settings: new(Defaults())}
+	var names map[string]jsontext.Value
+	if err = json.Unmarshal(data, &in, json.RejectUnknownMembers(true)); err == nil {
+		err = json.Unmarshal(data, &names)
+	}
 	if err == nil {
+		found = *in.Settings
+		if _, both := names["agentLimit"]; !both && in.MostAgents != nil {
+			found.AgentLimit = *in.MostAgents
+		}
+		if _, both := names["commonFolder"]; !both && in.Folder != nil {
+			found.CommonFolder = *in.Folder
+		}
+		if found.Version == version-1 {
+			found.Version, old = version, data
+		}
+		found.Prompt = tidy(found.Prompt) // somebody can have written it by hand
 		err = found.check()
 	}
 	if err != nil {
-		return Settings{}, fmt.Errorf("the settings in %s are broken: %w", s.File(), err)
+		return Settings{}, nil, fmt.Errorf("the settings in %s are broken: %w", s.File(), err)
 	}
-	return found, nil
+	return found, old, nil
 }
 
 // Allows is for filter.ForAgent. It reads the list each time, so a website that the person adds or removes counts at once, also for agents that run.
@@ -103,7 +157,7 @@ func (s Store) Change(change func(*Settings) error) (Settings, error) {
 		return Settings{}, err
 	}
 	defer unlock()
-	now, err := s.Load()
+	now, old, err := s.load()
 	if errors.Is(err, ErrNone) {
 		now, err = Defaults(), nil
 	}
@@ -119,6 +173,11 @@ func (s Store) Change(change func(*Settings) error) (Settings, error) {
 	data, err := json.Marshal(now, jsontext.WithIndent("  "))
 	if err != nil {
 		return Settings{}, err
+	}
+	if old != nil {
+		if err := private.Write(s.before(), old); err != nil {
+			return Settings{}, err
+		}
 	}
 	return now, private.Write(s.File(), append(data, '\n'))
 }
@@ -163,9 +222,13 @@ func remove(path string) error {
 
 // Remove deletes all files of Outpost, and its folder. It only takes away what it knows, so a file of someone else is never lost.
 func (s Store) Remove() error {
-	names := []string{s.File(), s.credential(), s.Starts(), s.Projects(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
+	names := []string{s.File(), s.before(), s.credential(), s.Starts(), s.Projects(), s.Moves(), s.Log(), journal.Before(s.Log()), s.Socket(), s.Running(), s.lock(), s.Agents()}
 	unfinished, _ := filepath.Glob(s.path(private.Unfinished + "*"))
-	var failed []error
+	drafts, _ := filepath.Glob(s.path(Drafts + "*"))
+	failed := []error{os.RemoveAll(filepath.Join(s.Docker(), "programs")), os.RemoveAll(filepath.Join(s.Docker(), "images")), remove(s.Docker())}
+	for _, name := range drafts {
+		failed = append(failed, os.RemoveAll(name))
+	}
 	for _, name := range append(append(names, unfinished...), s.Folder) {
 		failed = append(failed, remove(name))
 	}
@@ -190,30 +253,53 @@ func (s Store) Usable(folder string, programs ...string) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s isn't a folder", Show(full))
 	}
-	home, err := os.UserHomeDir()
+	if err := s.refuses(full, programs); err != nil {
+		return "", err
+	}
+	return full, nil
+}
+
+// New is Usable for a folder that isn't there yet. It gives where that would be, and makes nothing.
+func (s Store) New(folder string, programs ...string) (string, error) {
+	full, err := filepath.Abs(folder)
 	if err != nil {
 		return "", err
 	}
+	full = resolved(full)
+	if err := s.refuses(full, programs); err != nil {
+		return "", err
+	}
+	return full, nil
+}
+
+// refuses says why agents can't work in a folder, or nothing.
+func (s Store) refuses(full string, programs []string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
 	const instead = "Choose a folder for your projects, such as ~/dev"
 	if filepath.Dir(full) == full || holds(full, home) {
-		return "", fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
+		return fmt.Errorf("%s has your logins and settings in it. %s", Show(full), instead)
 	}
-	if holds(s.Folder, full) || holds(full, s.Folder) {
-		return "", fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
+	for _, own := range []string{s.Folder, s.Docker()} {
+		if holds(own, full) || holds(full, own) {
+			return fmt.Errorf("%s can't be used, because the settings of Outpost are there. %s", Show(full), instead)
+		}
 	}
 	if name, private := privateFolder(home, full); private {
-		return "", fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)
+		return fmt.Errorf("%s is in %s, where programs keep logins and settings. %s", Show(full), name, instead)
 	}
 	if systemFolder(full) {
-		return "", fmt.Errorf("%s is a folder of the system. %s", Show(full), instead)
+		return fmt.Errorf("%s is a folder of the system. %s", Show(full), instead)
 	}
 	for _, program := range programs {
 		if program != "" && (holds(full, program) || holds(full, resolved(program))) {
-			return "", fmt.Errorf("%s has the program %s in it, which runs outside of the sandbox, so an agent could replace it. Move the program, or choose another folder",
+			return fmt.Errorf("%s has the program %s in it, which runs outside of the sandbox, so an agent could replace it. Move the program, or choose another folder",
 				Show(full), Show(program))
 		}
 	}
-	return full, nil
+	return nil
 }
 
 // holds says whether path is the folder or something in it. It compares the files themselves, so that other upper and lower case, or another way to
@@ -290,6 +376,17 @@ func resolved(path string) string {
 		return filepath.Join(resolved(above), filepath.Base(path))
 	}
 	return path
+}
+
+// Linked says whether something on the way from a folder to a path in it is a link. In a path that filepath.EvalSymlinks gave, that is only a junction of
+// Windows: it leaves those as they are, and anyone can make one.
+func Linked(folder, path string) bool {
+	for ; path != folder && inside(folder, path); path = filepath.Dir(path) {
+		if info, err := os.Lstat(path); err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // inside says whether path is the folder or something in it.

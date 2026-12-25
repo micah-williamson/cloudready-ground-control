@@ -25,7 +25,7 @@ func (c *Control) LogOut(open func(string) error) {
 	if c.ending {
 		return
 	}
-	c.log("Logging out, from the menu")
+	c.log("Logging out")
 	c.working.Go(func() {
 		ctx, done := context.WithTimeout(context.Background(), telling)
 		defer done()
@@ -104,7 +104,7 @@ func (c *Control) logIn(open func(string) error, again <-chan struct{}) bool {
 				case ask.No:
 					cancel()
 				}
-				return // closed: the code is in the menu too
+				return // closed: the code is in the window too
 			}
 		})
 	})
@@ -127,7 +127,7 @@ func (c *Control) logIn(open func(string) error, again <-chan struct{}) bool {
 	asking, done := context.WithCancel(c.life)
 	defer done()
 	pressed := make(chan bool, 1)
-	go func() { // pressing "Log in" in the menu again is an answer too
+	go func() { // pressing "Log in" in the window again is an answer too
 		select {
 		case <-again:
 			pressed <- true
@@ -145,7 +145,7 @@ func (c *Control) browse(open func(string) error, address string) {
 	}
 }
 
-// say puts a line into the menu for as long as nobody is logged in.
+// say puts a line into the window for as long as nobody is logged in.
 func (c *Control) say(notice string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

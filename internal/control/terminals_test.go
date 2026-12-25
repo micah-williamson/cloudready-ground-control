@@ -105,8 +105,8 @@ func setTerminals(t *testing.T, change func(*settings.Settings)) (*trial, *finde
 	r := &trial{terminals: func(server string) control.Terminals { f.server = server; return f }}
 	project := ""
 	r.set(t, func(s *settings.Settings) {
-		project = within(t, s.Folder, "queue")
-		f.are(terminals.Terminal{Hash: hashA, Folder: project}, terminals.Terminal{Hash: hashB, Folder: within(t, filepath.Dir(s.Folder), "elsewhere")})
+		project = within(t, s.CommonFolder, "queue")
+		f.are(terminals.Terminal{Hash: hashA, Folder: project}, terminals.Terminal{Hash: hashB, Folder: within(t, filepath.Dir(s.CommonFolder), "elsewhere")})
 		if change != nil {
 			change(s)
 		}
@@ -279,7 +279,7 @@ func TestAnotherFolderWhileItWaits(t *testing.T) {
 		n := start(i + 1).Start
 		r.server.Send(taking(i+1, one.takes))
 		r.states(n, "waiting")
-		r.change(func(s *settings.Settings) { s.Folder = one.folder })
+		r.change(func(s *settings.Settings) { s.CommonFolder = one.folder })
 		r.Decide(n, true)
 		if job := r.runner.Agent(t, i+1).Job; job.Folder != one.folder || job.Project != one.startsIn {
 			t.Errorf("%d: it starts in %s, with %s", i+1, job.Project, job.Folder)
@@ -351,7 +351,7 @@ func TestWhereItStartsForAFolderThatLeadsOut(t *testing.T) {
 }
 
 func TestNoFolderOffersNone(t *testing.T) {
-	r, _, _ := setTerminals(t, func(s *settings.Settings) { s.Folder = "" })
+	r, _, _ := setTerminals(t, func(s *settings.Settings) { s.CommonFolder = "" })
 	if hello := r.server.Connected(1); len(hello.Terminals) != 0 {
 		t.Errorf("%q", hello.Terminals)
 	}
@@ -374,8 +374,10 @@ func TestSaysWhoIsInTerminals(t *testing.T) {
 	r.says(r.named, "[bb] []")
 	f.are(terminals.Terminal{Hash: hashA, Folder: project})
 	r.says(r.named, "[bb] [] [aa]")
-	// With another folder, the hello names them all the same.
-	r.change(func(s *settings.Settings) { s.Folder = within(t, filepath.Dir(shop), "other") })
+	// With another folder and other permissions, the hello names them all the same.
+	r.change(func(s *settings.Settings) {
+		s.CommonFolder, s.Permissions.Deploy = within(t, filepath.Dir(shop), "other"), protocol.Never
+	})
 	r.Reload()
 	if hello := r.server.Connected(2); !slices.Equal(hello.Terminals, []string{hashA}) {
 		t.Errorf("%q", hello.Terminals)
@@ -395,4 +397,62 @@ func TestNoTerminals(t *testing.T) {
 	}
 	r.server.Send(taking(1, hashA))
 	r.states("start_1", "failed:other")
+}
+
+// migrates is what CloudReady was asked to migrate, such as "aa bb".
+func (r *trial) migrates() string {
+	var all []string
+	for _, m := range r.server.Got() {
+		if m, ok := m.(protocol.Migrate); ok {
+			all = append(all, m.Terminal[:2])
+		}
+	}
+	return strings.Join(all, " ")
+}
+
+func TestMigrate(t *testing.T) {
+	r, f, project := setTerminals(t, nil)
+	r.server.Connected(1)
+	fake.Eventually(t, "both are there", func() bool { return len(r.Look().Terminals) == 2 })
+	want := control.Terminal{Hash: hashA, Folder: settings.Show(project)}
+	if got := r.Look().Terminals; got[0] != want || got[1].Hash != hashB {
+		t.Errorf("%+v", got)
+	}
+	if r.Migrate(strings.Repeat("c", 64)) || r.Migrate("") {
+		t.Error("one that isn't there can be migrated")
+	}
+	if !r.Migrate(hashA) {
+		t.Error("it can't be migrated")
+	}
+	r.says(r.migrates, "aa")
+	if want.Asked = true; r.Look().Terminals[0] != want {
+		t.Errorf("%+v", r.Look().Terminals)
+	}
+	// Once an agent takes over from it, there is nothing more to press
+	r.server.Send(taking(1, hashA))
+	r.states("start_1", "starting running")
+	if got := r.Look().Terminals; len(got) != 1 || got[0].Hash != hashB || r.Migrate(hashA) {
+		t.Errorf("%+v", got)
+	}
+	// When that failed, it can be pressed again
+	r.runner.Agent(t, 1).End(errors.New("no"))
+	fake.Eventually(t, "it is back", func() bool { return len(r.Look().Terminals) == 2 })
+	if r.Look().Terminals[0].Asked {
+		t.Error("it is still said to move")
+	}
+	f.are()
+	fake.Eventually(t, "nobody is there", func() bool { return len(r.Look().Terminals) == 0 })
+	if r.Migrate(hashB) || r.migrates() != "aa" {
+		t.Errorf("asked for %s", r.migrates())
+	}
+}
+
+func TestNothingToMigrateWithAnOlderCloudReady(t *testing.T) {
+	r, _, _ := setTerminals(t, nil)
+	r.server.Connected(1)
+	r.quit()
+	r.server.Speaks(4)
+	r.run()
+	r.server.Connected(2)
+	fake.Never(t, "it is offered", func() bool { return len(r.Look().Terminals) > 0 || r.Migrate(hashA) })
 }

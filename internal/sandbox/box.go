@@ -38,6 +38,9 @@ type inside struct {
 	Mounts             mounts   // Linux: what sandbox-net does before the boxes are made
 	Unreachable        []string // Linux: addresses of this computer
 	Bwrap, Nsenter, IP string
+	Lend               string // Linux and macOS: the socket for commands of Box.Lend
+	Docker             bool   // Linux: commands have a Docker
+	Asked              string // What docker.Asked is for a command that deploys, so that its Docker knows that the permission for that was looked up
 }
 
 type box struct {
@@ -51,7 +54,12 @@ type box struct {
 	links   map[string][]string    // Where else something open is, because of links to it in the home folder
 	started []*exec.Cmd
 	ways    []net.Listener
-	door    *door // to its servers, where its ports aren't open on this computer
+	way     Way             // Config.Way, for the boxes of Lend too
+	lender  *lender         // For commands of Lend
+	socket  string          // macOS: the folder of the one for Lend
+	alone   bool            // It is a box of Lend itself
+	quit    <-chan struct{} // Start ends early when it closes
+	door    *door           // to its servers, where its ports aren't open on this computer
 	pasta   string
 	bash    string
 	mu      sync.Mutex
@@ -286,10 +294,14 @@ type grant struct {
 	Env     []string
 }
 
-func (b *box) Once(command string) (string, error) {
+func newName() string {
 	random := make([]byte, 16)
 	rand.Read(random)
-	name := hex.EncodeToString(random)
+	return hex.EncodeToString(random)
+}
+
+func (b *box) Once(command string) (string, error) {
+	name := newName()
 	data, err := json.Marshal(grant{command, b.config.Once.Env})
 	if err != nil {
 		return "", err
@@ -298,7 +310,52 @@ func (b *box) Once(command string) (string, error) {
 	return ": outpost-once-" + name + "\n" + command, os.WriteFile(filepath.Join(b.Dir, "once", name), data, 0o600)
 }
 
+var loginToken = regexp.MustCompile(`outpost-login-([0-9a-f]{32})`)
+
+// lentFor is how long the agent has until it starts the command. It does that right away.
+const lentFor = time.Minute
+
+type lent struct {
+	Command, Folder string
+	Read            []string
+	Until           time.Time
+}
+
+func (b *box) Lend(command, folder string, read []string) (string, error) {
+	if len(read) == 0 {
+		return "", errors.New("no login for the command")
+	}
+	at, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", err
+	}
+	if !within(at, b.Folder) {
+		return "", fmt.Errorf("%s isn't in %s", folder, b.Folder)
+	}
+	store, err := settings.Place()
+	if err != nil {
+		return "", err
+	}
+	never := slices.Concat(b.config.Agent, b.config.AgentRead, []string{b.Dir, store.Folder})
+	if p, err := filepath.EvalSymlinks(store.Folder); err == nil {
+		never = append(never, p)
+	}
+	for _, p := range read {
+		if p, err = filepath.EvalSymlinks(p); err != nil {
+			return "", err
+		}
+		if slices.ContainsFunc(never, func(n string) bool { return within(p, n) || within(n, p) }) {
+			return "", fmt.Errorf("%s can't be open to a command", p)
+		}
+	}
+	name := newName()
+	return ": outpost-login-" + name + "\n" + command, b.keep(name, lent{command, at, slices.Clone(read), time.Now().Add(lentFor)})
+}
+
 func (b *box) Close() error {
+	if b.lender != nil {
+		b.lender.end() // First, because their boxes use what is in this one
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, cmd := range b.started {
@@ -312,6 +369,9 @@ func (b *box) Close() error {
 	}
 	freePorts(b.ports)
 	b.ports = nil
+	if b.socket != "" {
+		os.RemoveAll(b.socket)
+	}
 	// Processes that were killed can still hold a file for a moment
 	var err error
 	for range 50 {

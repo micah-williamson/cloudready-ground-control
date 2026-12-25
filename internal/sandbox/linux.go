@@ -25,6 +25,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 )
 
 const dns = "169.254.1.1" // pasta answers here, and asks the computer
@@ -40,7 +42,8 @@ const dns = "169.254.1.1" // pasta answers here, and asks the computer
 //	          sandbox-hold         keeps it open
 //	        the agent
 //	          bash, sh, git …      are this program for the agent: it enters the inner box, and starts the real one there.
-//	                               After Box.Once, it makes a box for this command alone
+//	                               After Box.Once, it makes a box for this command alone. After Box.Lend, Outpost makes
+//	                               all of this once more for the command. See lend.go
 //
 // So it doesn't depend on the agent that commands are in the inner box, as long as it starts them with a shell. A variable such as
 // CLAUDE_CODE_SHELL_PREFIX isn't enough: the settings of a project can switch it off, and a command can write those. git is there
@@ -201,6 +204,10 @@ func (b *box) build() (err error) {
 		if err != nil {
 			return err
 		}
+		if w.at == commandsWay {
+			e := entryOf(l)
+			b.way, l = e, e
+		}
 		b.open(w.way, l)
 		ways = append(ways, mount{"--ro-bind", file, w.at})
 		if w.at == ownWay {
@@ -210,6 +217,24 @@ func (b *box) build() (err error) {
 			b.Proxy = proxy(wayPort, w.direct)
 			back = append(back, mount{"--ro-bind", w.at, w.at})
 		}
+	}
+	if !b.alone {
+		file := filepath.Join(b.Dir, filepath.Base(lendWay))
+		l, err := Listen(file)
+		if err != nil {
+			return err
+		}
+		b.lends(l)
+		b.inside.Lend = lendWay
+		b.Closed = append(b.Closed, lendWay)
+		ways = append(ways, mount{"--ro-bind", file, lendWay})
+	}
+	if c.Docker != nil {
+		out, in, err := b.docker()
+		if err != nil {
+			return err
+		}
+		ways, back = append(ways, out...), append(back, in...)
 	}
 	doorOut, doorIn, err := b.openDoor()
 	if err != nil {
@@ -282,8 +307,59 @@ func (b *box) build() (err error) {
 const (
 	ownWay      = "/run/cloudready-outpost-own"
 	commandsWay = "/run/cloudready-outpost-way"
+	lendWay     = "/run/cloudready-outpost-lend" // For commands of Box.Lend, only in the box of the agent
 	wayPort     = 48123
 )
+
+// docker puts the command `docker` first in PATH, and in place of the one of the computer, which would only say that nothing answers. The socket of
+// the computer's Docker stays closed: see Closed.
+func (b *box) docker() (outer, inner []mount, err error) {
+	d := b.config.Docker
+	b.Docker, b.Asked = true, newName()
+	in := docker.Inside{Folder: b.Folder, Push: d.Push, Secret: docker.Sum(b.Asked), Keep: !b.alone}
+	if b.alone && in.Push == docker.AskedFirst {
+		in.Push = docker.Always
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings, fetch := filepath.Join(b.Dir, "docker.json"), filepath.Join(b.Dir, "docker-fetch")
+	if err := os.WriteFile(settings, data, 0o600); err != nil {
+		return nil, nil, err
+	}
+	l, err := Listen(fetch)
+	if err != nil {
+		return nil, nil, err
+	}
+	b.open(d.Fetch, l)
+	images := "--bind"
+	if b.alone {
+		images = "--ro-bind"
+	}
+	outer = []mount{{"--ro-bind", b.config.Helper, docker.Command}, {"--ro-bind", d.Programs, docker.Programs}, {images, d.Images, docker.Images},
+		{"--ro-bind", settings, docker.Settings}, {"--ro-bind", settings, settings}, {"--ro-bind", fetch, docker.Fetch}}
+	for _, m := range outer {
+		if m.to != settings {
+			inner = append(inner, mount{m.kind, m.to, m.to})
+		}
+	}
+	for _, p := range []string{find("docker"), "/usr/bin/docker", "/usr/local/bin/docker"} {
+		if p, err := filepath.EvalSymlinks(p); err == nil && filepath.IsAbs(p) && filepath.Base(p) == "docker" && !within(p, b.Home) {
+			outer = append(outer, mount{"--ro-bind", b.config.Helper, p})
+		}
+	}
+	path := "/usr/local/bin:/usr/bin:/bin"
+	b.env = slices.DeleteFunc(b.env, func(e string) bool {
+		has, ok := strings.CutPrefix(e, "PATH=")
+		if ok {
+			path = has
+		}
+		return ok
+	})
+	b.env = append(b.env, "PATH="+docker.Folder+":"+path)
+	return outer, inner, nil
+}
 
 // Listen makes a socket, also where its full path is too long for one.
 func Listen(file string) (net.Listener, error) {
@@ -435,6 +511,8 @@ func addresses() (list []string, err error) {
 	return list, nil
 }
 
+const startIt = `exec "$0" "$@"`
+
 func (b *box) Agent(argv ...string) *exec.Cmd {
 	ports := "none"
 	if len(b.ports) > 0 && !b.Net {
@@ -448,7 +526,7 @@ func (b *box) Agent(argv ...string) *exec.Cmd {
 	args := []string{"--config-net", "--quiet", "--foreground", "--no-map-gw", "--dns-forward", dns, "-t", ports, "-u", "none", "-T", local, "-U", "none", "--",
 		// The AppArmor profile that comes with pasta only lets it start what is in the folders for programs, so bash starts this
 		// program. With -p, no variable makes it run something else first
-		b.bash, "-p", "-c", `exec "$0" "$@"`, b.config.Helper, "sandbox-net", b.Dir}
+		b.bash, "-p", "-c", startIt, b.config.Helper, "sandbox-net", b.Dir}
 	cmd := exec.Command(b.pasta, append(args, argv...)...)
 	cmd.Dir = b.Dir
 	cmd.Env = append(slices.Clone(b.env), append([]string{"TMPDIR=/tmp"}, b.config.AgentEnv...)...)
@@ -477,7 +555,7 @@ func (b *box) Start(cmd *exec.Cmd) error {
 	last := &tail{}
 	if cmd.Stderr == nil {
 		cmd.Stderr = last
-	} else {
+	} else if _, direct := cmd.Stderr.(*os.File); !direct {
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, last)
 	}
 	result := make(chan error)
@@ -500,6 +578,11 @@ func (b *box) Start(cmd *exec.Cmd) error {
 		var info [128]byte
 		_, _, e := syscall.Syscall6(syscall.SYS_WAITID, 1 /* P_PID */, uintptr(cmd.Process.Pid), uintptr(unsafe.Pointer(&info)), syscall.WEXITED|syscall.WNOHANG|syscall.WNOWAIT, 0, 0)
 		ended := e == 0 && info[0] == byte(syscall.SIGCHLD)
+		select {
+		case <-b.quit:
+			ended = true
+		default:
+		}
 		if ended || time.Now().After(end) {
 			kill(cmd)
 			cmd.Wait()
@@ -557,6 +640,21 @@ func insideWatch() error {
 }
 
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+// only is the start of a command that has this box for itself. All that is left of it ends with the box, which ends with the command.
+func (b *box) only(command string, out []*os.File) (cmd *exec.Cmd, started func() error, end func(), err error) {
+	cmd = b.Agent(b.Prefix(), command)
+	// What pasta says about the network, older versions also with --quiet, isn't what the command says. So pasta has the place for that as its input, and
+	// what it starts turns that around. The command has no input: nobody saw what would come from there
+	i := slices.Index(cmd.Args, startIt)
+	cmd.Args[i] = startIt + " 2>&0 </dev/null"
+	cmd.Stdin, cmd.Stdout = out[1], out[0]
+	return cmd, func() error { return nil }, func() {
+		if cmd.Process != nil {
+			kill(cmd)
+		}
+	}, nil
+}
 
 // --- What runs inside ---
 
@@ -794,6 +892,7 @@ func insideEnter() error {
 		return err
 	}
 	f.Close()
+	p.Env = append(p.Env, docker.Began+"="+strconv.Itoa(os.Getpid())) // which stays the same for the program that this becomes
 	return p.exec()
 }
 

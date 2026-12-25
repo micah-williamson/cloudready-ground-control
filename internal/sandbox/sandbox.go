@@ -22,6 +22,7 @@ import (
 	"net"
 	"os/exec"
 
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/repositories"
 )
 
@@ -73,7 +74,18 @@ type Config struct {
 	// Closed is checked at each start, besides the home folder, such as other products that are elsewhere
 	Closed []string
 
+	// Docker gives commands a Docker of their own, on Linux. Without it, they have none
+	Docker *Docker
+
 	Helper string // This program, unless a test sets it
+}
+
+// Docker is what commands need for the command `docker`. See the package docker.
+type Docker struct {
+	Programs string      // The folder with its programs, for reading. It can be empty: they are fetched when a command needs them
+	Images   string      // The folder that keeps the images, for writing. Commands of Box.Lend can only read it
+	Fetch    Way         `json:"-"` // Answers a command that needs the programs
+	Push     docker.Push // Whether images can be pushed. A command of Box.Lend was allowed to, because the person was asked about it
 }
 
 // Extra is something that is closed otherwise.
@@ -96,6 +108,11 @@ type Box interface {
 	// Once is for one command that the person allowed, and gives the text that the agent has to run in its place.
 	// Exactly that command then runs once with Config.Once open, whatever the agent does with the text.
 	Once(command string) (string, error)
+	// Lend is for one command that the person allowed to read a login, and gives the text that the agent has to run in its place, within a minute.
+	// Exactly that command then runs once, in that folder, in a sandbox of its own that has these files and folders for reading. Neither the agent nor
+	// anything else that it runs can open them, and all that the command started ends with it, before the login is closed again. Its
+	// home folder is empty but for the login, and it gets no input.
+	Lend(command, folder string, read []string) (string, error)
 	// Commands counts what went into the box of the commands. If an agent ran one and this didn't grow, it went past it: stop it.
 	Commands() int
 	// Ports are those of the agent, for pages that the person looks at. No other agent has them. With Allow they are open on 127.0.0.1 of this
@@ -119,6 +136,9 @@ type Limits struct {
 	ServersOpen   bool // Commands reach other servers of this computer, and its browser reaches those of the agent
 	ServersShared bool // Other devices on the local network reach a server of the agent that listens on all addresses
 }
+
+// LimitsHere are those of every Box on this system.
+func LimitsHere() Limits { return new(box).Limits() }
 
 // Problem is something that has to be done before a sandbox works here.
 type Problem struct {

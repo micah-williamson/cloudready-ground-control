@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oknormal/cloudready-outpost/internal/agents"
 	"github.com/oknormal/cloudready-outpost/internal/ask"
 	"github.com/oknormal/cloudready-outpost/internal/control"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
@@ -38,6 +39,7 @@ type noIcon struct{}
 
 func (noIcon) Show(over <-chan struct{}, _ *control.Control, _ func()) { <-over }
 func (noIcon) Missing() string                                         { return "this is a test" }
+func (noIcon) Front(string) error                                      { return errors.New("this is a test") }
 
 type trial struct {
 	App
@@ -100,6 +102,12 @@ func (r *trial) install(more ...string) (string, error) {
 	return r.do(append([]string{"install", "--key", fake.Key, "--server", r.server.URL}, more...)...)
 }
 
+// works is where agents work, as people see it.
+func (r *trial) works() string {
+	s, _ := r.Store.Load()
+	return settings.Show(strings.Join(s.Folders(), " "))
+}
+
 func has(t *testing.T, text string, all ...string) {
 	t.Helper()
 	for _, one := range all {
@@ -144,41 +152,58 @@ func TestFromInstallToUninstall(t *testing.T) {
 	// Another folder.
 	os.Mkdir(filepath.Join(filepath.Dir(r.Folder), "blog"), 0o700)
 	r.person.Answers <- ask.Yes
-	has(t, r.must("folder", "~/blog"), "Agents work in "+filepath.Join("~", "blog"), "from now on")
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "blog") {
-		t.Errorf("%q", hello.Folder)
+	has(t, r.must("folder", "~/blog"), "Agents of Shop work in "+filepath.Join("~", "blog"), "Agents of others", "This counts for all agents")
+	if r.works() != filepath.Join("~", "blog") {
+		t.Error(r.works())
 	}
 
-	has(t, r.must("permissions", "--deploy", "never"), "from now on")
+	has(t, r.must("permissions", "--deploy", "never"), "This counts for all agents")
 	has(t, r.must("websites", "--add", "https://docs.example.com/x", "--remove", "gitlab.com"), "Added docs.example.com", "Removed gitlab.com")
 	if got := r.must("websites"); !strings.Contains(got, "docs.example.com\n") || strings.Contains(got, "gitlab.com") {
 		t.Error(got)
 	}
-	if hello := r.server.Connected(3); hello.Permissions.Deploy != protocol.Never || hello.Permissions.NewChat != protocol.Ask {
+	if hello := r.server.Connected(2); hello.Permissions.Deploy != protocol.Never || hello.Permissions.NewChat != protocol.Ask {
 		t.Errorf("%+v", hello.Permissions)
 	}
 
 	// A new chat, answered in the terminal.
 	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Name: "Why?", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "it waits", func() bool { return r.server.States("start_1") == "waiting" })
-	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1", "Why?", "outpost approve", "Folder: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
+	has(t, r.must("status"), "Connected to CloudReady as sam@example.com", "No icon in the taskbar: this is a test", "Agents: 1 of 6", "Why?", "outpost approve", "Shop: "+filepath.Join("~", "blog"), "Never", "Restricted ports")
 	if _, err := r.do("approve"); err == nil || r.server.States("start_1") != "waiting" {
 		t.Error("approved without a terminal")
 	}
 	r.Terminal = typing("start\n")
 	r.must("approve")
 	fake.Eventually(t, "it runs", func() bool { return r.server.States("start_1") == "waiting starting running" })
-	has(t, r.must("approve"), "No chat waits")
+	has(t, r.must("approve"), "Nothing waits for you")
+
+	// One that runs has what was before, until it is started again.
+	const how = "Run: outpost permissions --restart"
+	has(t, r.must("permissions", "--deploy", "ask"), "1 agent still has the earlier permissions. Restart it", how)
+	has(t, r.must("permissions"), how)
+	has(t, r.must("status"), how)
+	r.server.GiveKeys()
+	has(t, r.must("permissions", "--restart"), "Restarting 1 agent")
+	if job := r.Runner.(*fake.Runner).Agent(t, 2).Job; job.Settings.Permissions.Deploy != protocol.Ask || job.Resume != "session-1" {
+		t.Errorf("%+v", job)
+	}
+	has(t, r.must("permissions", "--restart"), "All agents have these settings")
+	if got := r.must("status"); strings.Contains(got, how) {
+		t.Error(got)
+	}
+	has(t, r.must("permissions", "--deploy", "never", "--restart"), "Never", "Restarting 1 agent")
+	r.Runner.(*fake.Runner).Agent(t, 3)
 
 	has(t, r.must("stop"), "stopped")
 	r.service.over.Wait()
-	if got := r.server.States("start_1"); got != "waiting starting running stopped" {
+	if got := r.server.States("start_1"); got != "waiting starting running cut-off" {
 		t.Error(got)
 	}
 	has(t, r.must("stop"), "isn't running")
 	has(t, r.must("status"), "Not running")
 	r.must("start")
-	r.server.Connected(4)
+	r.server.Connected(5)
 
 	has(t, r.must("uninstall"), "/opt/cloudready-outpost")
 	r.service.over.Wait()
@@ -194,6 +219,57 @@ func TestFromInstallToUninstall(t *testing.T) {
 	if _, err := os.Stat(r.Store.Folder); err == nil {
 		t.Error("a command made the folder again")
 	}
+}
+
+func TestApproveForAnAgentOfSomeoneElse(t *testing.T) {
+	r := set(t)
+	if noSandbox() {
+		t.Skip("no agent of someone else without the sandbox")
+	}
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(1)
+	if _, err := r.Store.Change(func(s *settings.Settings) error {
+		s.Sandbox, s.Products[0].Others, s.Products[0].Folder = protocol.SandboxOn, protocol.Yes, s.CommonFolder
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Send(protocol.Start{Start: "start_1", Chat: "chat_1", Product: fake.Product, By: fake.Nora, Key: fake.Key, Lasts: 600_000})
+	a := r.Runner.(*fake.Runner).Agent(t, 1)
+	long := "echo " + strings.Repeat("a ", 300) + "&& make deploy"
+	got := make(chan agents.Answer, 1)
+	go func() {
+		answer, _ := a.Host.Ask(t.Context(), protocol.AskedDeploy, long, r.Folder)
+		got <- answer
+	}()
+	fake.Eventually(t, "it asks", func() bool { return strings.Contains(r.must("status"), "asks you something. Run: outpost approve") })
+	if said := r.must("status"); strings.Contains(said, "chat_1") || !strings.Contains(said, "Nora Lindqvist's agent") {
+		t.Error(said)
+	}
+	if _, err := r.do("approve"); err == nil || len(got) > 0 {
+		t.Error("approved without a terminal")
+	}
+	r.Terminal = typing("\n")
+	if _, err := r.do("approve"); err == nil || len(got) > 0 {
+		t.Error("no answer counted")
+	}
+	shown := &bytes.Buffer{}
+	r.Terminal = ask.Terminal{Open: func() (io.ReadWriteCloser, error) {
+		return struct {
+			io.Reader
+			io.Writer
+			io.Closer
+		}{strings.NewReader("allow\n"), shown, io.NopCloser(nil)}, nil
+	}}
+	r.must("approve")
+	if !(<-got).Allow {
+		t.Error("it wasn't allowed")
+	}
+	has(t, strings.Join(strings.Fields(shown.String()), " "), "Nora Lindqvist’s agent", strings.Repeat("a ", 300)+"&& make deploy") // all of it, however long
+	has(t, r.must("approve"), "Nothing waits for you")
 }
 
 func TestWhatTheSandboxLacks(t *testing.T) {
@@ -227,6 +303,15 @@ func TestWhatTheSandboxLacks(t *testing.T) {
 	if has(t, said, "Agents can't show you pages", "\nsudo apt install xauth\n"); strings.Contains(said, why) {
 		t.Errorf("only the window lacks something, and it says:\n%s", said)
 	}
+	r.PageProblems = nil
+	r.WindowProblems = func() []sandbox.Problem {
+		return []sandbox.Problem{{What: "WebKitGTK 4.1 is missing", Fix: "sudo apt install libwebkit2gtk-4.1-0"}}
+	}
+	said = r.must("status")
+	if has(t, said, "The window of Outpost can't open yet", "\nsudo apt install libwebkit2gtk-4.1-0\n"); strings.Contains(said, why) {
+		t.Errorf("only the window of Outpost lacks something, and it says:\n%s", said)
+	}
+	has(t, r.must("permissions", "--sandbox", "off"), "The window of Outpost can't open yet") // that has nothing to do with the sandbox
 }
 
 // Such as a Windows that is too old for the sandbox
@@ -340,7 +425,7 @@ func TestLoggedInAgain(t *testing.T) {
 	r.server.Know("")
 	r.server.Drop()
 	fake.Eventually(t, "logged out", func() bool { found, _ := r.Store.Credential(); return found == "" })
-	has(t, r.must("status"), "Not logged in", "Folder: "+filepath.Join("~", "shop"))
+	has(t, r.must("status"), "Not logged in", "Shop: "+filepath.Join("~", "shop"))
 	// Set up again, from another folder. The one that runs takes the new login.
 	r.Folder = filepath.Join(filepath.Dir(r.Folder), "second")
 	os.Mkdir(r.Folder, 0o700)
@@ -348,7 +433,7 @@ func TestLoggedInAgain(t *testing.T) {
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "second") || hello.Permissions.Deploy != protocol.Ask {
+	if hello := r.server.Connected(2); r.works() != filepath.Join("~", "second") || hello.Permissions.Deploy != protocol.Ask {
 		t.Errorf("%+v", hello)
 	}
 	// Logins are of the computer, so another account finds them too, and is told about them.
@@ -386,11 +471,11 @@ func TestInstallWithAFolder(t *testing.T) {
 	}
 	has(t, said, "Agents work in "+filepath.Join("~", "dev")+". There is 1 Git repository in it.")
 	has(t, r.person.Asked()[0].Text, "everything in "+filepath.Join("~", "dev")+".")
-	if hello := r.server.Connected(1); hello.Folder != filepath.Join("~", "dev") {
+	if hello := r.server.Connected(1); r.works() != filepath.Join("~", "dev") {
 		t.Errorf("%q", hello.Folder)
 	}
-	if now, _ := r.Store.Load(); len(asked) == 0 || now.Folder != asked[0] {
-		t.Errorf("%q, %v", now.Folder, asked)
+	if now, _ := r.Store.Load(); len(asked) == 0 || now.CommonFolder != asked[0] {
+		t.Errorf("%q, %v", now.CommonFolder, asked)
 	}
 
 	// A folder that can't be used is refused before the key is used up.
@@ -419,7 +504,7 @@ func TestFolder(t *testing.T) {
 	shop := filepath.Join("~", "shop")
 	kept := func(want string) {
 		t.Helper()
-		has(t, r.must("folder"), "Folder: "+want)
+		has(t, r.must("folder"), "Shop: "+want)
 	}
 	kept(shop)
 
@@ -448,6 +533,9 @@ func TestFolder(t *testing.T) {
 			t.Errorf("%q was taken", bad)
 		}
 	}
+	r.person.Answers <- ask.Yes
+	has(t, r.must("folder", "."), "Agents of Shop work in "+shop) // the folder of all becomes its own
+	asked++
 	has(t, r.must("folder", "."), "already")
 	if len(r.person.Asked()) != asked {
 		t.Error("asked about something that can't be done, or that is so")
@@ -456,9 +544,9 @@ func TestFolder(t *testing.T) {
 
 	r.Repositories = func(context.Context, string) ([]string, error) { return []string{"a", "b"}, nil }
 	r.person.Answers <- ask.Yes
-	has(t, r.must("folder", "../dev"), "Agents work in "+filepath.Join("~", "dev"), "There are 2 Git repositories in it.")
+	has(t, r.must("folder", "../dev"), "Agents of Shop work in "+filepath.Join("~", "dev"), "There are 2 Git repositories in it.")
 	q := r.person.Asked()[asked]
-	want := ask.Question{Title: "Change the folder?", Yes: "Change", No: "Cancel", Text: "Agents for all of your products can then open everything in " +
+	want := ask.Question{Title: "Change the folder?", Yes: "Change", No: "Cancel", Text: "Agents of Shop can then open everything in " +
 		filepath.Join("~", "dev") + ", including keys in files such as .env."}
 	if noSandbox() {
 		want.Text += " There is no sandbox on this system, so they can open whatever you can."
@@ -467,8 +555,8 @@ func TestFolder(t *testing.T) {
 		t.Errorf("asked %+v", q)
 	}
 	kept(filepath.Join("~", "dev"))
-	if hello := r.server.Connected(2); hello.Folder != filepath.Join("~", "dev") {
-		t.Errorf("%q", hello.Folder)
+	if r.works() != filepath.Join("~", "dev") {
+		t.Error(r.works())
 	}
 
 	// Gone
@@ -476,9 +564,9 @@ func TestFolder(t *testing.T) {
 	has(t, r.must("folder"), "isn't there any more")
 
 	// Without a folder, such as after an update from a version with several of them, no agent starts.
-	r.Store.Change(func(s *settings.Settings) error { s.Folder = ""; return nil })
-	has(t, r.must("folder"), "No folder yet. Choose one: outpost folder <path>")
-	has(t, r.must("status"), "No folder yet. Choose one: outpost folder <path>")
+	r.Store.Change(func(s *settings.Settings) error { s.Products[0].Folder = ""; return nil })
+	has(t, r.must("folder"), "Shop: no folder yet")
+	has(t, r.must("status"), "Shop: no folder yet")
 	r.server.Send(protocol.Start{Start: "start_9", Chat: "chat_9", Name: "", Product: fake.Product, Key: fake.Key, Lasts: 600_000})
 	fake.Eventually(t, "no folder", func() bool { return r.server.States("start_9") == "failed:no-folder" })
 }
@@ -517,5 +605,56 @@ func TestStatusSaysWhenThereIsANewerVersion(t *testing.T) {
 	r.App.Version = "0.1.0-dev"
 	if said := r.must("status"); strings.Contains(said, "newer") || asked != 0 {
 		t.Errorf("a build from source asked %d times: %s", asked, said)
+	}
+}
+
+func TestLimit(t *testing.T) {
+	r := set(t)
+	if _, err := r.do("limit"); err == nil {
+		t.Error("there is a limit before the installation")
+	}
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.must("stop")
+	r.service.over.Wait()
+	has(t, r.must("limit"), "Agent limit: 6")
+	has(t, r.must("limit", "10"), "Agent limit: 10", "counts at once", "outpost start")
+	for _, wrong := range []string{"0", "51", "many", "1.5"} {
+		if said, err := r.do("limit", wrong); err == nil {
+			t.Errorf("%s: %s", wrong, said)
+		}
+	}
+	if _, err := r.do("limit", "3", "4"); err == nil {
+		t.Error("two limits")
+	}
+	if s, err := r.Store.Load(); err != nil || s.AgentLimit != 10 {
+		t.Errorf("%d, %v", s.AgentLimit, err)
+	}
+	has(t, r.must("help"), "limit 10")
+}
+
+func TestLimitWhileOutpostRuns(t *testing.T) {
+	r := set(t)
+	asked := make(chan int, 10)
+	r.ChooseLimit = func(_ context.Context, now int, _ []int) (int, error) { asked <- now; return 7, nil }
+	r.service.app.ChooseLimit = r.ChooseLimit
+	r.person.Answers <- ask.Yes
+	if _, err := r.install(); err != nil {
+		t.Fatal(err)
+	}
+	r.server.Connected(1)
+	r.must("limit", "9")
+	if hello := r.server.Connected(2); hello.AgentLimit != 9 {
+		t.Errorf("%+v", hello)
+	}
+	// The page can open the question of the system, and only the person changes it there
+	r.server.Send(protocol.Show{What: protocol.AgentLimit})
+	if now := <-asked; now != 9 {
+		t.Error(now)
+	}
+	if hello := r.server.Connected(3); hello.AgentLimit != 7 {
+		t.Errorf("%+v", hello)
 	}
 }

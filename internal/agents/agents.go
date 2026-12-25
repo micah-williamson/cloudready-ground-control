@@ -19,14 +19,16 @@ type Runner interface {
 	// *Failure has the reason that CloudReady is told, and any other error is "other". Going back without an error means that the agent ended by
 	// itself, which is "crashed". Starting it again once after a crash is up to the Runner.
 	Run(ctx context.Context, job Job, host Host) error
+	// Told is what Outpost itself tells an agent of this Job first, for the person to read. It is what Run tells it, without Settings.Prompt, and starts nothing.
+	Told(ctx context.Context, job Job) (string, error)
 }
 
 // Job is one agent for one chat. Nothing in it can change while the agent runs.
 type Job struct {
 	Start string
-	Chat  string
-	// What CloudReady calls them. Only for showing: never put them in a command or a path.
-	Name string
+	// By is the name of the person whose agent this is, and empty for one of the person who runs this computer. All that says who may what is in Settings
+	// already.
+	By string
 	// Product that the chat is about. Its id is what the project is remembered under.
 	Product protocol.Product
 	// Address is that of the MCP server for this chat. It has the key in it, which connects one agent, once. It never goes in a log, nor in the
@@ -34,8 +36,13 @@ type Job struct {
 	Address string
 	// Folder is all that the agent can open, as a full path. It is there.
 	Folder string
+	// Only says that the folder was chosen for this one product, so that nothing outside of it is opened: no Git folder that a worktree in it belongs to.
+	Only bool
 	// Project is where it starts: a folder in Folder, or Folder itself when none is known.
 	Project string
+	// Resume is the session to go on with, and empty for a new agent. Another Job had it until now, with other settings: the agent has to know that all that
+	// ran there was stopped, and what it may do now. When it can't go on with it, it starts anew.
+	Resume string
 	// Settings as they were when this agent started: the permissions, and what is still to come. An agent keeps these.
 	Settings settings.Settings
 	// Logins that the person opened for deploying, as full paths. They only count with the sandbox: with Ask, only for a command that was allowed.
@@ -44,17 +51,30 @@ type Job struct {
 	Sandbox protocol.Sandbox
 }
 
+// AsksRunner says whether a question about this goes to the person who runs the computer, and not to the one of the chat: it is about their login for Git,
+// or theirs for deploying.
+func (j Job) AsksRunner(of protocol.Asked) bool { return AsksRunner(j.By, j.Settings, of) }
+
+func AsksRunner(by string, s settings.Settings, of protocol.Asked) bool {
+	return by != "" && (of == protocol.AskedPushMain && s.OthersPushMain == protocol.AskRunner || of == protocol.AskedDeploy && s.OthersDeploy == protocol.AskRunner)
+}
+
 // Host is what an agent needs from Outpost while it runs.
 type Host interface {
-	// Running says that the agent is there now.
-	Running()
+	// Running says that the agent is there now, and which session it is in, for the Resume of a later Job. It comes each time that the agent began.
+	Running(session string)
 	// Working says whether the agent does something now, or listens in its chat. The menu shows it, and CloudReady isn't told. Until it is called,
 	// the agent listens.
 	Working(working bool)
-	// Ask has the person decide in the chat, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
+	// Ask has the person decide in the chat, or who runs this computer when that is what Job.AsksRunner says, and waits, however long that takes. When ctx ends, such as because the turn was interrupted, it takes
 	// the request back. The answer is for this one time: never remember it. An error is never a yes. `exact` is the exact command, or the file, and
-	// never what the agent says about it. ErrTooLong means that nobody was asked.
-	Ask(ctx context.Context, permission protocol.Asked, exact, folder string) (bool, error)
+	// never what the agent says about it. ErrTooLong means that nobody was asked. `why` is only for the person to read: the permissions that are set to Ask and
+	// that this needs, when there is more to say than that `permission` is.
+	Ask(ctx context.Context, permission protocol.Asked, exact, folder string, why ...protocol.Why) (Answer, error)
+	// AskLogins is Ask for a command that wants to read logins of this computer. They come by name, from settings.LoginNames, and the person sees which. For an
+	// agent of someone else it is always who runs this computer that answers. Only with Answer.Logins may the command have them. ErrLoginsClosed means
+	// that the settings don't let an answer in the chat open one, and ErrCantAsk that this CloudReady can't show which logins it is about. Nobody was asked then.
+	AskLogins(ctx context.Context, names []string, exact, folder string, why ...protocol.Why) (Answer, error)
 	// Choose has the person say in the chat what happens with a message that the safeguards of Claude flagged, and waits, however long that takes. When ctx
 	// ends, it takes the question back. An error is never a choice. ErrCantAsk means that nobody was asked.
 	Choose(ctx context.Context) (protocol.Choice, error)
@@ -86,11 +106,21 @@ type Host interface {
 	Log(format string, values ...any)
 }
 
+// Answer is what somebody said to one question. The zero value is a no.
+type Answer struct {
+	Allow bool
+	// Logins says that the command can get the logins for deploying. Someone can want that only for an answer at this computer.
+	Logins bool
+}
+
 // ErrTooLong says that a command has more characters than anybody is shown. It is never cut: the agent can put it in a file instead.
 var ErrTooLong = errors.New("the command is too long to ask about it")
 
 // ErrCantAsk says that this CloudReady is too old to ask the person what to choose.
 var ErrCantAsk = errors.New("this CloudReady can't ask that yet")
+
+// ErrLoginsClosed says that an answer in the chat opens no logins on this computer.
+var ErrLoginsClosed = errors.New("answers in the chat don't open logins on this computer")
 
 // Failure is why there is no agent. Err only goes in the log on this computer.
 type Failure struct {
@@ -111,5 +141,9 @@ func (f *Failure) Unwrap() error { return f.Err }
 type None struct{}
 
 func (None) Run(context.Context, Job, Host) error {
-	return &Failure{protocol.Other, errors.New("this version of Outpost can't run agents yet")}
+	return errNone
 }
+
+func (None) Told(context.Context, Job) (string, error) { return "", errNone }
+
+var errNone = &Failure{protocol.Other, errors.New("this version of Outpost can't run agents yet")}

@@ -18,7 +18,7 @@
 //	b.Attach(box)                 // the agent runs. box has its servers
 //	text, err := b.Show(port)     // the agent asks
 //	b.Heard()                     // the person wrote in the chat
-//	b.Open()                      // the person pressed "Open page"
+//	b.Open()                      // the person pressed "Page"
 //	b.Detach()                    // the agent ended, and its window with it
 package browser
 
@@ -63,7 +63,7 @@ type Server interface {
 var ErrNone = errors.New("Outpost has no guarded browser on this system")
 
 // ErrClosed is what an agent hears after the person closed the window.
-var ErrClosed = errors.New("the person closed the window, so it stays closed. You can open it again after they write in the chat, and they can with \"Open page\" in the menu of Outpost. Don't try again until then")
+var ErrClosed = errors.New("the person closed the window, so it stays closed. You can open it again after they write in the chat, and they can with \"Page\" beside you in the window of Outpost. Don't try again until then")
 
 // often is the shortest time between two changes of a page that an agent can make.
 const often = 5 * time.Second

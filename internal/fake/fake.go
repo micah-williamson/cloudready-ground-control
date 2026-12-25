@@ -2,6 +2,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -71,13 +72,27 @@ type Server struct {
 	alive      int
 	login      *protocol.LogIn // a computer that asked to be logged in
 	account    string          // who said yes to that
+	products   []protocol.ForProduct
+	runner     string
+	keyFor     *protocol.ForProduct
+	gives      bool
+	given      int
 }
 
 // Product is one of the account.
 var Product = protocol.Product{ID: "prod_shop", Name: "Shop"}
 
+// Runs is the person of the account, and Nora is someone else.
+var (
+	Runs = protocol.Person{ID: "person_sam", Name: "Sam Rivera"}
+	Nora = protocol.Person{ID: "person_nora", Name: "Nora Lindqvist"}
+)
+
+// Shared is that product with a computer that everyone can use, as the page says it.
+var Shared = protocol.ForProduct{ID: Product.ID, Name: Product.Name, Others: protocol.Everyone, People: 4}
+
 func NewServer(t *testing.T) *Server {
-	s := &Server{t: t, newest: protocol.Version}
+	s := &Server{t: t, newest: protocol.Version, runner: Runs.ID, products: []protocol.ForProduct{{ID: Product.ID, Name: Product.Name, Others: protocol.Nobody}}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(func() {
 		s.Drop()
@@ -112,6 +127,45 @@ func (s *Server) Speaks(newest int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.newest = newest
+}
+
+// Has changes the products of the computer, and tells it when it is connected.
+func (s *Server) Has(products ...protocol.ForProduct) {
+	s.t.Helper()
+	if products == nil {
+		products = []protocol.ForProduct{}
+	}
+	s.mu.Lock()
+	s.products = products
+	there := s.line != nil
+	s.mu.Unlock()
+	if there {
+		s.Send(protocol.Products{Products: products})
+	}
+}
+
+// KeyFor makes the setup key one for this product.
+func (s *Server) KeyFor(product protocol.ForProduct) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyFor, s.products = &product, []protocol.ForProduct{product}
+}
+
+// RunBy makes it say that someone else runs the computer, from the next connection on.
+func (s *Server) RunBy(person string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runner = person
+}
+
+// version is the protocol of the connection that is there.
+func (s *Server) version() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.hellos) == 0 {
+		return s.newest
+	}
+	return s.hellos[len(s.hellos)-1].Protocol
 }
 
 // Code is the one of each login.
@@ -192,10 +246,25 @@ func (s *Server) Drop() {
 	}
 }
 
+// GiveKeys gives each agent that asks for a key the next one of KeyNumber from now on, without the test.
+func (s *Server) GiveKeys() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gives = true
+}
+
+// KeyNumber is the nth key that was given, counted from 1.
+func KeyNumber(n int) string { return fmt.Sprintf("%032d", n) }
+
 // Send sends a message.
 func (s *Server) Send(m protocol.FromServer) {
 	s.t.Helper()
-	data, err := protocol.Write(m)
+	if m, ok := m.(protocol.Start); ok && m.By.ID == "" { // a test that says nothing about it means the runner
+		m.By, m.Own = Runs, true
+		s.Send(m)
+		return
+	}
+	data, err := protocol.Write(m, s.version())
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -262,7 +331,7 @@ func (s *Server) Connected(n int) protocol.Hello {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	refuse, known, newest := s.refuse, s.credential, s.newest
+	refuse, known, newest, keyFor := s.refuse, s.credential, s.newest, s.keyFor
 	s.mu.Unlock()
 	if refuse != nil {
 		if status := refuse(r); status != 0 {
@@ -284,7 +353,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if m.Protocol > newest {
 			err = errors.New("another version")
 		}
-		reply(w, protocol.Looked{Account: "sam@example.com"}, err, m.Key == Key)
+		reply(w, protocol.Looked{Account: "sam@example.com", Product: keyFor}, err, m.Key == Key)
 		return
 	case "/setup":
 		m, err := protocol.ReadPlain[protocol.Connect](body)
@@ -332,7 +401,7 @@ func reply[T protocol.Plain](w http.ResponseWriter, m T, err error, found bool) 
 }
 
 func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
-	m, err := protocol.ReadFromComputer(body)
+	m, err := protocol.ReadFromComputer(body, protocol.Version)
 	hello, ok := m.(protocol.Hello)
 	if err != nil || !ok {
 		s.t.Errorf("a hello that doesn't fit: %v", err)
@@ -360,10 +429,16 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 	s.number++
 	id := fmt.Sprintf("connection_%d", s.number)
 	s.hellos, s.line, s.drop = append(s.hellos, hello), line, drop
+	begin := []protocol.FromServer{protocol.Connected{Connection: id, Name: "office-desktop", Runner: s.runner}}
+	if hello.Protocol >= protocol.Sharing {
+		begin = append(begin, protocol.Products{Products: s.products})
+	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "text/event-stream")
-	first, _ := protocol.Write(protocol.Connected{Connection: id})
-	fmt.Fprintf(w, "data: %s\n\n", first)
+	for _, m := range begin {
+		data, _ := protocol.Write(m, hello.Protocol)
+		fmt.Fprintf(w, "data: %s\n\n", data)
+	}
 	w.(http.Flusher).Flush()
 	keep := time.NewTicker(50 * time.Millisecond)
 	defer keep.Stop()
@@ -387,7 +462,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, body []byte) {
 }
 
 func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
-	m, err := protocol.ReadFromComputer(body)
+	m, err := protocol.ReadFromComputer(body, s.version())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -407,6 +482,16 @@ func (s *Server) message(w http.ResponseWriter, id string, body []byte) {
 			s.alive++
 		} else {
 			s.got = append(s.got, m)
+		}
+		if asks, ok := m.(protocol.NewKey); ok && s.gives {
+			s.given++
+			data, _ := protocol.Write(protocol.Key{Start: asks.Start, Key: KeyNumber(s.given), Lasts: 600_000}, s.newest)
+			go func(line chan string) {
+				select {
+				case line <- "data: " + string(data) + "\n\n":
+				case <-s.t.Context().Done():
+				}
+			}(s.line)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -462,6 +547,14 @@ func (p *Person) Open() int {
 type Runner struct {
 	mu     sync.Mutex
 	agents []*Agent
+	before func(context.Context, agents.Job) error
+}
+
+// Before is what happens before one runs. With an error it doesn't come up.
+func (r *Runner) Before(do func(context.Context, agents.Job) error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.before = do
 }
 
 // Agent is one that runs.
@@ -477,7 +570,15 @@ func (a *Agent) End(err error) { a.end <- err }
 
 func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) error {
 	a := &Agent{job, host, ctx, make(chan error, 1)}
-	host.Running()
+	r.mu.Lock()
+	wait, session := r.before, cmp.Or(job.Resume, fmt.Sprintf("session-%d", len(r.agents)+1))
+	r.mu.Unlock()
+	if wait != nil {
+		if err := wait(ctx, job); err != nil {
+			return err
+		}
+	}
+	host.Running(session)
 	r.mu.Lock()
 	r.agents = append(r.agents, a)
 	r.mu.Unlock()
@@ -487,6 +588,11 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) erro
 	case <-ctx.Done():
 		return nil
 	}
+}
+
+// Told says what it was asked about.
+func (r *Runner) Told(_ context.Context, job agents.Job) (string, error) {
+	return fmt.Sprintf("Outpost tells an agent for %s in %s, with deploying on %s", job.Product.Name, job.Project, job.Settings.Permissions.Deploy), nil
 }
 
 func (r *Runner) Count() int {

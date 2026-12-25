@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -90,25 +89,6 @@ func (d *door) dial(port int) (net.Conn, error) {
 	}
 	defer files[0].Close()
 	return net.FileConn(files[0])
-}
-
-// received gives the files that came with a message.
-func received(control []byte) (files []*os.File) {
-	messages, err := syscall.ParseSocketControlMessage(control)
-	if err != nil {
-		return nil
-	}
-	for _, m := range messages {
-		numbers, err := syscall.ParseUnixRights(&m)
-		if err != nil {
-			continue
-		}
-		for _, n := range numbers {
-			syscall.CloseOnExec(n)
-			files = append(files, os.NewFile(uintptr(n), "received"))
-		}
-	}
-	return files
 }
 
 // holdDoor is the other side, in the box.

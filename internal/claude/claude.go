@@ -59,6 +59,7 @@ type Runner struct {
 	Grace, Again time.Duration
 
 	cleaned sync.Once
+	docker  dockers
 }
 
 // Folder has one folder for each agent that runs now. Nothing of them stays.
@@ -67,6 +68,7 @@ func (r *Runner) folder() string { return r.Store.Agents() }
 func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err error) {
 	// From before a crash. Outpost only runs once at a time, so none of them is in use
 	r.cleaned.Do(func() { removed(r.folder()) })
+	defer r.docker.use(r.Store)()
 	program, err := find()
 	if err != nil {
 		return err
@@ -82,14 +84,7 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	if err := os.MkdirAll(filepath.Join(work, "git"), 0o700); err != nil {
 		return err
 	}
-	// Links are followed once, so that everything is about the same folder
-	if job.Folder, err = followed(job.Folder); err != nil {
-		return err
-	}
-	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
-		job.Project = job.Folder
-	}
-	found, err := repositories.Find(ctx, job.Folder)
+	job, found, err := r.around(ctx, job)
 	if err != nil {
 		return err
 	}
@@ -109,9 +104,9 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 	}
 	at := &project{path: job.Project}
 	page := r.newPage(job, host, work, at)
-	resume := ""
-	for again := false; ; again = true {
-		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
+	resume, restarted := job.Resume, job.Resume != ""
+	for again := false; ; {
+		s := &session{runner: r, job: job, host: host, page: page, found: found, project: at, remotes: remotes, program: program, resume: resume, restarted: restarted, waiting: map[string]chan response{}, open: map[string]context.CancelFunc{},
 			tools: map[string]*use{}, needs: map[protocol.Need]func(){}}
 		err := s.run(ctx, work)
 		if ctx.Err() != nil {
@@ -121,16 +116,67 @@ func (r *Runner) Run(ctx context.Context, job agents.Job, host agents.Host) (err
 		if errors.As(err, &failure) {
 			return err
 		}
-		if again {
+		if restarted && s.id == "" { // that is no crash
+			host.Log("It can't go on with its session, so it starts anew: %v", err)
+		} else if again {
 			return &agents.Failure{Reason: protocol.Crashed, Err: err}
+		} else {
+			again = true
+			host.Log("It ended by itself, so it is started once more: %v", err)
 		}
-		host.Log("It ended by itself, so it is started once more: %v", err)
 		if job.Address, err = host.NewKey(ctx); err != nil {
 			return err
 		}
-		resume = s.id
+		resume, restarted = s.id, false
 	}
 }
+
+// around gives a job with its folders as they are now, and the repositories in them.
+func (r *Runner) around(ctx context.Context, job agents.Job) (_ agents.Job, found repositories.Found, err error) {
+	// Links are followed once, so that everything is about the same folder. The one that was chosen had none, so another agent made one that is there now.
+	// On Windows the chosen one can have some, and is only looked at again
+	chosen := job.Folder
+	if job.Folder, err = followed(chosen); err != nil {
+		return job, found, err
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := r.Store.Usable(job.Folder); err != nil {
+			return job, found, &agents.Failure{Reason: protocol.FolderGone, Err: err}
+		}
+	} else if job.Folder != chosen {
+		return job, found, &agents.Failure{Reason: protocol.FolderGone, Err: fmt.Errorf("%s leads somewhere else now", chosen)}
+	}
+	if job.Project = resolved(job.Project); !within(job.Project, job.Folder) || !isFolder(job.Project) {
+		job.Project = job.Folder
+	}
+	found, err = repositories.Find(ctx, job.Folder)
+	if err != nil {
+		return job, found, err
+	}
+	if job.Only {
+		found = found.Only()
+	}
+	return job, found, nil
+}
+
+// Told is what instructions gives for an agent that starts now. What is only known once it is there is "…".
+func (r *Runner) Told(ctx context.Context, job agents.Job) (string, error) {
+	job, found, err := r.around(ctx, job)
+	if err != nil {
+		return "", err
+	}
+	var box sandbox.Box
+	if job.Sandbox == protocol.SandboxOn {
+		box = ahead{}
+	}
+	return instructions(job, found, job.Project, box, r.shows(job)), nil
+}
+
+// ahead stands for the box of an agent that isn't there yet, as far as its instructions need one.
+type ahead struct{ sandbox.Box }
+
+func (ahead) Ports() []int           { return make([]int, ports) }
+func (ahead) Limits() sandbox.Limits { return sandbox.LimitsHere() }
 
 func isFolder(path string) bool {
 	info, err := os.Stat(path)
@@ -202,7 +248,12 @@ func (s *session) start(work string, cmd **exec.Cmd, said *tail) (end func(), er
 		}
 	}
 	s.job.Address = s.reachable(s.job.Address)
-	args, err := arguments(s.job, own, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil), s.resume)
+	s.about = withPrompt(s.job, instructions(s.job, s.found, s.project.now(), s.box, s.page != nil))
+	text := s.about
+	if of := ofProject(s.job.Folder, s.project.now()); of != "" {
+		text += "\n" + of + "\n"
+	}
+	args, err := arguments(s.job, own, text, s.resume)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +389,9 @@ func (s *session) makeBox(dir, self string) (sandbox.Box, error) {
 		c.Open.Read = s.job.Logins
 	case protocol.Ask:
 		c.Once.Read = s.job.Logins
+	}
+	if c.Docker, err = s.runner.docker.of(s.job); err != nil {
+		s.host.Log("The agent has no Docker: %v", err)
 	}
 	return sandbox.New(c)
 }

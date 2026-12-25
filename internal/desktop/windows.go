@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -17,11 +20,20 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/oknormal/cloudready-outpost/internal/ask"
+	"github.com/oknormal/cloudready-outpost/internal/sandbox"
+	"github.com/oknormal/cloudready-outpost/internal/systray"
 )
 
 func missing() string { return "" }
 
 func ready(<-chan struct{}) bool { return true }
+
+// iconDoes says what a press on the icon does.
+func iconDoes(f func(x, y int)) { systray.SetOnPressed(f) }
+
+func token() string { return "" }
+
+func gnome() bool { return false }
 
 // light says that the taskbar is light.
 func light() bool {
@@ -51,8 +63,9 @@ var (
 
 // Which button was pressed. Esc and the cross give another number.
 const (
-	yes = 101
-	no  = 102
+	yes   = 101
+	no    = 102
+	other = 103
 )
 
 // Those that are on the screen, by a number that the system passes on. There is one callback for all, because Go can't free one.
@@ -83,9 +96,37 @@ func dialogDoes(window, what, _, _, number uintptr) uintptr {
 
 // question shows a task dialog, which can have its own words on the buttons. It needs version 6 of comctl32, which the manifest in
 // cmd/outpost/rsrc_windows_*.syso asks for.
-func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
-	if err := taskDialog.Find(); err != nil {
+func question(ctx context.Context, q ask.Question, _ func(string)) (ask.Answer, error) {
+	pressed, _, err := showDialog(ctx, q, nil, 0)
+	switch {
+	case err != nil:
 		return ask.None, err
+	case pressed == yes:
+		return ask.Yes, nil
+	case pressed == no:
+		return ask.No, nil
+	case pressed == other:
+		return ask.Other, nil
+	}
+	return ask.None, nil
+}
+
+// chooseLimit is the same dialog with one of the numbers to choose.
+func chooseLimit(ctx context.Context, now int, choices []int) (int, error) {
+	pressed, chosen, err := showDialog(ctx, ask.Question{Title: limitTitle, Text: limitText, Yes: "Change", No: "Cancel"}, choices, now)
+	if err != nil || pressed != yes || !slices.Contains(choices, chosen) {
+		return 0, err
+	}
+	return chosen, nil
+}
+
+// above is added to a number that can be chosen, so that none is that of a button.
+const above = 1000
+
+// showDialog gives the button that was pressed. With numbers, one of them can be chosen, and `chosen` is that at first.
+func showDialog(ctx context.Context, q ask.Question, numbers []int, chosen int) (int32, int, error) {
+	if err := taskDialog.Find(); err != nil {
+		return 0, 0, err
 	}
 	numbering.Lock()
 	lastDialog++
@@ -108,11 +149,19 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	}
 	// Both structures are packed (commctrl.h), so they are laid out by hand. Only for 64 bits.
 	le := binary.LittleEndian
-	buttons := make([]byte, 24)
-	le.PutUint32(buttons[0:], yes)
-	le.PutUint64(buttons[4:], text(q.Yes))
-	le.PutUint32(buttons[12:], no)
-	le.PutUint64(buttons[16:], text(q.No))
+	all := []struct {
+		id   uint32
+		text string
+	}{{yes, q.Yes}, {no, q.No}}
+	if q.Other != "" {
+		all = slices.Insert(all, 1, all[0])
+		all[1].id, all[1].text = other, q.Other
+	}
+	buttons := make([]byte, 12*len(all))
+	for i, one := range all {
+		le.PutUint32(buttons[12*i:], one.id)
+		le.PutUint64(buttons[12*i+4:], text(one.text))
+	}
 	pin.Pin(&buttons[0])
 	config := make([]byte, 160)
 	le.PutUint32(config[0:], uint32(len(config)))
@@ -120,28 +169,35 @@ func question(ctx context.Context, q ask.Question) (ask.Answer, error) {
 	le.PutUint64(config[28:], text(name))
 	le.PutUint64(config[44:], text(q.Title))
 	le.PutUint64(config[52:], text(q.Text))
-	le.PutUint32(config[60:], 2)
+	le.PutUint32(config[60:], uint32(len(all)))
 	le.PutUint64(config[64:], uint64(uintptr(unsafe.Pointer(&buttons[0]))))
 	le.PutUint32(config[72:], no) // the one that Enter presses
+	if len(numbers) > 0 {
+		radios := make([]byte, 12*len(numbers))
+		for i, n := range numbers {
+			le.PutUint32(radios[12*i:], uint32(above+n))
+			le.PutUint64(radios[12*i+4:], text(strconv.Itoa(n)))
+		}
+		pin.Pin(&radios[0])
+		le.PutUint32(config[76:], uint32(len(numbers)))
+		le.PutUint64(config[80:], uint64(uintptr(unsafe.Pointer(&radios[0]))))
+		le.PutUint32(config[88:], uint32(above+chosen))
+		le.PutUint32(config[72:], yes)
+	}
 	le.PutUint64(config[140:], uint64(onDialog()))
 	le.PutUint64(config[148:], uint64(number))
 	if failed != nil {
-		return ask.None, failed
+		return 0, 0, failed
 	}
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var pressed int32
-	result, _, _ := taskDialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&pressed)), 0, 0)
-	switch {
-	case result != 0:
-		return ask.None, fmt.Errorf("the dialog couldn't be shown: 0x%x", uint32(result))
-	case pressed == yes:
-		return ask.Yes, nil
-	case pressed == no:
-		return ask.No, nil
+	var pressed, radio int32
+	result, _, _ := taskDialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&pressed)), uintptr(unsafe.Pointer(&radio)), 0)
+	if result != 0 {
+		return 0, 0, fmt.Errorf("the dialog couldn't be shown: 0x%x", uint32(result))
 	}
-	return ask.None, nil
+	return pressed, int(radio) - above, nil
 }
 
 var (
@@ -163,11 +219,11 @@ type browseInfo struct {
 
 // chooseFolder shows the folder dialog of the shell. It can't be taken away from outside, so when ctx ends, nobody waits for it any more, and it
 // goes with the program. It always starts at the top, and not at `from`.
-func chooseFolder(ctx context.Context, _ string) (string, error) {
+func chooseFolder(ctx context.Context, prompt, _ string) (string, error) {
 	if err := browseForFolder.Find(); err != nil {
 		return "", err
 	}
-	title, err := windows.UTF16PtrFromString(folderPrompt)
+	title, err := windows.UTF16PtrFromString(prompt)
 	if err != nil {
 		return "", err
 	}
@@ -207,3 +263,27 @@ func chooseFolder(ctx context.Context, _ string) (string, error) {
 }
 
 func screen() []string { return os.Environ() }
+
+func message(_ context.Context, title, text string) error {
+	about, err := windows.UTF16PtrFromString(title + "\n\n" + text)
+	if err != nil {
+		return err
+	}
+	of, _ := windows.UTF16PtrFromString(name)
+	_, err = windows.MessageBox(0, about, of, windows.MB_ICONWARNING|windows.MB_SETFOREGROUND)
+	return err
+}
+
+// lacks says what isn't installed, from why the window didn't start. Windows 11 has it.
+func lacks(why string) (p sandbox.Problem) {
+	if strings.Contains(why, "WebView2 Runtime") {
+		p.What = "The WebView2 Runtime is missing, which the window of Outpost needs. Install it from https://developer.microsoft.com/microsoft-edge/webview2, and open Outpost again"
+	}
+	return p
+}
+
+// WindowProblems says what the window lacks on this computer.
+func (*Desktop) WindowProblems() []sandbox.Problem { return nil }
+
+// quietly is only for Linux: here the window opens by itself for a question, and leaves the keyboard alone.
+func quietly() func(context.Context, ask.Question) (string, bool, error) { return nil }

@@ -99,6 +99,36 @@ func (l look) png(size int) []byte {
 	return b.Bytes()
 }
 
+// AppIcon is Outpost among the apps of the system: the same drawing on a blue ground, because nobody knows what is behind it there.
+func AppIcon(size int) []byte {
+	const samples = 4
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for py := range size {
+		for px := range size {
+			var r, g, b, a int
+			for i := range samples * samples {
+				x, y := (float64(px)+(float64(i%samples)+.5)/samples)*24/float64(size), (float64(py)+(float64(i/samples)+.5)/samples)*24/float64(size)
+				if math.Hypot(math.Max(math.Abs(x-12)-6, 0), math.Max(math.Abs(y-12)-6, 0)) > 5 {
+					continue
+				}
+				c := color.NRGBA{0x2f, 0x6b, 0xff, 255}
+				if line := (look{}).at((x-12)*1.35+10, (y-12)*1.35+12.25); line.A > 0 {
+					c = line
+				}
+				r, g, b, a = r+int(c.R), g+int(c.G), b+int(c.B), a+1
+			}
+			if a > 0 {
+				img.SetNRGBA(px, py, color.NRGBA{uint8(r / a), uint8(g / a), uint8(b / a), uint8(a * 255 / (samples * samples))})
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
+}
+
 // template is for the menu bar of a Mac, which only takes the shape and colours it by itself. So gray is half transparent.
 func (l look) template(size int) []byte {
 	img := look{light: true}.draw(size)

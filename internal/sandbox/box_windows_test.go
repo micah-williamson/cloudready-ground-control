@@ -540,6 +540,53 @@ func TestOnlyOnce(t *testing.T) {
 	a.works("bash", "-c", "cat left")
 }
 
+func TestLoginForOneCommandOnWindows(t *testing.T) {
+	home, c := computer(t)
+	c.Once = Extra{}
+	a := start(t, c)
+	login := filepath.Join(home, ".aws", "credentials")
+	lend := func(command, folder string) string {
+		t.Helper()
+		text, err := a.Lend(command, folder, []string{filepath.Join(home, ".aws")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	closed := func() {
+		t.Helper()
+		a.fails("bash", "-c", "cat ~/.aws/credentials")
+		a.fails("bash", "-c", "cat '"+filepath.ToSlash(login)+"'")
+		a.fails("read", login)
+	}
+	closed()
+	text := lend("cat ~/.aws/credentials && echo x > left; echo x > ~/.aws/new && echo changed; node -e 'setTimeout(()=>{},4003000)' >/dev/null 2>&1 & exit 0", c.Folder)
+	closed()
+	if out := a.works("bash", "-c", text+"; echo other"); !strings.Contains(out, "SECRET") || strings.Contains(out, "changed") || strings.Contains(out, "other") {
+		t.Error(out)
+	}
+	if alive("4003000") {
+		t.Error("something that it started goes on")
+	}
+	closed()
+	a.fails("bash", "-c", text)
+	a.works("bash", "-c", "cat left")
+	if exists(filepath.Join(home, ".aws", "new")) {
+		t.Error("it changed the login")
+	}
+	if out, ok := a.do("bash", "-c", lend("exit 7", c.Folder)); ok {
+		t.Error(out)
+	}
+	for _, folder := range []string{home, filepath.Join(home, "dev", "other")} {
+		if text, err := a.Lend("true", folder, []string{login}); err == nil {
+			t.Error(folder, text)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(c.Dir, "login-*")); len(left) > 0 {
+		t.Error("left:", left)
+	}
+}
+
 // alive says whether a program with this text in its command line runs.
 func alive(text string) bool {
 	out, _ := exec.Command("powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*"+text+"*' -and $_.Name -ne 'powershell.exe' } | ForEach-Object { $_.Name }").Output()

@@ -14,7 +14,7 @@ git push origin v1.2.3
 The workflow then:
 
 1. Runs the tests on all systems.
-2. Builds the six files with the options under [Reproducible builds](building.md#reproducible-builds). The macOS files are built on a Mac, then signed and notarized.
+2. Builds the eight files with the options under [Reproducible builds](building.md#reproducible-builds). The macOS files are built on a Mac, then signed and notarized. For Linux, the window is a file of its own, which only works with the Outpost of the same version.
 3. Starts each file on its own system.
 4. Attests the files and publishes the release with `SHA256SUMS`, `attestations.jsonl` and `LICENSES.txt`.
 

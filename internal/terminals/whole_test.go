@@ -72,7 +72,7 @@ func TestOutpostTakesOver(t *testing.T) {
 	store := settings.Store{Folder: filepath.Join(home, "settings")}
 	store.LogIn(credential)
 	if _, err := store.Change(func(s *settings.Settings) error {
-		s.Server, s.Folder = server.URL, filepath.Join(home, "dev")
+		s.Server, s.CommonFolder = server.URL, filepath.Join(home, "dev")
 		return nil
 	}); err != nil {
 		t.Fatal(err)

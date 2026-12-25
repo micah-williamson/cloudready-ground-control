@@ -16,8 +16,33 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"sync/atomic"
 	"unsafe"
 )
+
+var pressed atomic.Pointer[func(x, y int)]
+
+// SetOnPressed has f called when the icon is pressed, with the left or the right button, instead of opening the menu. It gets the middle of the lower
+// edge of the icon, in points from the top left of the first screen. nil brings the menu back.
+func SetOnPressed(f func(x, y int)) {
+	if f == nil {
+		pressed.Store(nil)
+		return
+	}
+	pressed.Store(&f)
+}
+
+// passOn says that the click was passed on. It is on the main thread, which has to be free for what is done about it.
+func passOn() bool {
+	f := pressed.Load()
+	if f == nil {
+		return false
+	}
+	var x, y C.int
+	C.icon_place(&x, &y)
+	go (*f)(int(x), int(y))
+	return true
+}
 
 // SetTemplateIcon sets the systray icon as a template icon (on Mac), falling back
 // to a regular icon on other platforms.
@@ -128,6 +153,14 @@ func addOrUpdateMenuItem(item *MenuItem) {
 	if item.isCheckable {
 		isCheckable = 1
 	}
+	var separator C.short
+	if item.separator {
+		separator = 1
+	}
+	var nextID C.int
+	if item.next != nil {
+		nextID = C.int(item.next.id)
+	}
 	var parentID uint32 = 0
 	if item.parent != nil {
 		parentID = item.parent.id
@@ -140,8 +173,14 @@ func addOrUpdateMenuItem(item *MenuItem) {
 		disabled,
 		checked,
 		isCheckable,
+		separator,
+		nextID,
 	)
 }
+
+func together(changes func()) { changes() }
+
+func words(changes func()) { changes() }
 
 func addSeparator(id uint32, parent uint32) {
 	C.add_separator(C.int(id), C.int(parent))
@@ -171,6 +210,9 @@ func resetMenu() {
 
 //export systray_left_click
 func systray_left_click() {
+	if passOn() {
+		return
+	}
 	if fn := tappedLeft; fn != nil {
 		fn()
 		return
@@ -181,6 +223,9 @@ func systray_left_click() {
 
 //export systray_right_click
 func systray_right_click() {
+	if passOn() {
+		return
+	}
 	if fn := tappedRight; fn != nil {
 		fn()
 		return
@@ -210,4 +255,10 @@ func systray_menu_will_open() {
 	case TrayOpenedCh <- struct{}{}:
 	default:
 	}
+	opened(true)
+}
+
+//export systray_menu_did_close
+func systray_menu_did_close() {
+	closed()
 }

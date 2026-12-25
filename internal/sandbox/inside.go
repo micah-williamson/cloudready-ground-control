@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/oknormal/cloudready-outpost/internal/commands"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 )
 
 const (
@@ -101,7 +104,10 @@ func runCommand(file, program string, args []string) error {
 	}
 	used.WriteString(".")
 	used.Close()
-	p.Env = in.forCommands(os.Environ())
+	if m := loginToken.FindStringSubmatch(strings.Join(args, " ")); m != nil {
+		return in.lend(m[1])
+	}
+	p.Env = in.marked(in.forCommands(os.Environ()), p.Argv)
 	m := token.FindStringSubmatch(strings.Join(args, " "))
 	if m == nil {
 		return in.enter(p, false)
@@ -111,23 +117,37 @@ func runCommand(file, program string, args []string) error {
 		return err
 	}
 	p.Program, p.Argv = "", []string{"/bin/bash", "-c", g.Command}
-	p.Env = append(p.Env, g.Env...)
+	p.Env = in.marked(append(p.Env, g.Env...), p.Argv)
 	return in.enter(p, true)
 }
 
+// marked says for the Docker of a command whether it deploys. Every command of an agent was looked at in the same way before it could start, so the
+// permission was looked up for this one, and the person was asked where that is what they chose.
+func (in *inside) marked(env, argv []string) []string {
+	env = slices.DeleteFunc(env, func(e string) bool {
+		return strings.HasPrefix(e, docker.Asked+"=") || strings.HasPrefix(e, docker.Began+"=")
+	})
+	if in.Docker && commands.Called(argv).Deploy {
+		env = append(env, docker.Asked+"="+in.Asked)
+	}
+	return env
+}
+
 // granted takes what Box.Once wrote down under a name.
-func (in *inside) granted(name string) (g grant, err error) {
+func (in *inside) granted(name string) (g grant, err error) { return g, in.taken(name, &g) }
+
+func (in *inside) taken(name string, g any) error {
 	from := filepath.Join(in.Dir, "once", name)
 	// Only one can rename it, so it runs once
 	if err := os.Rename(from, from+".used"); err != nil {
-		return g, errors.New("this command was allowed once, and has run")
+		return errors.New("this command was allowed once, and has run")
 	}
 	data, err := os.ReadFile(from + ".used")
 	os.Remove(from + ".used")
 	if err == nil {
-		err = json.Unmarshal(data, &g)
+		err = json.Unmarshal(data, g)
 	}
-	return g, err
+	return err
 }
 
 // check runs in the box of a command, and says what is open that shouldn't be.

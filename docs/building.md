@@ -25,6 +25,36 @@ This creates the file `outpost`. It is statically linked, so the same file runs 
 
 `CGO_ENABLED=0` is required: the sandbox refuses to start with a dynamically linked build.
 
+### The window
+
+```sh
+CGO_ENABLED=0 go build -trimpath ./cmd/outpost-window
+```
+
+This creates `outpost-window`, which shows the window that the icon opens. Put it in the same folder as `outpost`, and build both from the same source: Outpost only opens the one of its own version. Without it, the icon only has a [menu](../README.md#when-there-is-a-menu-instead). `outpost-window check` says whether it finds its libraries, and needs no screen.
+
+It is a program of its own because it can't be static: it uses GTK 3 and WebKitGTK 4.1 of the desktop. Outpost starts it when it has something to show, and it ends 5 minutes after the window was closed. Both talk over its input and output, so there is no port and no socket that another program could reach. The window gets what it shows, and can only ask for the things in [`action.go`](../internal/window/action.go). Outpost checks each against what the window shows at that moment.
+
+`outpost open` opens the window of the Outpost that runs. It is what the entry among the apps does, which `outpost start` adds and `outpost uninstall` removes. It uses the socket of `outpost status`, in the folder of the settings. Only you can open that, and the sandbox closes it for agents. All that such a message can do is to open the window: it answers no question.
+
+The page in it is [one file](../internal/window/page/page.html). It loads nothing, and opens no other page.
+
+The libraries are loaded with [purego](https://github.com/ebitengine/purego) and not with cgo. So neither a C compiler nor the headers of GTK are needed, the window can be cross-compiled, and its builds are reproducible as well. purego is one module without further dependencies. It only loads libraries and calls them, and has no code for the network or for files.
+
+To run it, the desktop needs one of these packages, which many have already:
+
+| Distribution | Package |
+| --- | --- |
+| Ubuntu 22.04 and later, Debian 12 and later | `libwebkit2gtk-4.1-0` |
+| Fedora | `webkit2gtk4.1` |
+| Arch Linux | `webkit2gtk-4.1` |
+
+It needs glibc, so Alpine Linux only has the menu.
+
+It was tried on Ubuntu 24.04 with GNOME 46 and KDE Plasma 5.27, each on Wayland and on X11, and with Cinnamon 6.0, Xfce 4.18 and MATE.
+
+To look at the window with made-up agents, without Outpost, run `go run ./internal/window/testdata/try ./outpost-window needs-you`.
+
 ### Packages for the sandbox
 
 | Distribution | Command |
@@ -45,7 +75,9 @@ xcode-select --install
 go build -trimpath ./cmd/outpost
 ```
 
-The menu bar icon uses the frameworks of macOS and requires the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has no icon.
+The menu bar icon and its window use the frameworks of macOS and require the Xcode command line tools. With `CGO_ENABLED=0`, the program builds without them and has neither.
+
+The window is a part of `outpost` here, with the same page as on Linux. It is a WKWebView, the web view of macOS, so no library is added for it. So far, nobody has looked at it on a Mac.
 
 Releases are built with `MACOSX_DEPLOYMENT_TARGET=13.0`, so that they run on macOS 13 and later.
 
@@ -58,6 +90,18 @@ go build -trimpath ./cmd/outpost
 ```
 
 This creates `outpost.exe`. A C compiler isn't required.
+
+### The window on Windows
+
+The window is a part of `outpost.exe`, with the same page as on Linux. It is in WebView2, the web view of Microsoft Edge. Windows 11 has it, and so do most computers with Windows 10. Outpost doesn't install it: without it, the icon only has the menu.
+
+Programs mostly use WebView2 with a library around it and with Microsoft's `WebView2Loader.dll`. Outpost holds a login, so it has neither. [`webview2.go`](../internal/window/webview2.go) calls the few functions that it needs by itself, without cgo, so the build stays reproducible. Their numbers are from `WebView2.h` of the [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) 1.0.4443.33. Microsoft doesn't change them, and adds what is new under new names. WebView2 itself is updated by Windows, and 112 is the oldest version that has all of them.
+
+WebView2 always wants a folder for its data. It gets `window` in the folder of Outpost, in private mode, and that is deleted when Outpost ends. It is started so that it finds no address on the internet, and without the tools for developers.
+
+So far, the window has only been tried in Wine, with WebView2 112 and without the sandbox of the browser, which Wine can't run. Nobody has looked at it on Windows itself.
+
+To look at the window with made-up agents on Windows or macOS, without Outpost, run `go run ./internal/window/testdata/try needs-you`.
 
 ### The sandbox on Windows
 
@@ -84,9 +128,11 @@ CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...
 ```
 
-Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`. On Windows, the sandbox tests need the sandbox and `git`.
+Tests that need something the computer doesn't have are skipped. `go test -v ./...` shows which ones and why. On Linux, the sandbox tests need the packages above and `curl`, `git`, `python3` and `procps`. The tests of the icon need `dbus-daemon`, and those of the window need `Xvfb` and WebKitGTK 4.1. On Windows, the sandbox tests need the sandbox and `git`, and that of the window needs WebView2. On Windows and macOS, the window comes up on the screen for a few seconds.
 
 The tests use temporary folders and don't change your settings. `OUTPOST_TEST_LOGIN=1` enables an additional test that starts and removes a real service in your account.
+
+The tests of the Docker for agents need the internet, and a folder that keeps its programs between them: `OUTPOST_TEST_DOCKER=~/.cache/outpost-test-docker go test ./internal/sandbox`. That downloads about 330 MB once. Those in `internal/claude` need a folder that has them already.
 
 ## Cross-compiling
 
@@ -98,7 +144,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o dist/outpost-windo
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o dist/outpost-darwin-arm64 ./cmd/outpost
 ```
 
-Outpost supports `linux`, `windows` and `darwin`, each with `amd64` and `arm64`. A macOS build from another system has no menu bar icon.
+Outpost supports `linux`, `windows` and `darwin`, each with `amd64` and `arm64`. A macOS build from another system has no menu bar icon and no window.
 
 ## Reproducible builds
 
@@ -113,6 +159,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=go1.27.5 \
   go build -trimpath -buildvcs=false -ldflags "-X main.version=1.2.3" -o outpost ./cmd/outpost
 sha256sum outpost
 ```
+
+For `outpost-window`, it is the same with `./cmd/outpost-window`.
 
 - `GOTOOLCHAIN` is the version in `go.mod` of that source. It also replaces a Go that a distribution has modified.
 - `-trimpath` leaves out the path of the source folder.

@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/oknormal/cloudready-outpost/internal/agents"
+	"github.com/oknormal/cloudready-outpost/internal/browser"
+	"github.com/oknormal/cloudready-outpost/internal/docker"
 	"github.com/oknormal/cloudready-outpost/internal/fake"
 	"github.com/oknormal/cloudready-outpost/internal/fake/hub"
 	"github.com/oknormal/cloudready-outpost/internal/protocol"
@@ -30,6 +32,7 @@ import (
 // The variables are those of the tests of the sandbox: OUTPOST_TEST_TOOLS has a pasta that isn't installed, and with
 // OUTPOST_TEST_REQUIRE=1 nothing is left out. OUTPOST_TEST_SELF is a build of testdata/self to use, such as one that has an
 // AppArmor profile. OUTPOST_TEST_BUILT is a folder with builds of testdata/self and testdata/claude, for where Go can't build them.
+// OUTPOST_TEST_DOCKER is a folder that has the programs of Docker already, for the test with it.
 var self, pretend string
 
 func TestMain(m *testing.M) {
@@ -75,6 +78,7 @@ type host struct {
 	running  int
 	keys     int
 	asked    []string
+	why      []string // what was said about each question, such as "deploy npm publish, commit git commit"
 	log      []string
 	working  []bool
 	back     chan struct{}
@@ -82,6 +86,8 @@ type host struct {
 	sent     chan struct{} // or any other one
 	woken    int           // how often its listen was to return
 	answers  chan bool
+	closed   bool  // an answer opens no login
+	never    error // nobody is asked about one
 	withdrew int
 	page     func() error
 	refused  []string
@@ -92,7 +98,7 @@ type host struct {
 	base     string // where CloudReady is, for the addresses with a new key
 }
 
-func (h *host) Running()               { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
+func (h *host) Running(string)         { h.mu.Lock(); defer h.mu.Unlock(); h.running++ }
 func (h *host) Working(is bool)        { h.mu.Lock(); defer h.mu.Unlock(); h.working = append(h.working, is) }
 func (h *host) Page(open func() error) { h.mu.Lock(); defer h.mu.Unlock(); h.page = open }
 func (h *host) Project(folder string) error {
@@ -112,22 +118,35 @@ func (h *host) Log(f string, v ...any) {
 	h.log = append(h.log, fmt.Sprintf(f, v...))
 }
 
-func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string) (bool, error) {
+func (h *host) Ask(ctx context.Context, of protocol.Asked, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
 	if len(exact) > protocol.MaxExact {
-		return false, agents.ErrTooLong
+		return agents.Answer{}, agents.ErrTooLong
 	}
 	h.mu.Lock()
 	h.asked = append(h.asked, string(of)+": "+exact)
+	var reasons []string
+	for _, w := range why {
+		reasons = append(reasons, strings.TrimSpace(string(w.Permission)+" "+strings.Join(w.Found, " and ")))
+	}
+	h.why = append(h.why, strings.Join(reasons, ", "))
 	h.mu.Unlock()
 	select {
 	case yes := <-h.answers:
-		return yes, nil
+		return agents.Answer{Allow: yes, Logins: yes && !h.closed}, nil
 	case <-ctx.Done():
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.withdrew++
-		return false, ctx.Err()
+		return agents.Answer{}, ctx.Err()
 	}
+}
+
+func (h *host) AskLogins(ctx context.Context, names []string, exact, folder string, why ...protocol.Why) (agents.Answer, error) {
+	if h.never != nil {
+		return agents.Answer{}, h.never
+	}
+	h.note("in " + folder)
+	return h.Ask(ctx, protocol.Asked(strings.Join(names, "+")), exact, folder, why...)
 }
 
 func (h *host) Choose(ctx context.Context) (protocol.Choice, error) {
@@ -256,7 +275,7 @@ func computer(t *testing.T, boxed bool) *try {
 	r.write("bin/"+name, string(program))
 	os.Chmod(home+"/bin/"+name, 0o755)
 	t.Setenv("PATH", filepath.Join(home, "bin")+string(filepath.ListSeparator)+os.Getenv("PATH"))
-	r.job = agents.Job{Start: "start_1", Chat: "chat_1", Product: protocol.Product{ID: "prod_shop", Name: "Shop"}, Address: cloudready + "/mcp/FIRSTKEY", Folder: r.folder, Project: r.folder, Settings: settings.Defaults(),
+	r.job = agents.Job{Start: "start_1", Product: protocol.Product{ID: "prod_shop", Name: "Shop"}, Address: cloudready + "/mcp/FIRSTKEY", Folder: r.folder, Project: r.folder, Settings: settings.Defaults(),
 		Sandbox: protocol.SandboxOff}
 	if boxed {
 		r.job.Sandbox = protocol.SandboxOn
@@ -338,6 +357,7 @@ func (r *try) start() *try {
 		}
 		select {
 		case <-r.over:
+			r.over = nil // it can have been started more than once
 		case <-time.After(time.Minute):
 			all := make([]byte, 1<<20)
 			r.Errorf("it doesn't end. %s\n%s", r.logged(), all[:runtime.Stack(all, true)])
@@ -719,6 +739,11 @@ func TestAsk(t *testing.T) {
 		t.Error("an answer was remembered")
 	}
 	asks(true, "Bash", map[string]any{"command": "npm test && npm run deploy"}, "deploy: npm test && npm run deploy")
+	// Also when it isn't called by that name alone. What only a script says, the Docker of Outpost refuses
+	for _, push := range []string{"docker push r.example/shop:1", "/usr/bin/docker push r.example/shop:1", "docker login -u a --password-stdin r.example < key && docker push r.example/shop:1", "docker build --push -t r.example/shop:1 .",
+		"sh -c 'docker push r.example/shop:1'", "podman push r.example/shop:1", "npx cdk publish-assets Shop"} {
+		asks(false, "Bash", map[string]any{"command": push}, "deploy: "+push)
+	}
 	asks(true, "Edit", map[string]any{"file_path": r.folder + "/README.md", "new_string": "x"}, "edit: "+settings.Show(filepath.Join(r.folder, "README.md")))
 	before := len(r.questions())
 	if r.may("Read", map[string]any{"file_path": r.folder + "/README.md"}) != "yes" || len(r.questions()) != before {
@@ -735,6 +760,31 @@ func TestAsk(t *testing.T) {
 	r.do(map[string]any{"cancel": name})
 	r.eventually("it is taken back", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.withdrew == 1 })
 	fake.Never(t, "it got an answer", func() bool { _, err := os.Stat(r.folder + "/done/" + name); return err == nil })
+}
+
+// Every permission that a command is asked for is said, with what set it off. None of it changes what is asked.
+func TestWhyItIsAsked(t *testing.T) {
+	r := computer(t, true)
+	p := &r.job.Settings.Permissions
+	p.Commands, p.Commit, p.Deploy = protocol.Ask, protocol.Ask, protocol.Ask
+	r.start()
+	for command, want := range map[string]string{
+		"npm publish --registry http://localhost:4873": "deploy npm publish, commands",
+		"./deploy-prod.sh": "deploy, commands", // it is all of the command
+		`git commit -am "New prices" && ./deploy-prod.sh`: "deploy ./deploy-prod.sh, commands, commit git commit",
+		"git commit -m x": "commit git commit",
+		"make test":       "commands",
+	} {
+		before := len(r.questions())
+		r.host.answers <- false
+		r.may("Bash", map[string]any{"command": command})
+		r.host.mu.Lock()
+		got := r.why[before:]
+		r.host.mu.Unlock()
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %q, and not %q", command, got, want)
+		}
+	}
 }
 
 func TestNever(t *testing.T) {
@@ -854,8 +904,8 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		want   string
 	}{
 		{protocol.Never, []string{"/home/sam/.aws"}, ""},
-		{protocol.Ask, nil, "outpost logins"},
-		{protocol.Ask, []string{"/home/sam/.aws"}, "while a deploy command runs"},
+		{protocol.Ask, nil, "# outpost-login: AWS"},
+		{protocol.Ask, []string{"/home/sam/.aws"}, "only there while the command runs"},
 		{protocol.Allow, []string{"/home/sam/.aws"}, "Only use it to deploy"},
 	} {
 		job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Logins: c.logins, Sandbox: protocol.SandboxOn}
@@ -864,6 +914,18 @@ func TestInstructionsAboutLogins(t *testing.T) {
 		if !strings.Contains(got, c.want) || c.want == "" && strings.Contains(got, "login for deploying") || strings.Contains(got, ".aws") {
 			t.Errorf("%s with %v: %s", c.is, c.logins, got)
 		}
+		pushes := "Docker doesn't run"
+		if docker.Supported() {
+			pushes = "`docker push`"
+		}
+		if has := strings.Contains(got, "connect_aws") && strings.Contains(got, pushes) && strings.Contains(got, "Never ask the person to run a command"); has != (c.is != protocol.Never) || strings.Contains(got, "outpost logins") {
+			t.Errorf("%s: %s", c.is, got)
+		}
+	}
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	job.Settings.ChatLogins = protocol.Never
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); strings.Contains(got, "outpost-login") || !strings.Contains(got, "open no logins") {
+		t.Error("with chat-logins never:", got)
 	}
 }
 
@@ -1138,7 +1200,7 @@ func TestCrash(t *testing.T) {
 		if len(r.starts()) != 2 {
 			t.Error("it was started again and again")
 		}
-		if r.running != 1 {
+		if r.running != 2 { // once for each time that it began
 			t.Error(r.running)
 		}
 	})
@@ -1319,5 +1381,86 @@ func TestTheToolsAreListed(t *testing.T) {
 	}
 	if other := r.read(r.do(map[string]any{"request": map[string]any{"subtype": "hook_callback"}})); other.Response.Subtype != "error" {
 		t.Errorf("%+v", other)
+	}
+}
+
+func TestInstructionsForAnAgentOfSomeoneElse(t *testing.T) {
+	job := agents.Job{By: "Nora Lindqvist", Folder: t.TempDir(), Settings: settings.Defaults().ForOthers(), Logins: []string{"/home/sam/.aws"}, Sandbox: protocol.SandboxOn}
+	got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false)
+	for _, want := range []string{"belongs to someone else", "show screenshots of it in the chat", "Push to main, master or the default branch, and merge pull requests: who runs this computer is asked",
+		"Deploy or publish: who runs this computer is asked", "Who runs this computer chose this"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q isn't in it: %s", want, got)
+		}
+	}
+	for _, no := range []string{"OUTPOST_PORTS", "They open it as", "on the person's computer", "Nora", "outpost logins", ".aws"} {
+		if strings.Contains(got, no) {
+			t.Errorf("%q is in it: %s", no, got)
+		}
+	}
+	job.Settings.OthersPushMain, job.Settings.OthersDeploy = protocol.AskThem, protocol.NeverMay
+	job.Settings = job.Settings.ForOthers()
+	got = instructions(job, repositories.Found{}, job.Folder, noPorts{}, false)
+	if !strings.Contains(got, "merge pull requests: the person is asked each time, in the chat") || !strings.Contains(got, "Deploy or publish: no") {
+		t.Error(got)
+	}
+}
+
+func TestInstructionsInANewFolder(t *testing.T) {
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn}
+	const empty = "Nothing is in your folder yet"
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); !strings.Contains(got, empty) || !strings.Contains(got, "the person can clone it there themselves") {
+		t.Error(got)
+	}
+	job.By = "Nora Lindqvist"
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); !strings.Contains(got, "only who runs this computer can clone it there") {
+		t.Error(got)
+	}
+	os.WriteFile(filepath.Join(job.Folder, "notes.txt"), nil, 0o600)
+	if got := instructions(job, repositories.Found{}, job.Folder, noPorts{}, false); strings.Contains(got, empty) {
+		t.Error(got)
+	}
+}
+
+func TestNoWindowForAnAgentOfSomeoneElse(t *testing.T) {
+	r := &Runner{Screen: func() []string { return nil }}
+	job := agents.Job{Folder: t.TempDir(), Settings: settings.Defaults(), Sandbox: protocol.SandboxOn} // not even with these settings
+	if browser.Supported && r.newPage(job, &host{}, t.TempDir(), &project{}) == nil {
+		t.Error("the runner has none")
+	}
+	if job.By = "Nora Lindqvist"; r.newPage(job, &host{}, t.TempDir(), &project{}) != nil {
+		t.Error("it has one")
+	}
+}
+
+func TestAnAnswerThatOpensNoLogin(t *testing.T) {
+	const command = "npm run deploy"
+	for _, closed := range []bool{false, true} {
+		r := computer(t, true)
+		r.write(".deploy/credentials", "MADE-UP-SECRET")
+		r.job.Logins, r.job.Settings.Permissions.Deploy, r.host.closed = []string{r.home + "/.deploy/credentials"}, protocol.Ask, closed
+		r.start()
+		r.host.answers <- true
+		got := r.read(r.do(wants("Bash", map[string]any{"command": command}))).Response.Response
+		if same := strings.Contains(string(got.Input), `"`+command+`"`); got.Behavior != "allow" || same != closed {
+			t.Errorf("closed: %v, it gets %+v", closed, got)
+		}
+	}
+}
+
+func TestWhoSaidNo(t *testing.T) {
+	r := computer(t, false)
+	r.job.By, r.job.Settings = "Nora Lindqvist", settings.Defaults().ForOthers()
+	r.start()
+	r.host.answers <- false
+	if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); !strings.Contains(got, "Who runs this computer said no") {
+		t.Error(got)
+	}
+	r = computer(t, false)
+	r.job.By, r.job.Settings = "Nora Lindqvist", settings.Defaults().ForOthers()
+	r.job.Settings.Permissions.Deploy = protocol.Never
+	r.start()
+	if got := r.may("Bash", map[string]any{"command": "npm run deploy"}); !strings.Contains(got, "doesn't allow this to agents of others") {
+		t.Error(got)
 	}
 }

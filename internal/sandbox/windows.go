@@ -31,6 +31,7 @@ import (
 //	    sandbox-stay               also brings the pages of the agent's servers out, for the browser of the person
 //	    the commands
 //	  a box for Box.Once           made when it is needed, with Config.Once open
+//	  a box for Box.Lend           made for one command, with the login that it may read. It ends with the command, and all in it too
 //
 // A box can't make another one, so a command isn't started by the agent but by sandbox-outer, with the streams of the program that asked.
 // All commands share one box, so a server goes on when its command has ended, and a later one can reach or stop it.
@@ -40,6 +41,8 @@ const pageAddress = "127.0.0.2" // A server of the agent has the same port on 12
 // plan is what sandbox-outer has to know, besides inside.
 type plan struct {
 	Agent, Commands, Once psec.Spec
+	Lend                  psec.Spec         // Without a home folder and one for temporary files, which each such command has for itself
+	Open                  []string          // For all commands, and shown in their home folders
 	Held                  []string          // Folders that nobody may rename: something in them has to stay where it is
 	Shells                map[string]string // Where the real ones are, by the name that the agent uses
 	Home, HomeOnce, Temp  string
@@ -156,7 +159,9 @@ func (b *box) build() error {
 	if c.Internet == Allow {
 		p.Commands = online(shared)
 	}
-	p.Once = p.Commands
+	p.Once, p.Lend = p.Commands, p.Commands
+	p.Lend.Write = slices.Concat(opened, c.Open.Write)
+	p.Open = slices.Concat(c.Open.Read, c.Open.Write)
 	p.Commands.Write = append(slices.Clone(shared.Write), p.Home)
 	p.Once.Read = slices.Concat(shared.Read, c.Once.Read)
 	p.Once.Write = slices.Concat(shared.Write, c.Once.Write, []string{p.HomeOnce})
@@ -168,7 +173,7 @@ func (b *box) build() error {
 	// The real ones are closed to the agent, so nothing depends on that it takes ours
 	p.Agent.Deny = realShells(p.Shells)
 	for home, open := range map[string][]string{p.Home: slices.Concat(c.Open.Read, c.Open.Write), p.HomeOnce: slices.Concat(c.Open.Read, c.Open.Write, c.Once.Read, c.Once.Write)} {
-		if err := b.showInHome(home, open); err != nil {
+		if err := showInHome(b.Home, b.Dir, home, open); err != nil {
 			return err
 		}
 	}
@@ -322,11 +327,11 @@ func installed(not []string) (found []string) {
 	return found
 }
 
-// showInHome makes what is open in the home folder of the person show up in that of the commands.
-func (b *box) showInHome(home string, open []string) error {
+// showInHome makes what is open in the home folder of the person (from) show up in that of the commands.
+func showInHome(from, dir, home string, open []string) error {
 	for _, p := range open {
-		rel, err := filepath.Rel(b.Home, p)
-		if err != nil || !filepath.IsLocal(rel) || within(p, b.Dir) {
+		rel, err := filepath.Rel(from, p)
+		if err != nil || !filepath.IsLocal(rel) || within(p, dir) {
 			continue
 		}
 		link := filepath.Join(home, rel)
@@ -424,7 +429,21 @@ func runInside(mode string, args []string) error {
 
 // Commands go over sandbox-pass here. See inside_windows.go
 func (in *inside) enter(payload, bool) error { return ErrNone }
+func (in *inside) lend(string) error         { return ErrNone }
 func (p payload) exec() error                { return ErrNone }
+
+type lender struct{}
+
+func (*lender) end() {}
+
+// keep writes down what was allowed, where only sandbox-outer reads it.
+func (b *box) keep(name string, l lent) error {
+	data, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(b.Dir, "once", name), data, 0o600)
+}
 
 // Problems says what is missing for a sandbox. It tries one, because the number of a version says little about what works in it.
 func Problems(ctx context.Context) []Problem {

@@ -2,11 +2,11 @@
 package settings
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,13 +18,10 @@ import (
 const Server = "https://cloudready.dev"
 
 const (
-	version      = 2
+	version      = 3
 	usualAgents  = 6
 	mostWebsites = 1000
 )
-
-// MostAgents is the highest number of agents that someone can set.
-const MostAgents = 50
 
 // Settings are all of it.
 type Settings struct {
@@ -32,20 +29,38 @@ type Settings struct {
 	// Server is the address of CloudReady. It never comes from a message.
 	Server string `json:"server"`
 	// Account that this computer is connected to, as the person saw it when they agreed.
-	Account     string               `json:"account"`
+	Account string `json:"account"`
+	// Runner is the id of the person who runs this computer, as the first connection after a login said it. Empty until then, and no agent of someone
+	// else starts without it.
+	Runner string `json:"runner"`
+	// Products are those that the person agreed to at this computer.
+	Products []Product `json:"products"`
+	// CommonFolder has all products in it that have no folder of their own. It is from before there was a folder for each: nothing new comes into it.
+	CommonFolder string `json:"commonFolder"`
+	// KeepFolders says that the person chose "Later" when they were asked whether each product should have a folder of its own.
+	KeepFolders bool `json:"keepFolders"`
+	// Earlier are the folders of products that were here before. They open nothing.
+	Earlier []Earlier `json:"earlier"`
+	// What the agents of everyone who uses this computer may do.
 	Permissions protocol.Permissions `json:"permissions"`
 	// What the window reaches that an agent can open to show its page. CloudReady isn't told.
 	BrowserLocalhost protocol.Permission `json:"browserLocalhost"`
 	BrowserInternet  protocol.Permission `json:"browserInternet"`
 	Sandbox          protocol.Sandbox    `json:"sandbox"`
+	// OthersPushMain and OthersDeploy say who is asked when an agent of someone else wants to. That agent never may more than one of the runner.
+	OthersPushMain protocol.May `json:"othersPushMain"`
+	OthersDeploy   protocol.May `json:"othersDeploy"`
+	// ChatLogins is Ask when an answer in a chat can open a login for deploying, and Never when only an answer at this computer can.
+	ChatLogins protocol.Permission `json:"chatLogins"`
 	// Websites are what agents reach with "Only these websites", as filter.Entry gives them. CloudReady isn't told.
 	Websites []string `json:"websites"`
-	// MostAgents is how many can be there at the same time.
-	MostAgents int `json:"mostAgents"`
-	// Folder is the one that all agents work in, as Store.Usable gives it. Empty while none is chosen.
-	Folder string `json:"folder"`
+	// AgentLimit is how many agents can be there at the same time, those of others with them.
+	AgentLimit int `json:"agentLimit"`
 	// Logins are files or folders that agents may read for deploying, as Store.Login gives them. CloudReady isn't told.
 	Logins []string `json:"logins"`
+	// Prompt is what the person tells every agent here, those of others too, such as what this computer has. It only informs: nothing else reads it.
+	// CloudReady gets a copy to show, and has no message that changes it. See SetPrompt.
+	Prompt string `json:"prompt"`
 }
 
 // Only for BrowserLocalhost: the ports of the agent itself, or those of everything on this computer, such as a database.
@@ -58,7 +73,7 @@ const (
 type Choice struct {
 	Flag   string
 	Label  string
-	Menu   string // the shorter label in the menu of the icon
+	Menu   string // the shorter label in the window
 	Values []protocol.Permission
 	// Default is what it is when nobody chose.
 	Default protocol.Permission
@@ -66,6 +81,9 @@ type Choice struct {
 }
 
 var all = []protocol.Permission{protocol.Allow, protocol.Ask, protocol.Never}
+
+// others are who is asked when an agent of someone else wants something.
+var others = []protocol.Permission{protocol.Permission(protocol.AskRunner), protocol.Permission(protocol.AskThem), protocol.Never}
 
 // Choices are the permissions in the order in which people see them. By default everything that a normal task needs is allowed, and what goes live
 // is asked about.
@@ -82,8 +100,14 @@ var Choices = []Choice{
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Commands }},
 	{"push-main", "Push to main or master, and merge", "Push to main or master, and merge", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.PushMain }},
-	{"deploy", "Deploy", "Deploy", all, protocol.Ask,
+	{"deploy", "Deploy or publish", "Deploy or publish", all, protocol.Ask,
 		func(s *Settings) *protocol.Permission { return &s.Permissions.Deploy }},
+	{"others-push-main", "Agents of others: push to main, and merge", "Push to main, and merge", others, protocol.Permission(protocol.AskRunner),
+		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersPushMain) }},
+	{"others-deploy", "Agents of others: deploy or publish", "Deploy or publish", others, protocol.Permission(protocol.AskRunner),
+		func(s *Settings) *protocol.Permission { return (*protocol.Permission)(&s.OthersDeploy) }},
+	{"chat-logins", "Open a login for deploying by an answer in a chat", "Open a login by an answer in a chat", []protocol.Permission{protocol.Ask, protocol.Never}, protocol.Ask,
+		func(s *Settings) *protocol.Permission { return &s.ChatLogins }},
 	// From here on they are part of the sandbox. When that is off, nothing enforces them.
 	{"internet", "Agent's internet, such as for packages and GitHub", "Agent’s internet", []protocol.Permission{protocol.Allow, protocol.Listed, protocol.Never},
 		protocol.Allow, func(s *Settings) *protocol.Permission { return &s.Permissions.Internet }},
@@ -92,6 +116,9 @@ var Choices = []Choice{
 	{"browser-internet", "Browser that agents can open: public internet", "Browser, public internet", []protocol.Permission{protocol.Never, protocol.Ask, protocol.Allow},
 		protocol.Ask, func(s *Settings) *protocol.Permission { return &s.BrowserInternet }},
 }
+
+// ForOthers says that the choice is about agents of others.
+func (c Choice) ForOthers() bool { return strings.HasPrefix(c.Flag, "others-") }
 
 // InSandbox says that the choice doesn't count when the sandbox is off.
 func (c Choice) InSandbox() bool {
@@ -107,12 +134,27 @@ func (c Choice) Word(value protocol.Permission) string {
 		return "Ask"
 	case protocol.Listed:
 		return "Only these websites"
+	case protocol.Permission(protocol.AskRunner):
+		return "You are asked"
+	case protocol.Permission(protocol.AskThem):
+		return "They are asked"
 	case OwnPorts:
 		return "Restricted ports"
 	case AllPorts:
 		return "Allow all"
 	}
 	return "Never"
+}
+
+// Name is what the permission that is behind a question is called in the window, and in CloudReady.
+func Name(of protocol.Asked) string {
+	flag := map[protocol.Asked]string{protocol.AskedPullRequest: "pull-request", protocol.AskedPushMain: "push-main"}[of]
+	for _, c := range Choices {
+		if c.Flag == cmp.Or(flag, string(of)) {
+			return c.Menu
+		}
+	}
+	return ""
 }
 
 // Get says what it is set to.
@@ -145,10 +187,29 @@ func (s *Settings) SetSandbox(value string) error {
 	return nil
 }
 
+// SetAgentLimit changes how many agents can be here at the same time.
+func (s *Settings) SetAgentLimit(limit int) error {
+	if limit < 1 || limit > protocol.MaxAgentLimit {
+		return fmt.Errorf("the agent limit can be from 1 to %d", protocol.MaxAgentLimit)
+	}
+	s.AgentLimit = limit
+	return nil
+}
+
+// AgentLimits are those that the question of the system offers: the usual ones and the present one.
+func (s Settings) AgentLimits() []int {
+	list := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, protocol.MaxAgentLimit}
+	if !slices.Contains(list, s.AgentLimit) {
+		list = append(list, s.AgentLimit)
+		slices.Sort(list)
+	}
+	return list
+}
+
 // Defaults are the settings when nobody chose anything.
 func Defaults() Settings {
-	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, MostAgents: usualAgents, Logins: []string{},
-		Websites: slices.Clone(filter.Start)}
+	s := Settings{Version: version, Server: Server, Sandbox: protocol.SandboxOn, AgentLimit: usualAgents, Logins: []string{}, Products: []Product{},
+		Earlier: []Earlier{}, Websites: slices.Clone(filter.Start)}
 	for _, c := range Choices {
 		*c.of(&s) = c.Default
 	}
@@ -207,11 +268,14 @@ func (s Settings) check() error {
 			return fmt.Errorf("the website %q has to be written as %q", w, entry)
 		}
 	}
-	if s.MostAgents < 1 || s.MostAgents > MostAgents {
-		return fmt.Errorf("mostAgents has to be from 1 to %d", MostAgents)
+	if s.AgentLimit < 1 || s.AgentLimit > protocol.MaxAgentLimit {
+		return fmt.Errorf("agentLimit has to be from 1 to %d", protocol.MaxAgentLimit)
 	}
-	if s.Folder != "" && !filepath.IsAbs(s.Folder) {
-		return fmt.Errorf("the folder %q has to be a full path", s.Folder)
+	if err := protocol.CheckPrompt(s.Prompt); err != nil {
+		return err
+	}
+	if err := s.checkProducts(); err != nil {
+		return err
 	}
 	return checkLogins(s.Logins)
 }

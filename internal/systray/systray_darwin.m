@@ -24,6 +24,8 @@
     NSString* tooltip;
     short disabled;
     short checked;
+    short separator;
+    NSInteger nextId;
 }
 -(id) initWithId: (int)theMenuId
 withParentMenuId: (int)theParentMenuId
@@ -75,6 +77,7 @@ withParentMenuId: (int)theParentMenuId
   - (void) add_or_update_menu_item:(MenuItem*) item;
   - (IBAction)menuHandler:(id)sender;
   - (void)menuWillOpen:(NSMenu*)menu;
+  - (NSPoint)iconPlace;
   @property (assign) IBOutlet NSWindow *window;
 @end
 
@@ -214,10 +217,25 @@ withParentMenuId: (int)theParentMenuId
 
   NSMenuItem *menuItem = find_menu_item(theMenu, item->menuId);
   if (menuItem == NULL) {
-    menuItem = [theMenu addItemWithTitle:item->title
-                               action:@selector(menuHandler:)
-                        keyEquivalent:@""];
+    if (item->separator == 1) {
+      menuItem = [NSMenuItem separatorItem];
+    } else {
+      menuItem = [[NSMenuItem alloc] initWithTitle:item->title
+                                            action:@selector(menuHandler:)
+                                     keyEquivalent:@""];
+    }
     [menuItem setRepresentedObject:item->menuId];
+    [menuItem setTag:[item->menuId integerValue]];
+    // Before the item with this number, or at the end when there is none
+    NSInteger at = item->nextId > 0 ? [theMenu indexOfItemWithTag:item->nextId] : -1;
+    if (at >= 0) {
+      [theMenu insertItem:menuItem atIndex:at];
+    } else {
+      [theMenu addItem:menuItem];
+    }
+  }
+  if (item->separator == 1) {
+    return;
   }
   [menuItem setTitle:item->title];
   [menuItem setTag:[item->menuId integerValue]];
@@ -296,7 +314,15 @@ NSMenuItem *find_menu_item(NSMenu *ourMenu, NSNumber *menuId) {
   [self->statusItem.button performClick:nil];
 }
 
+// The middle of the lower edge of the icon on the screen. AppKit counts from the bottom of the first screen.
+- (NSPoint)iconPlace {
+  NSStatusBarButton *button = self->statusItem.button;
+  NSRect icon = [button.window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+  return NSMakePoint(NSMidX(icon), NSMaxY([NSScreen screens].firstObject.frame) - NSMinY(icon));
+}
+
 - (void)menuDidClose:(NSMenu *)menu {
+  systray_menu_did_close();
   // Defer the detach so we don't pull the menu out from under AppKit
   // while it is still tearing the menu down.
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -438,8 +464,10 @@ void setRemovalAllowed(bool allowed) {
   }
 }
 
-void add_or_update_menu_item(int menuId, int parentMenuId, char* title, char* tooltip, short disabled, short checked, short isCheckable) {
+void add_or_update_menu_item(int menuId, int parentMenuId, char* title, char* tooltip, short disabled, short checked, short isCheckable, short separator, int nextId) {
   MenuItem* item = [[MenuItem alloc] initWithId: menuId withParentMenuId: parentMenuId withTitle: title withTooltip: tooltip withDisabled: disabled withChecked: checked];
+  item->separator = separator;
+  item->nextId = nextId;
   free(title);
   free(tooltip);
   runInMainThread(@selector(add_or_update_menu_item:), (id)item);
@@ -462,6 +490,13 @@ void remove_menu_item(int menuId) {
 
 void show_menu() {
   runInMainThread(@selector(show_menu), nil);
+}
+
+// Only for the main thread, where clicks are
+void icon_place(int *x, int *y) {
+  NSPoint at = [owner iconPlace];
+  *x = (int)lround(at.x);
+  *y = (int)lround(at.y);
 }
 
 void show_menu_item(int menuId) {

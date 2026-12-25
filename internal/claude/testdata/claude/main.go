@@ -91,8 +91,11 @@ func main() {
 		return
 	}
 	signal.Ignore(syscall.SIGTERM) // the worst one
-	files := map[string]string{}
+	files, session := map[string]string{}, "session-1"
 	for i, a := range args {
+		if i > 0 && args[i-1] == "--resume" {
+			session = a
+		}
 		if i > 0 && slices.Contains([]string{"--settings", "--mcp-config", "--append-system-prompt-file"}, args[i-1]) {
 			data, _ := os.ReadFile(a)
 			files[args[i-1]] = string(data)
@@ -102,6 +105,10 @@ func main() {
 	os.Mkdir("do", 0o700)
 	os.Mkdir("done", 0o700)
 	note("started", map[string]any{"args": args, "env": os.Environ(), "files": files, "cwd": cwd})
+	if _, err := os.Stat(filepath.Join(home, ".claude/forgot", session)); err == nil {
+		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+session)
+		os.Exit(1)
+	}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 1<<24)
 	begun := false
@@ -140,7 +147,7 @@ func main() {
 					say(map[string]any{"type": "assistant", "error": "authentication_failed", "message": map[string]any{"content": []any{}}})
 					os.Exit(1)
 				}
-				say(map[string]any{"type": "system", "subtype": "init", "session_id": "session-1"})
+				say(map[string]any{"type": "system", "subtype": "init", "session_id": session})
 			}
 		case "control_request":
 			note("heard", jsontext.Value(strings.Clone(in.Text())))

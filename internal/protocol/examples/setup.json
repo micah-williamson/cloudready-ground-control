@@ -1,7 +1,18 @@
 {
   "look": {
-    "asks": { "key": "7f3ab81c04d94e65a2c7f90b13e8d652", "protocol": 4 },
-    "gets": { "account": "sam@example.com" }
+    "asks": {
+      "key": "7f3ab81c04d94e65a2c7f90b13e8d652",
+      "protocol": 5
+    },
+    "gets": {
+      "account": "sam@example.com",
+      "product": {
+        "id": "prod_w5h9kx3nq7tb2mdz8vfr",
+        "name": "CloudReady",
+        "others": "everyone",
+        "people": 4
+      }
+    }
   },
   "connect": {
     "asks": {
@@ -10,7 +21,9 @@
       "name": "office-desktop",
       "system": "linux"
     },
-    "gets": { "computer": "computer_z3qk8wn5xt7bm2hv9rdc" }
+    "gets": {
+      "computer": "computer_z3qk8wn5xt7bm2hv9rdc"
+    }
   },
   "login": {
     "asks": {
@@ -18,8 +31,21 @@
       "name": "office-desktop",
       "system": "linux"
     },
-    "gets": { "login": "login_p6xk2wq9tz4hm8vb3ndc", "code": "KDRT-4821", "lasts": 600000 }
+    "gets": {
+      "login": "login_p6xk2wq9tz4hm8vb3ndc",
+      "code": "KDRT-4821",
+      "lasts": 600000
+    }
   },
-  "loggedIn": { "gets": { "account": "sam@example.com", "computer": "computer_z3qk8wn5xt7bm2hv9rdc" } },
-  "protocol": { "gets": { "speaks": [1, 2, 3, 4] } }
+  "loggedIn": {
+    "gets": {
+      "account": "sam@example.com",
+      "computer": "computer_z3qk8wn5xt7bm2hv9rdc"
+    }
+  },
+  "protocol": {
+    "gets": {
+      "speaks": [1, 2, 3, 4, 5]
+    }
+  }
 }

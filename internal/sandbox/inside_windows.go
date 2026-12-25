@@ -201,9 +201,13 @@ func (o *outside) env(env []string, home string) (own []string) {
 		}
 		own = append(own, e)
 	}
+	return append(own, homeOf(home, o.plan.Temp, o.plan.Shells["cmd"])...)
+}
+
+func homeOf(home, temp, cmd string) []string {
 	drive := filepath.VolumeName(home)
-	return append(own, "HOME="+home, "USERPROFILE="+home, "HOMEDRIVE="+drive, "HOMEPATH="+strings.TrimPrefix(home, drive), "APPDATA="+filepath.Join(home, "AppData", "Roaming"),
-		"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"), "TEMP="+o.plan.Temp, "TMP="+o.plan.Temp, "TMPDIR="+o.plan.Temp, "ComSpec="+o.plan.Shells["cmd"])
+	return []string{"HOME=" + home, "USERPROFILE=" + home, "HOMEDRIVE=" + drive, "HOMEPATH=" + strings.TrimPrefix(home, drive), "APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"), "TEMP=" + temp, "TMP=" + temp, "TMPDIR=" + temp, "ComSpec=" + cmd}
 }
 
 // What sandbox-stay is told, and what it answers.
@@ -385,7 +389,16 @@ func (o *outside) run(f *os.File, h syscall.Handle) (response, error) {
 	}
 	in, c := o.commands, psec.Command{Dir: r.Cwd}
 	env := o.env(o.forCommands(r.Env), o.plan.Home)
-	if m := token.FindStringSubmatch(r.Tail + decoded(r.Tail)); m != nil {
+	if m := loginToken.FindStringSubmatch(r.Tail + decoded(r.Tail)); m != nil {
+		l, err := o.lend(m[1])
+		if err != nil {
+			return response{}, err
+		}
+		defer l.end() // Everything that is left of it, before the agent hears that it ended
+		in, env, c.Dir = l.room, l.env, l.Folder
+		r.Streams[0] = 0 // Nobody saw what would come from there
+		c.Program, c.Line = o.text(o.shellFor(r.Name), l.Command)
+	} else if m := token.FindStringSubmatch(r.Tail + decoded(r.Tail)); m != nil {
 		g, err := o.granted(m[1])
 		if err != nil {
 			return response{}, err
@@ -639,6 +652,73 @@ func (o *outside) forOnce() (*room, error) {
 		o.once = r
 	}
 	return r, err
+}
+
+// lentRoom is the box for one command that may read a login.
+type lentRoom struct {
+	lent
+	*room
+	env []string
+	dir string
+}
+
+func (o *outside) lend(name string) (l *lentRoom, err error) {
+	l = &lentRoom{dir: filepath.Join(o.dir, "login-"+name[:8])}
+	if err := o.taken(name, &l.lent); err != nil {
+		return nil, err
+	}
+	if time.Now().After(l.Until) {
+		return nil, errors.New("this command was allowed once, but it came too late")
+	}
+	if at, err := filepath.EvalSymlinks(l.Folder); err != nil || at != l.Folder {
+		return nil, fmt.Errorf("%s is another folder now", l.Folder)
+	}
+	read := []string{}
+	for _, p := range l.Read {
+		if p, err = filepath.EvalSymlinks(p); err != nil {
+			return nil, err
+		}
+		read = append(read, p)
+	}
+	defer func() {
+		if err != nil {
+			l.end()
+		}
+	}()
+	home, temp := filepath.Join(l.dir, "home"), filepath.Join(l.dir, "tmp")
+	for _, d := range []string{home, temp} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	if err := showInHome(o.inside.Home, o.dir, home, slices.Concat(o.plan.Open, read)); err != nil {
+		return nil, err
+	}
+	spec := o.plan.Lend
+	spec.Read = slices.Concat(spec.Read, read)
+	spec.Write = slices.Concat(spec.Write, []string{home, temp})
+	look := o.inside
+	look.Start = l.Folder
+	look.Closed = slices.DeleteFunc(slices.Clone(o.Closed), func(p string) bool {
+		return slices.ContainsFunc(append(read, l.dir), func(open string) bool { return within(p, open) || within(open, p) })
+	})
+	// The variables of Outpost, and not of the agent: with another PATH, the command would start other programs
+	l.env = append(o.env(o.forCommands(os.Environ()), home), homeOf(home, temp, o.plan.Shells["cmd"])...)
+	l.room, err = o.room(spec, look, l.env, o.plan.Way, ownServers, false)
+	return l, err
+}
+
+// end returns when nothing of the command is left.
+func (l *lentRoom) end() {
+	if l.room != nil {
+		l.room.Close()
+	}
+	for range 50 { // Processes that were ended can still hold a file for a moment
+		if remove(l.dir) == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // --- What runs in the boxes ---

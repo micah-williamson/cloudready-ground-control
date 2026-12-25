@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+
+	"github.com/oknormal/cloudready-outpost/internal/hold"
 )
 
 // A sandbox of Seatbelt probably can't be started in another one. So only the commands are in it, each in one with the same
@@ -46,6 +48,12 @@ func (b *box) build() error {
 		if err != nil {
 			return 0, err
 		}
+		if w == c.Way {
+			e := entryOf(l)
+			b.way = e
+			b.open(w, e)
+			return l.Addr().(*net.TCPAddr).Port, nil
+		}
 		b.open(w, l)
 		return l.Addr().(*net.TCPAddr).Port, nil
 	}
@@ -64,6 +72,24 @@ func (b *box) build() error {
 			return err
 		}
 		b.Proxy = proxy(port, ownServers)
+	}
+	if !b.alone {
+		// The path of a socket can't be long. This folder is closed to commands, as all temporary ones but their own
+		dir, err := os.MkdirTemp("", "outpost-")
+		if err != nil {
+			return err
+		}
+		b.socket = dir
+		if dir, err = filepath.EvalSymlinks(dir); err != nil {
+			return err
+		}
+		b.inside.Lend = filepath.Join(dir, "lend")
+		l, err := net.Listen("unix", b.inside.Lend)
+		if err != nil {
+			return err
+		}
+		b.lends(l)
+		b.Closed = append(b.Closed, b.inside.Lend)
 	}
 	if err := os.Symlink(c.Helper, b.inside.Prefix); err != nil {
 		return err
@@ -202,6 +228,18 @@ func (b *box) Start(cmd *exec.Cmd) error {
 }
 
 func kill(cmd *exec.Cmd) { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+// only is the start of a command that has this box for itself. What is left of it is ended by the program that hold puts around it.
+func (b *box) only(command string, out []*os.File) (cmd *exec.Cmd, started func() error, end func(), err error) {
+	cmd = b.Agent(hold.Around(b.config.Helper, []string{b.Prefix(), command})...)
+	// Without an input: nobody saw what would come from there
+	cmd.Stdout, cmd.Stderr = out[0], out[1]
+	held, err := hold.Prepare(cmd)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return cmd, func() error { return held.Started(cmd) }, held.End, nil
+}
 
 func runInside(mode string, args []string) error {
 	if mode == "sandbox-check" {

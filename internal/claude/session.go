@@ -36,10 +36,13 @@ type session struct {
 	remotes *remote.Remotes
 	program string
 	resume  string
-	id      string           // of the session, to go on with it after a crash
-	box     sandbox.Box      // nil without a sandbox
-	direct  bool             // CloudReady is on this computer, and its port open in the box
-	filters []*filter.Filter // the ways out of the box, when it isn't open
+	// It goes on with the session of an earlier Job, and hears what is different: `about` are its instructions, without those of its project.
+	restarted bool
+	about     string
+	id        string           // of the session, to go on with it after a crash
+	box       sandbox.Box      // nil without a sandbox
+	direct    bool             // CloudReady is on this computer, and its port open in the box
+	filters   []*filter.Filter // the ways out of the box, when it isn't open
 	// Where files for the agent go, and how that folder is called for the agent.
 	shared, seen string
 
@@ -336,9 +339,12 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 		"supportedDialogKinds": []string{flagged}}})
 	defer s.fine()
 	s.news = news{front: map[string]string{}}
-	if s.resume == "" {
+	switch {
+	case s.resume == "":
 		s.say(first)
-	} else {
+	case s.restarted:
+		s.say(restarted(s.job, s.about))
+	default:
 		s.say("You were started again, with a new connection to CloudReady. If you were in the middle of something, look at how far it got and continue. Then call listen again.")
 	}
 	begun := time.NewTimer(begins)
@@ -435,10 +441,10 @@ func (s *session) follow(ctx context.Context, lines <-chan message, ended chan e
 			case "system":
 				if m.Subtype == "init" {
 					begun.Stop()
-					if s.id == "" && s.resume == "" {
-						s.host.Running()
+					if s.id != m.Session { // told again with each turn
+						s.id = m.Session
+						s.host.Running(s.id)
 					}
-					s.id = m.Session
 					var has []string
 					if json.Unmarshal(m.Tools, &has) == nil && slices.Contains(has, "PowerShell") && !slices.Contains(has, "Bash") {
 						s.mu.Lock()

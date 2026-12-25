@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,6 +40,10 @@ type trial struct {
 	repositories func(context.Context, string) ([]string, error)
 	// terminals is what finds agents in them. Without it, there are none.
 	terminals func(server string) control.Terminals
+	open      func(address string) error // in the browser
+	show      func(protocol.Shown)
+	pick      control.Picker
+	together  func(ctx context.Context, folder, path string) ([]string, error)
 }
 
 func set(t *testing.T, change func(*settings.Settings)) *trial {
@@ -69,7 +74,8 @@ func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	r.server.Know(credential)
 	r.change(func(s *settings.Settings) {
 		s.Server = r.server.URL
-		s.Folder = r.folder
+		s.CommonFolder = r.folder
+		s.Runner, s.Products = fake.Runs.ID, []settings.Product{{ID: fake.Product.ID, Name: fake.Product.Name, Others: protocol.No}}
 		if change != nil {
 			change(s)
 		}
@@ -77,7 +83,23 @@ func (r *trial) set(t *testing.T, change func(*settings.Settings)) {
 	if err := r.store.LogIn(credential); err != nil {
 		t.Fatal(err)
 	}
+	r.knows()
 	r.run()
+}
+
+// knows makes CloudReady know the products of the settings, all of them only for the runner.
+func (r *trial) knows() {
+	s, err := r.store.Load()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var all []protocol.ForProduct
+	for _, p := range s.Products {
+		all = append(all, protocol.ForProduct{ID: p.ID, Name: p.Name, Others: protocol.Nobody})
+	}
+	if len(all) > 0 {
+		r.server.Has(all...)
+	}
 }
 
 func (r *trial) change(change func(*settings.Settings)) {
@@ -89,7 +111,7 @@ func (r *trial) change(change func(*settings.Settings)) {
 
 func (r *trial) run() {
 	c, err := control.New(control.Config{Version: "0.1.0", Computer: "desk", System: protocol.Linux, Store: r.store, Journal: journal.Open(r.store.Log()),
-		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals})
+		Runner: r.runner, Desktop: r.person, Times: fake.Quick, Repositories: r.repositories, Terminals: r.terminals, Open: r.open, Pick: r.pick, Together: r.together, Show: r.show})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -106,7 +128,12 @@ func start(n int) protocol.Start {
 
 func (r *trial) states(start, want string) {
 	r.t.Helper()
-	fake.Eventually(r.t, start+" is "+want+", not "+r.server.States(start), func() bool { return r.server.States(start) == want })
+	defer func() {
+		if r.t.Failed() {
+			r.t.Logf("%s is %q in the end, and the log says:\n%s", start, r.server.States(start), r.log())
+		}
+	}()
+	fake.Eventually(r.t, start+" is "+want, func() bool { return r.server.States(start) == want })
 }
 
 func (r *trial) log() string {
@@ -119,7 +146,7 @@ func waiting(s *settings.Settings) { s.Permissions.NewChat = protocol.Ask }
 func TestAChatGetsAnAgent(t *testing.T) {
 	r := set(t, func(s *settings.Settings) { s.Permissions.Deploy = protocol.Ask })
 	hello := r.server.Connected(1)
-	if hello.Folder != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
+	if folderIn(hello) != filepath.Join("~", "shop") || hello.Permissions.Deploy != protocol.Ask || len(hello.Agents) != 0 {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(start(1))
@@ -220,18 +247,18 @@ func TestAStartTwiceStartsOne(t *testing.T) {
 
 func TestWhatDoesNotStart(t *testing.T) {
 	r := set(t, func(s *settings.Settings) {
-		s.MostAgents = 2
-		s.Folder = ""
+		s.AgentLimit = 2
+		s.CommonFolder = ""
 	})
-	if hello := r.server.Connected(1); hello.Folder != "" {
+	if hello := r.server.Connected(1); folderIn(hello) != "" {
 		t.Errorf("%+v", hello)
 	}
 	r.server.Send(start(1))
 	r.states("start_1", "failed:no-folder")
-	r.change(func(s *settings.Settings) { s.Folder = filepath.Join(os.TempDir(), "this-is-nowhere") })
+	r.change(func(s *settings.Settings) { s.CommonFolder = filepath.Join(os.TempDir(), "this-is-nowhere") })
 	r.server.Send(start(2))
 	r.states("start_2", "starting failed:folder-gone")
-	r.change(func(s *settings.Settings) { s.Folder = r.folder })
+	r.change(func(s *settings.Settings) { s.CommonFolder = r.folder })
 	r.server.Send(start(3))
 	r.states("start_3", "starting running")
 	same := start(4)
@@ -293,7 +320,7 @@ func TestANewChatWaitsForThePerson(t *testing.T) {
 	r.server.Send(start(1))
 	r.states("start_1", "waiting")
 	fake.Eventually(t, "a question", func() bool { return r.person.Open() == 1 })
-	want := ask.Question{Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
+	want := ask.Question{Listed: true, ID: "start_1", Title: "Start an agent for a new chat?", Text: "Shop, in " + filepath.Join("~", "shop"), Yes: "Start", No: "Not now"}
 	if got := r.person.Asked()[0]; got != want {
 		t.Errorf("%+v", got)
 	}
@@ -381,7 +408,7 @@ func TestApprovedAfterItsKeyWasOver(t *testing.T) {
 func count(r *trial, m protocol.FromComputer) int {
 	n := 0
 	for _, one := range r.server.Got() {
-		if one == m {
+		if reflect.DeepEqual(one, m) {
 			n++
 		}
 	}
@@ -398,8 +425,8 @@ func request(r *trial, a *fake.Agent, ctx context.Context, exact string) (protoc
 	before := len(r.server.Got())
 	got := make(chan answer, 1)
 	go func() {
-		allow, err := a.Host.Ask(ctx, protocol.AskedDeploy, exact, r.folder)
-		got <- answer{allow, err}
+		said, err := a.Host.Ask(ctx, protocol.AskedDeploy, exact, r.folder)
+		got <- answer{said.Allow, err}
 	}()
 	var asked protocol.AskPerson
 	fake.Eventually(r.t, "a request", func() bool {
@@ -423,8 +450,8 @@ func TestAskingForMoreThanCloudReadyTakes(t *testing.T) {
 	got := make(chan bool, protocol.MaxAsks+5)
 	for range cap(got) {
 		go func() {
-			allow, _ := a.Host.Ask(t.Context(), protocol.AskedCommands, "make", r.folder)
-			got <- allow
+			said, _ := a.Host.Ask(t.Context(), protocol.AskedCommands, "make", r.folder)
+			got <- said.Allow
 		}()
 	}
 	asked := func() (all []protocol.AskPerson) {
@@ -556,7 +583,7 @@ func TestDisconnected(t *testing.T) {
 		t.Error("the agent goes on")
 	}
 	fake.Eventually(t, "no credential", func() bool { found, _ := r.store.Credential(); return found == "" })
-	if s, err := r.store.Load(); err != nil || s.Folder != r.folder {
+	if s, err := r.store.Load(); err != nil || s.CommonFolder != r.folder {
 		t.Error("the folder is gone")
 	}
 	fake.Never(t, "another try", func() bool { return len(r.server.Hellos()) > 1 })
@@ -575,10 +602,16 @@ func TestTheEnd(t *testing.T) {
 	r := set(t, nil)
 	r.server.Connected(1)
 	r.server.Send(start(1))
+	r.server.Send(start(2))
 	r.states("start_1", "starting running")
+	r.states("start_2", "starting running")
+	r.StopAgent("start_2")
 	r.quit()
-	if got := r.server.States("start_1"); got != "starting running stopped" {
+	if got := r.server.States("start_1"); got != "starting running cut-off" {
 		t.Errorf("CloudReady heard: %s", got)
+	}
+	if got := r.server.States("start_2"); got != "starting running stopped" {
+		t.Errorf("CloudReady heard of the one that the person stopped: %s", got)
 	}
 	if found, _ := r.store.Credential(); found == "" {
 		t.Error("it logged out")
@@ -592,11 +625,11 @@ func TestAfterACrash(t *testing.T) {
 	// As a program leaves it that ended in the middle.
 	private.Write(r.store.Starts(), []byte(fmt.Sprintf(`[{"start":"start_1","state":"running","at":%q,"told":false}]`, time.Now().Format(time.RFC3339))))
 	r.run()
-	if hello := r.server.Connected(2); fmt.Sprint(hello.Agents) != "[{start_1 stopped }]" {
+	if hello := r.server.Connected(2); fmt.Sprint(hello.Agents) != "[{start_1 cut-off }]" {
 		t.Errorf("%+v", hello.Agents)
 	}
 	r.server.Send(start(1))
-	r.states("start_1", "stopped")
+	r.states("start_1", "cut-off")
 	// A list that is broken doesn't keep it from working.
 	r.quit()
 	private.Write(r.store.Starts(), []byte(`[{`))
@@ -604,7 +637,7 @@ func TestAfterACrash(t *testing.T) {
 	r.server.Connected(3)
 }
 
-func TestAskedAgain(t *testing.T) {
+func TestAClosedStartStillWaits(t *testing.T) {
 	r := set(t, waiting)
 	r.server.Connected(1)
 	r.server.Send(start(1))
@@ -616,17 +649,11 @@ func TestAskedAgain(t *testing.T) {
 	r.person.Answers <- ask.None // closed
 	fake.Eventually(t, "it is closed", func() bool { return r.person.Open() == 0 })
 	fake.Never(t, "it asks by itself", func() bool { return len(r.person.Asked()) > 1 })
-	r.AskAgain("start_1")
-	asked(2)
-	r.AskAgain("start_1") // while it is there
-	asked(3)
 	r.states("start_1", "waiting")
-	r.person.Answers <- ask.Yes
+	if !r.Decide("start_1", true) {
+		t.Error("it can't be answered any more")
+	}
 	r.states("start_1", "waiting starting running")
-	fake.Eventually(t, "nothing is asked any more", func() bool { return r.person.Open() == 0 })
-	r.AskAgain("start_1")
-	r.AskAgain("start_7")
-	fake.Never(t, "it asks about one that runs", func() bool { return len(r.person.Asked()) > 3 })
 }
 
 func TestWhatTheMenuNeeds(t *testing.T) {
@@ -681,6 +708,17 @@ func TestThePageOfAnAgent(t *testing.T) {
 	a.Host.Page(nil)
 	if r.OpenPage("start_1"); r.Look().Agents[0].Page || len(opened) > 0 {
 		t.Error("it still has a page")
+	}
+}
+
+// Nobody is offered to open a website for all agents because the agent of someone else wanted it.
+func TestWebsitesThatOthersWanted(t *testing.T) {
+	r := set(t, sharing)
+	r.server.Connected(1)
+	r.server.Send(ofNora(1))
+	r.runner.Agent(t, 1).Host.Refused("a.example")
+	if got := r.Look().Refused; got != [control.Refused]string{} {
+		t.Errorf("%q", got)
 	}
 }
 
@@ -781,4 +819,12 @@ func TestSomethingInTheBackgroundIsOver(t *testing.T) { // the fake CloudReady c
 	}
 	a.Host.Wake()
 	fake.Eventually(t, "CloudReady hears it", func() bool { return count(r, protocol.Wake{Start: "start_1"}) == 1 })
+}
+
+// folderIn is what a hello says about the folder of the product.
+func folderIn(hello protocol.Hello) string {
+	if len(hello.Products) == 0 {
+		return hello.Folder
+	}
+	return hello.Products[0].Folder
 }

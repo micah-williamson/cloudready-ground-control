@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
+<title>CloudReady Outpost</title>
+<style>
+/* The colours, the type and the sizes are those of the site, see packages/web/home/home.css there */
+@font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; src: url('data:font/woff2;base64,{font}') format('woff2'); }
+:root {
+  color-scheme: light dark;
+  --ground: #eef3ff; --card: #ffffff; --ink: #0e1116; --mute: #4a5263; --line: #d6e1fb; --edge: #b9ccf6; --brand: #2f6bff;
+  --good: #0b7a3e; --held: #8f4b00; --bad: #b81825; --blue: #2f6bff; --blue-over: #1b4fd6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0e1116; --card: #151a24; --ink: #f2f4f8; --mute: #a9b1c1; --line: #2a3242; --edge: #36405a; --brand: #4f86ff;
+    --good: #4fd18b; --held: #ffb454; --bad: #ff8286;
+  }
+}
+* { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; }
+html { background: var(--card); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+body { color: var(--ink); font: 400 16px/1.4 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; -webkit-user-select: none; user-select: none; overflow-wrap: anywhere; }
+main:focus-visible { outline: none; }
+main.framed { border: 1px solid var(--edge); }
+main[inert] { opacity: 0.6; }
+h1 { font-size: 20px; font-weight: 800; line-height: 1.25; }
+h2 { font-size: 14px; font-weight: 700; color: var(--mute); padding: 6px 18px; }
+b { font-weight: 700; }
+small, .small { font-size: 14px; }
+small, .mute { color: var(--mute); }
+.good { color: var(--good); }
+.held { color: var(--held); }
+.bad { color: var(--bad); font-weight: 700; }
+button { font: inherit; color: inherit; background: none; border: 0; text-align: start; cursor: pointer; transition: border-color 0.12s, background-color 0.12s, opacity 0.12s; }
+button:disabled { cursor: default; opacity: 0.55; }
+button > * { pointer-events: none; }
+.row:focus-visible, .agent:focus-visible, .ask:focus-visible { outline-offset: -3px; }
+header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+header > div:first-child, .grow { flex: 1; }
+header .status { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+header .status i { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.back { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -4px 0 -4px -8px; border-radius: 6px; }
+svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+section { padding: 8px 0; }
+section + section, section + footer, header + footer { border-top: 1px solid var(--line); }
+section.near { padding: 0 0 8px; border-top: 0; }
+.line { display: flex; align-items: center; gap: 10px; padding: 0 18px 0 0; }
+.agent { flex: 1; display: grid; gap: 1px; padding: 8px 0 8px 18px; }
+.agent > :not(.name) { font-size: 14px; }
+button.agent:hover b { color: var(--brand); }
+.btn { flex: none; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 6px; font-size: 14px; font-weight: 700; }
+.btn:hover:enabled { border-color: var(--brand); }
+.btn.large { min-height: 44px; padding: 8px 18px; border-radius: 8px; font-size: 16px; text-align: center; }
+.btn.blue { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.blue:hover:enabled { background: var(--blue-over); border-color: var(--blue-over); }
+.link { color: var(--brand); font-weight: 700; border-radius: 6px; }
+.link:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.text { padding: 10px 18px; display: grid; gap: 8px; justify-items: start; }
+.ask { display: grid; gap: 10px; padding: 16px 18px; background: var(--ground); }
+.answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask .answers .btn { flex: 1 0 40%; background-color: var(--card); }
+.ask .answers .btn.blue { background-color: var(--blue); }
+.ask .answers .link { margin: 2px 10px 0 0; font-size: 14px; }
+code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font: 14px/1.45 ui-monospace, monospace; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+mark { padding: 0 3px; border-radius: 3px; background: var(--held); color: var(--card); font-size: 12px; }
+footer { display: flex; justify-content: space-between; gap: 18px; padding: 14px 18px; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 18px; font-weight: 700; }
+button.row:hover:enabled { background: var(--ground); }
+.row > small, .row > .held { font-size: 14px; }
+.row svg { width: 14px; height: 14px; color: var(--mute); }
+.text.whole { justify-items: stretch; }
+.rows { padding: 0; }
+.rows > * + * { border-top: 1px solid var(--line); }
+.set { display: flex; align-items: baseline; gap: 10px; padding: 8px 18px; }
+.set .link { flex: none; max-width: 50%; text-align: end; }
+.values { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 18px 10px; }
+.btn[aria-checked='true'] { border-color: var(--blue); background: var(--ground); color: var(--brand); }
+.step { flex: none; width: 40px; height: 36px; border: 1px solid var(--edge); border-radius: 6px; font-size: 20px; font-weight: 700; line-height: 1; text-align: center; }
+.step:hover:enabled { border-color: var(--brand); }
+output { flex: none; min-width: 32px; font-size: 20px; font-weight: 800; text-align: center; }
+.note { padding: 2px 18px 8px; }
+textarea, .told { display: block; width: 100%; height: 220px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); font-size: 14px; line-height: 1.45; -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+textarea { height: 170px; font-family: inherit; color: inherit; resize: none; cursor: text; }
+textarea:focus-visible { outline-offset: 0; border-radius: 8px; }
+.told { overflow: hidden auto; border-color: var(--line); background: var(--ground); white-space: pre-wrap; cursor: text; }
+.two { display: grid; gap: 2px; }
+.two small { font-weight: 400; }
+.saves { display: flex; align-items: center; gap: 14px; }
+.question { display: grid; gap: 14px; padding: 28px; }
+.question h1 { font-size: 22px; line-height: 1.2; }
+.question .answers { justify-content: flex-end; }
+.question .answers .link { margin-right: auto; }
+.box { border: 1px solid var(--line); border-radius: 8px; }
+.box > * + * { border-top: 1px solid var(--line); }
+.box .in { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.in > .grow { display: grid; gap: 2px; }
+.box.on { border-color: var(--blue); background: var(--ground); }
+.pick { justify-self: start; }
+.wrong { display: flex; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--ground); font-size: 14px; -webkit-user-select: text; user-select: text; }
+.wrong i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 2px; background: var(--bad); }
+label.in { cursor: pointer; }
+input[type='checkbox'] { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--mute); border-radius: 4px; }
+input[type='checkbox']:checked { border-color: var(--blue); background: var(--blue); }
+input[type='checkbox']:checked::before { content: ''; width: 11px; height: 6px; margin-top: -4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (forced-colors: active) { header .status i, .wrong i { forced-color-adjust: none; } input[type='checkbox'] { appearance: auto; } }
+</style>
+</head>
+<body>
+<main id="window" tabindex="-1"></main>
+<script>
+'use strict';
+// The page of the window of Outpost. It gets a State and shows it, and says an Action when something is pressed: internal/window/state.go and action.go
+// have both. Texts only ever go in through el(), as text.
+(() => {
+  // A press right after a question came or moved was meant for what was there before. The site has the same time
+  const SETTLE = 600;
+  const root = document.getElementById('window');
+  let state, view = 'home', before = 'home', unfolded = '', settled = 0, order = '', wide = 400, said = '', limit, later = 0;
+  const chosen = new Map(); // of a question with items: what is chosen, by the id of the question
+  const sent = new Set(); // questions that were answered just now
+  // The text for all agents: what is typed and not saved, what is on its way with how many came before it, whether one was saved here, and whose instructions are read
+  let typed, saving, saved = false, reading, keeps;
+
+  // ---- What holds the page. Each system has its own way
+  const pass = (text) => {
+    const mac = window.webkit?.messageHandlers?.outpost, windows = window.chrome?.webview;
+    if (mac) mac.postMessage(text);
+    else if (windows) windows.postMessage(text);
+    else alert(text); // on Linux the window gets this in place of a dialog
+  };
+  const say = (what) => pass(JSON.stringify(what));
+  const act = (what, id, value, items) => say({ act: { do: what, id, value, items } });
+
+  // ---- Making and changing what is on the page
+  /** An element. `about` has its attributes, and `press` for what happens when it is pressed. What is false or missing isn't there. */
+  function el(tag, about, ...children) {
+    const e = document.createElement(tag);
+    for (const [key, value] of Object.entries(about ?? {})) {
+      if (key === 'press' || key === 'change' || (key === 'value' && tag === 'textarea')) e[key] = value;
+      else if (value === true) e.setAttribute(key, '');
+      else if (value !== undefined && value !== false && value !== '') e.setAttribute(key, value);
+    }
+    for (const one of children.flat(3)) if (one !== undefined && one !== false && one !== '') e.append(one);
+    return e;
+  }
+  const button = (className, text, press, more) => el('button', { type: 'button', class: className, press, key: text, ...more }, text);
+  function icon(path) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.setAttribute('viewBox', '0 0 20 20');
+    svg.setAttribute('aria-hidden', 'true');
+    p.setAttribute('d', path);
+    svg.append(p);
+    return svg;
+  }
+  const keyOf = (node) => (node.nodeType === 1 && node.getAttribute('key')) || '';
+
+  /** Makes `is` like `will`, and keeps the elements that stay: the keyboard and a press that began survive a new state. */
+  function change(is, will) {
+    for (const { name } of [...is.attributes]) if (!will.hasAttribute(name)) is.removeAttribute(name);
+    for (const { name, value } of [...will.attributes]) if (is.getAttribute(name) !== value) is.setAttribute(name, value);
+    is.press = will.press;
+    is.change = will.change;
+    if (is.nodeName === 'TEXTAREA') {
+      if (is.value !== will.value) is.value = will.value; // otherwise the cursor would go to the end
+      return;
+    }
+    if (is.type === 'checkbox') is.checked = will.hasAttribute('checked');
+    const before = [...is.childNodes];
+    let at = is.firstChild;
+    for (const next of [...will.childNodes]) {
+      const i = before.findIndex((old) => old && old.nodeName === next.nodeName && keyOf(old) === keyOf(next));
+      if (i < 0) {
+        is.insertBefore(next, at);
+        continue;
+      }
+      const old = before[i];
+      before[i] = null;
+      if (old === at) at = at.nextSibling;
+      else is.insertBefore(old, at);
+      if (old.nodeType === 1) change(old, next);
+      else if (old.data !== next.data) old.data = next.data;
+    }
+    for (const old of before) old?.remove();
+  }
+
+  // ---- Its parts
+  const go = (where) => () => {
+    view = where;
+    unfolded = '';
+    draw();
+    scrollTo(0, 0);
+    root.focus();
+  };
+  const status = (s) => el('span', { class: s.tone || 'mute' }, s.text);
+  const back = (title, to) =>
+    el('header', { key: 'header' }, el('button', { type: 'button', class: 'back', 'aria-label': 'Back', press: go(to) }, icon('m12.5 4-6 6 6 6')), el('h1', { class: 'grow' }, title));
+  const row = (text, press, extra, more) => el('button', { type: 'button', class: 'row', press, key: text, ...more }, el('span', { class: 'grow' }, text), extra);
+  const further = () => icon('m7.5 4 6 6-6 6');
+
+  const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu;
+  /** A command, with the name of each character in it that shows nothing or changes how the others look. As exact.ts of the site has it. */
+  function exact(text) {
+    const parts = [];
+    let from = 0;
+    for (const { 0: c, index } of text.matchAll(HIDDEN)) {
+      if (c === '\n') continue;
+      parts.push(text.slice(from, index), el('mark', {}, c === '\t' ? 'tab' : 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')));
+      from = index + c.length;
+    }
+    return el('code', { dir: 'ltr' }, parts, text.slice(from));
+  }
+
+  function answers(q) {
+    const picked = q.items ? pickedOf(q) : [];
+    return el('div', { class: 'answers' }, q.answers.map((a) => {
+      const text = a.counts ? `${a.label} ${picked.length} ${picked.length === 1 ? 'project' : 'projects'}` : a.label;
+      const answer = () => {
+        if (performance.now() < settled || sent.has(q.id)) return;
+        sent.add(q.id);
+        draw();
+        act('answer', q.id, a.value, a.counts ? picked : undefined);
+      };
+      return button(a.link ? 'link' : 'btn large' + (a.main ? ' blue' : ''), text, answer, { key: a.value, disabled: (a.counts && !picked.length) || sent.has(q.id) });
+    }));
+  }
+
+  /** What is chosen in a question. What comes new into it is as the state says. */
+  function pickedOf(q) {
+    const now = chosen.get(q.id) ?? new Map();
+    chosen.set(q.id, now);
+    return q.items.filter((i) => now.get(i.id) ?? i.chosen).map((i) => i.id);
+  }
+
+  const agent = (a, ...buttons) => {
+    const text = [el(a.chat ? 'b' : 'span', { key: 'name', class: 'name' }, a.name), status(a.doing)];
+    return el('div', { class: 'line', key: a.id },
+      a.chat ? el('button', { type: 'button', class: 'agent', press: () => act('open-chat', a.id) }, text) : el('div', { class: 'agent' }, text),
+      a.page && button('link small', 'Page', () => act('open-page', a.id), { 'aria-label': `Open the page of ${a.name}` }),
+      buttons,
+      a.lost ? button('btn', 'OK', () => act('seen', a.id), { 'aria-label': `OK: ${a.name}` }) : button('btn', 'Stop', () => act('stop', a.id), { 'aria-label': `Stop ${a.name}` }));
+  };
+
+  /** Products with their folders. In a question, one that has its own needs nothing more. In the settings, all can get another one. */
+  const folders = (all, asked, locked) => el('div', { class: 'box' }, all.map((f) => el('div', { class: 'in', key: f.id },
+    el('div', { class: 'grow' }, el('b', {}, f.name), el('small', {}, f.about), f.own && !asked && el('b', { class: 'good small' }, 'Only this product')),
+    f.own && asked ? el('span', { class: 'good small' }, el('b', {}, 'Only this product'))
+      : button('btn', 'Choose a folder', () => act('choose-folder', f.id), { 'aria-label': `Choose a folder for ${f.name}`, disabled: locked }))));
+
+  /** Agents have earlier settings. After "Not now" it is one line, until there are more of them or something else is changed here. */
+  const offer = (r, locked) => {
+    const restart = () => act('restart');
+    if (r.agents <= later) return el('div', { class: 'set', key: 'later' }, el('small', { class: 'grow' }, r.title), button('link small', 'Restart', restart, { 'aria-label': r.label, disabled: locked }));
+    return el('div', { class: 'ask', key: 'offer' }, el('b', {}, r.title), el('small', {}, r.text), el('div', { class: 'answers' }, button('btn large blue', r.label, restart, { key: 'restart', disabled: locked }),
+      button('btn large', 'Not now', () => { later = r.agents; draw(); })));
+  };
+
+  // ---- The text for all agents
+  const LONGEST = 20_000; // more isn't given away: a message has an end, and what is that long can't be saved anyway
+  const lengthOf = (text) => [...text].length;
+  const dirty = () => typed !== undefined && typed !== state.settings.prompt.text;
+  /** What is typed is kept outside of the page too, which ends some time after the window was closed. */
+  function keep() {
+    if (!keeps) return;
+    clearTimeout(keeps);
+    keeps = undefined;
+    if (typed.length <= LONGEST) act('keep-prompt', undefined, typed);
+  }
+  function type(text) {
+    typed = text;
+    saved = false;
+    clearTimeout(keeps);
+    keeps = setTimeout(keep, 400);
+    draw();
+  }
+  function save() {
+    if (!dirty() || saving) return;
+    clearTimeout(keeps);
+    keeps = undefined;
+    later = 0;
+    if (typed.length <= LONGEST) {
+      saving = { text: typed, saves: state.settings.prompt.saves };
+      act('save-prompt', undefined, typed);
+    }
+    draw();
+  }
+  function forget() {
+    clearTimeout(keeps);
+    keeps = undefined;
+    typed = undefined;
+    act('keep-prompt', undefined, state.settings.prompt.text);
+    draw();
+  }
+  function read(id) {
+    reading = id;
+    if (id) act('read-prompt', id);
+  }
+
+  // ---- Its views
+  const views = {
+    home() {
+      const s = state, t = s.trouble, some = s.needs?.length || s.products?.length || s.asks?.length;
+      return [
+        el('header', { key: 'header' }, el('div', {}, el('h1', {}, s.name), el('small', {}, s.line)),
+          el('div', { class: `status ${s.status.tone ?? ''}`, role: 'status' }, s.status.tone && el('i', { 'aria-hidden': 'true' }), el('span', {}, s.status.text))),
+        s.asks?.map((q) => el('section', { class: 'ask', key: q.id, tabindex: '-1', 'aria-label': q.title }, el('b', { key: 'title' }, q.title), q.exact && exact(q.exact),
+          q.texts?.map((text) => el('p', { class: 'small' }, text)), q.note && el('small', { key: 'note' }, q.note), answers(q))),
+        t && el('section', { key: 'trouble' }, el('div', { class: 'text' }, el('b', {}, t.title), el('p', {}, t.text),
+          t.button && button(t.button.main ? 'btn large blue' : 'link', t.button.label, () => act(t.button.do)))),
+        s.joining?.length && el('section', { key: 'joining', 'aria-label': 'Products' }, s.joining.map((j) => el('div', { class: 'set', key: j.id }, el('b', { class: 'grow' }, j.title),
+          button('btn', 'Answer', () => act('ask-products'), { 'aria-label': `Answer: ${j.title}` })))),
+        s.needs?.length && el('section', { key: 'needs', 'aria-label': 'Need you' }, s.needs.map((a) => agent(a, a.chat && button('btn', 'Open', () => act('open-chat', a.id), { 'aria-label': `Open the chat of ${a.name}` })))),
+        s.products?.map((p, i) => el('section', { key: `product ${i}`, class: i && 'near' }, el('h2', {}, p.name), p.agents.map((a) => agent(a)))),
+        !some && !s.settings.off && !t && el('section', { key: 'none' }, el('p', { class: 'text' }, 'No agent runs here now. A new chat in CloudReady starts one.')),
+        s.terminals?.length && el('section', { key: 'terminals' }, el('div', { class: 'set' },
+          el('span', { class: 'grow small' }, s.terminals.length === 1 ? 'One of your agents runs in a terminal' : `${s.terminals.length} of your agents run in terminals`),
+          button('link small', 'Migrate', go('terminals')))),
+        el('footer', { key: 'footer' }, button('link', 'Open CloudReady', () => act('open-site')), button('link', 'Settings', go('settings'))),
+      ];
+    },
+
+    settings() {
+      const s = state.settings, locked = s.locked, n = limit ?? s.limit;
+      const to = (value) => () => { limit = value; draw(); act('limit', undefined, String(value)); };
+      return [
+        back('Settings', 'home'),
+        el('section', { key: 'limit' }, el('div', { class: 'set' }, el('div', { class: 'grow' }, el('b', { id: 'limit' }, 'Agent limit'), el('div', {}, el('small', {}, 'How many run at a time'))),
+          el('button', { type: 'button', class: 'step', key: 'less', 'aria-label': 'One less', disabled: locked || n <= 1, press: to(n - 1) }, '−'),
+          el('output', { 'aria-labelledby': 'limit' }, String(n)),
+          el('button', { type: 'button', class: 'step', key: 'more', 'aria-label': 'One more', disabled: locked || n >= s.mostAgents, press: to(n + 1) }, '+'))),
+        s.groups?.map((g, i) => el('section', { key: g.name }, el('h2', {}, g.name), g.settings.map((one) => [
+          el('div', { class: 'set', key: one.id }, el('span', { class: 'grow', id: `set ${one.id}` }, one.label),
+            el('button', { type: 'button', class: 'link', disabled: locked || one.gray, 'aria-expanded': String(unfolded === one.id), 'aria-label': `${one.label}: ${wordOf(one)}`,
+              press: () => { unfolded = unfolded === one.id ? '' : one.id; draw(); } }, wordOf(one))),
+          unfolded === one.id && !locked && !one.gray && el('div', { class: 'values', role: 'radiogroup', key: `values ${one.id}`, 'aria-label': one.label },
+            one.values.map((v) => button('btn', v.label, () => { if (v.value !== one.value) { later = 0; act('set', one.id, v.value); } }, { role: 'radio', 'aria-checked': String(v.value === one.value) }))),
+        ]), g.notes?.map((text) => el('p', { class: 'note' }, el('small', {}, text))), i === 0 && s.restart && offer(s.restart, locked))),
+        el('section', { key: 'rest', class: 'rows' },
+          el('button', { type: 'button', class: 'row', key: 'prompt', press: () => { saved = false; read(s.folders?.[0].id); go('prompt')(); } },
+            el('span', { class: 'grow two' }, 'Starting prompt', el('small', {}, 'What every agent here is told first')), dirty() && el('b', { class: 'held' }, 'Not saved'), further()),
+          s.folders?.length && row('Folders', go('folders'), [s.shared && el('b', { class: 'held' }, s.shared), further()]),
+          s.refused?.length && row('Refused websites', go('sites'), [el('small', {}, String(s.refused.length)), further()]),
+          !s.off && row('Rename this Outpost', () => act('rename'), el('small', {}, 'In CloudReady')),
+          !s.off && row('Stop all agents', () => act('stop-all')),
+          !s.off && row('Log out', () => act('log-out'), s.account && el('small', {}, s.account)),
+          row('Quit Outpost', () => act('quit'))),
+      ];
+    },
+
+    prompt() {
+      const s = state.settings, p = s.prompt, text = typed ?? p.text, n = lengthOf(text), number = (of) => of.toLocaleString('en'), of = s.folders?.find((f) => f.id === reading);
+      const wrong = !dirty() || saving ? '' : text.length > LONGEST ? `it has ${number(n)} characters, and ${number(p.most)} is the most` : p.wrong, told = p.told?.id === reading ? p.told : undefined;
+      return [
+        back('Starting prompt', 'settings'),
+        el('section', { key: 'yours' }, el('div', { class: 'text whole' },
+          el('div', { class: 'two' }, el('b', { id: 'yours' }, 'Your part'), el('small', { id: 'about' }, 'Tell agents what this computer has and what they can try.')),
+          el('textarea', { key: 'text', 'aria-labelledby': 'yours', 'aria-describedby': 'about who', spellcheck: 'false', readonly: s.locked, value: text }),
+          wrong && el('div', { class: 'wrong', role: 'alert', key: 'wrong' }, el('i', {}), el('span', {}, `Not saved: ${wrong}`)),
+          el('small', { id: 'who' }, 'Everyone who can use this Outpost can read it, in every product. Don’t put passwords or keys in it.'),
+          el('div', { class: 'saves', key: 'saves' }, button('btn large blue', 'Save', save, { disabled: s.locked || !dirty() || !!saving }), dirty() && !saving && button('link small', 'Don’t save', forget),
+            el('small', { class: 'grow', role: 'status', key: 'status' }, saved && !dirty() && el('b', { class: 'good' }, 'Saved')), n > p.most - 500 && el('small', { class: n > p.most && 'bad', key: 'count' }, `${number(n)} of ${number(p.most)}`)))),
+        s.restart && el('section', { key: 'restart' }, offer(s.restart, s.locked)),
+        el('section', { key: 'told' }, el('div', { class: 'text whole' },
+          el('div', { class: 'two' }, el('b', { id: 'told' }, 'Outpost’s part'), el('small', {}, 'Outpost writes this from your settings, so it can’t be edited.')),
+          s.folders?.length > 1 && el('div', { class: 'answers', role: 'radiogroup', key: 'products', 'aria-label': 'Product' },
+            s.folders.map((f) => button('btn', f.name, () => { read(f.id); draw(); }, { key: f.id, role: 'radio', 'aria-checked': String(f.id === reading) }))),
+          !of ? el('small', { key: 'none' }, 'It is here once this computer is connected to a product.')
+            : told?.why ? el('small', { key: 'why' }, told.why) : el('div', { class: 'told', key: `told ${reading}`, tabindex: '0', role: 'region', 'aria-labelledby': 'told', 'aria-busy': !told && 'true' }, told?.text))),
+      ];
+    },
+
+    folders() {
+      return [back('Folders', 'settings'), el('section', { key: 'folders' }, el('div', { class: 'text' }, el('p', { class: 'small' }, state.settings.shared ? 'Your own agents go on in a folder that products share. Give a product a folder of its own, so that its agents see nothing else and others can use it.' : 'Agents see only the folder of their product.')),
+        el('div', { class: 'text whole' }, folders(state.settings.folders ?? [], false, state.settings.locked))),
+        state.settings.moves?.length && el('section', { key: 'moves' }, el('h2', {}, 'Moved projects'), state.settings.moves.map((m) => el('div', { class: 'line', key: m.id },
+          el('div', { class: 'agent' }, el('b', { class: 'name' }, m.name), el('small', {}, m.about)),
+          button('btn', 'Undo', () => act('undo-move', m.id), { 'aria-label': `Undo moving the projects of ${m.name}`, disabled: state.settings.locked }))))];
+    },
+
+    sites() {
+      return [back('Refused websites', 'settings'), el('section', { key: 'sites' }, el('p', { class: 'text small' }, 'Agents couldn’t open these. Add the ones that they may.'),
+        state.settings.refused?.map((site) => el('div', { class: 'set', key: site }, el('span', { class: 'grow' }, site), button('link', 'Add', () => act('add-site', site), { 'aria-label': `Add ${site}`, disabled: state.settings.locked }))))];
+    },
+
+    terminals() {
+      return [back('Migrate terminal agents', 'home'), el('section', { key: 'terminals' }, el('p', { class: 'text small' }, 'Each writes a handover, and an agent of Outpost goes on in its chat.'),
+        state.terminals?.map((t) => el('div', { class: 'line', key: t.id }, el('div', { class: 'agent' }, el('b', { class: 'name' }, t.folder), t.asked && el('small', {}, 'Moves once it has finished its task')),
+          !t.asked && button('btn', 'Migrate', () => act('migrate', t.id), { 'aria-label': `Migrate the agent in ${t.folder}` }))))];
+    },
+
+    question() {
+      const q = state.question;
+      return [el('section', { class: 'question', key: q.id, 'aria-label': q.title }, el('h1', {}, q.title), q.exact && exact(q.exact), q.texts?.map((text) => el('p', {}, text)),
+        q.pick && el('div', { class: 'box on', key: 'pick' }, el('div', { class: 'in' }, el('div', { class: 'grow' }, el('b', {}, q.pick.path), el('small', {}, q.pick.about)))),
+        q.pick && button('link pick', 'Choose another folder', () => act('choose-folder', q.id)),
+        q.pick?.wrong && el('div', { class: 'wrong', role: 'alert' }, el('i', {}), el('span', {}, q.pick.wrong)),
+        q.folders && folders(q.folders, true),
+        q.items && items(q), q.note && el('small', { key: 'note' }, q.note), answers(q))];
+    },
+  };
+  const wordOf = (one) => one.values.find((v) => v.value === one.value)?.label ?? one.value;
+
+  function items(q) {
+    const picked = pickedOf(q);
+    return el('div', { class: 'box', key: 'items' }, q.items.map((i) => el('label', { class: 'in', key: i.id },
+      el('input', { type: 'checkbox', checked: picked.includes(i.id), change: (on) => { chosen.get(q.id).set(i.id, on); draw(); } }),
+      el(picked.includes(i.id) ? 'b' : 'span', { class: 'grow' }, i.name), i.about && el('small', {}, i.about))));
+  }
+
+  // ---- Drawing
+  function draw() {
+    if (!state) return;
+    if (state.question) {
+      if (view !== 'question') before = view;
+      view = 'question';
+    } else if (view === 'question') view = before === 'folders' || before === 'prompt' ? before : 'home';
+    if ((view === 'folders' && !state.settings.folders?.length) || (view === 'sites' && !state.settings.refused?.length)) view = 'settings';
+    if (view === 'terminals' && !state.terminals?.length) view = 'home';
+    const now = JSON.stringify([view, state.question?.id, state.asks?.map((q) => q.id)]);
+    if (now !== order) settled = performance.now() + SETTLE;
+    order = now;
+    const has = document.activeElement;
+    const next = el('main', { id: 'window', tabindex: '-1', class: root.className, inert: state.ending }, views[view]());
+    change(root, next);
+    if (has !== document.activeElement) (has?.isConnected ? has : root).focus({ preventScroll: true });
+    wide = view === 'question' ? (state.question.folders || state.question.items ? 620 : 560) : 400;
+    measure();
+  }
+
+  /** Tells what holds the page how much room it needs. */
+  function measure(always) {
+    if (!state) return; // it is empty, and the window can already get its size
+    root.style.width = `${Math.min(wide, fits ?? wide)}px`;
+    const size = { w: wide, h: Math.ceil(root.getBoundingClientRect().height) }, now = `${size.w} ${size.h}`;
+    if (now === said && !always) return;
+    said = now;
+    say({ size });
+  }
+  let fits; // the width that the window got, when that is less than it needs
+  addEventListener('resize', () => {
+    const has = document.activeElement;
+    if (has?.matches('.ask')) has.scrollIntoView({ block: 'nearest' }); // it opened at this one, before it had its size
+    const room = innerWidth < wide ? innerWidth : undefined;
+    if (room === fits) return;
+    fits = room;
+    measure();
+  });
+
+  // ---- What is pressed
+  document.addEventListener('click', (e) => {
+    const one = e.target.closest?.('button');
+    if (one && !one.disabled) one.press?.();
+  });
+  document.addEventListener('input', (e) => { if (e.target.nodeName === 'TEXTAREA') type(e.target.value); });
+  addEventListener('blur', keep);
+  document.addEventListener('change', (e) => { if (e.target.type === 'checkbox') e.target.change?.(e.target.checked); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault(); // otherwise WebKit on Linux gives it to the window, which is closed by then, and swallows the next key instead
+      keep();
+      say({ close: true });
+    }
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], group = e.target.closest?.('[role=radiogroup]');
+    if (step && group) {
+      const all = [...group.children];
+      all[(all.indexOf(e.target) + step + all.length) % all.length].focus();
+      e.preventDefault();
+    }
+  });
+  for (const none of ['contextmenu', 'dragover', 'drop', 'dragstart']) addEventListener(none, (e) => e.preventDefault());
+
+  window.outpost = Object.freeze({
+    /** What is shown from now on. */
+    state(next) {
+      const p = next.settings.prompt;
+      if (!state) typed = p.draft;
+      if (saving && p.saves !== saving.saves) {
+        if (!p.wrong) {
+          if (typed === saving.text) {
+            clearTimeout(keeps);
+            keeps = typed = undefined;
+          }
+          saved = true;
+        }
+        saving = undefined;
+      }
+      state = next;
+      const folders = next.settings.folders;
+      if (view === 'prompt' && folders?.length && !folders.some((f) => f.id === reading)) read(folders[0].id); // that product is gone
+      limit = undefined;
+      later = Math.min(later, next.settings.restart?.agents ?? 0);
+      sent.clear();
+      draw();
+    },
+    /** It opens now, with an Open. */
+    open(o) {
+      view = o.settings || o.limit ? 'settings' : 'home';
+      unfolded = '';
+      saved = false;
+      order = '';
+      root.classList.toggle('framed', !!o.at);
+      draw();
+      scrollTo(0, 0);
+      (o.limit && !state.question ? [...root.querySelectorAll('.step')].at(-1) : root).focus({ preventScroll: true });
+      const asked = o.ask && [...root.querySelectorAll('.ask')].find((one) => one.getAttribute('key') === o.ask);
+      if (asked) {
+        asked.focus({ preventScroll: true }); // and none of its answers
+        asked.scrollIntoView({ block: 'nearest' });
+      }
+      measure(true);
+    },
+  });
+  // Without its letters, it would be another size
+  document.fonts.load("400 16px 'Plus Jakarta Sans'").finally(() => say({ ready: true }));
+})();
+</script>
+</body>
+</html>
